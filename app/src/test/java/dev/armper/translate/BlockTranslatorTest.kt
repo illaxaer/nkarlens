@@ -1,0 +1,185 @@
+package dev.armper.translate
+
+import dev.armper.domain.BlockStrategy
+import dev.armper.domain.Language
+import dev.armper.ocr.BoundingBox
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BlockTranslatorTest {
+
+    private val bbox = BoundingBox(0, 0, 100, 20)
+
+    private class FakeTranslator(
+        private val translations: Map<String, String> = emptyMap(),
+    ) : Translator {
+        override val name: String = "fake"
+        var calls: Int = 0
+            private set
+
+        override fun preload(source: String, target: String): Boolean = true
+
+        override fun translate(text: String, source: String, target: String): String {
+            calls++
+            return translations[text] ?: "RU:$text"
+        }
+
+        override fun translateLines(
+            lines: List<String>,
+            source: String,
+            target: String,
+        ): List<String> = lines.map { translate(it, source, target) }
+
+        override fun close() = Unit
+    }
+
+    private class ConstantTranslator(private val output: String) : Translator {
+        override val name: String = "constant"
+        override fun preload(source: String, target: String): Boolean = true
+        override fun translate(text: String, source: String, target: String): String = output
+        override fun translateLines(
+            lines: List<String>,
+            source: String,
+            target: String,
+        ): List<String> = lines.map { output }
+
+        override fun close() = Unit
+    }
+
+    @Test
+    fun parserOnlyDoesNotCallTranslator() {
+        val translator = FakeTranslator()
+        val block = BlockTranslator(translator).translate(
+            0,
+            "Ընդհանուր գումարը՝ 12 500 դրամ",
+            90,
+            bbox,
+            Language.RU,
+        )
+        assertEquals(BlockStrategy.PARSER_ONLY, block.strategy)
+        assertEquals(0, translator.calls)
+        assertEquals("Общая сумма: 12 500 драм", block.translation)
+    }
+
+    @Test
+    fun freeTextUsesNmt() {
+        val translator = FakeTranslator(
+            mapOf("Բարեւ, ինչպես եք:" to "Привет, как вы?"),
+        )
+        val block = BlockTranslator(translator).translate(
+            0,
+            "Բարեւ, ինչպես եք։",
+            90,
+            bbox,
+            Language.RU,
+        )
+        assertEquals(BlockStrategy.NMT_ONLY, block.strategy)
+        assertEquals("Привет, как вы?", block.translation)
+    }
+
+    @Test
+    fun protectedReceiptRestoresNumbers() {
+        val block = BlockTranslator(FakeTranslator()).translate(
+            0,
+            "Կաթ 3.2%, 1 լ — 850 դրամ",
+            70,
+            bbox,
+            Language.RU,
+        )
+        assertEquals(BlockStrategy.PROTECT_AND_NMT, block.strategy)
+        assertTrue(block.translation.contains("850"))
+        assertTrue(block.translation.contains("դրամ"))
+        assertEquals(BlockTranslator.NOTE_RECEIPT_PARTIAL, block.note)
+    }
+
+    @Test
+    fun noTranslatorKeepsOriginal() {
+        val block = BlockTranslator(null).translate(
+            0,
+            "Բարեւ",
+            90,
+            bbox,
+            Language.RU,
+        )
+        assertEquals(BlockStrategy.NO_TRANSLATION, block.strategy)
+        assertEquals("Բարեւ", block.translation)
+        assertEquals(BlockTranslator.NOTE_TRANSLATION_UNAVAILABLE, block.note)
+    }
+
+    @Test
+    fun parserOnlyWorksWithoutTranslator() {
+        val block = BlockTranslator(null).translate(
+            0,
+            "Ընդհանուր գումարը՝ 12 500 դրամ",
+            90,
+            bbox,
+            Language.RU,
+        )
+        assertEquals(BlockStrategy.PARSER_ONLY, block.strategy)
+        assertEquals("Общая сумма: 12 500 драм", block.translation)
+    }
+
+    @Test
+    fun emptyTextIsNotTranslated() {
+        val block = BlockTranslator(FakeTranslator()).translate(
+            0,
+            "   ",
+            90,
+            bbox,
+            Language.RU,
+        )
+        assertEquals(BlockStrategy.NO_TRANSLATION, block.strategy)
+        assertEquals("", block.translation)
+        assertEquals(BlockTranslator.NOTE_EMPTY, block.note)
+    }
+
+    @Test
+    fun cacheAvoidsSecondTranslation() {
+        val translator = FakeTranslator()
+        val blockTranslator = BlockTranslator(translator)
+        blockTranslator.translate(0, "Բարեւ", 90, bbox, Language.RU)
+        blockTranslator.translate(1, "Բարեւ", 90, bbox, Language.RU)
+        assertEquals(1, translator.calls)
+    }
+
+    @Test
+    fun restoreFailureShowsBothVersions() {
+        val block = BlockTranslator(ConstantTranslator("перевод без чисел")).translate(
+            0,
+            "Կաթ 3.2%, 1 լ — 850 դրամ",
+            70,
+            bbox,
+            Language.RU,
+        )
+        assertEquals(BlockStrategy.PROTECT_AND_NMT, block.strategy)
+        assertEquals(BlockTranslator.NOTE_RESTORE_FAILED, block.note)
+        assertTrue(block.translation.contains("---"))
+    }
+
+    @Test
+    fun englishTargetIsLocalized() {
+        val block = BlockTranslator(FakeTranslator()).translate(
+            0,
+            "Ընդհանուր գումարը՝ 12 500 դրամ",
+            90,
+            bbox,
+            Language.EN,
+        )
+        assertEquals("Total: 12 500 drams", block.translation)
+    }
+
+    @Test
+    fun receiptContextProtectsAmount() {
+        val block = BlockTranslator(FakeTranslator()).translate(
+            0,
+            "12 500 դրամ",
+            90,
+            bbox,
+            Language.RU,
+            receiptContext = true,
+        )
+        assertEquals(BlockStrategy.PROTECT_AND_NMT, block.strategy)
+        assertTrue(block.translation.contains("12 500"))
+    }
+}
