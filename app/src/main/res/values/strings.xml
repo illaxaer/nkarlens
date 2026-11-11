@@ -51,4 +51,17 @@
     <string name="empty_translation">Перевод появится здесь.</string>
     <string name="ocr_engine_format">OCR: %1$s · %2$d мс</string>
     <string name="translate_engine_format">Перевод: %1$s · %2$d мс</string>
+    <string name="tts_play">Озвучить</string>
+    <string name="tts_stop">Стоп</string>
+    <string name="tts_voice">Голос</string>
+    <string name="tts_settings">Настройки TTS</string>
+    <string name="tts_refresh">Повторить поиск</string>
+    <string name="tts_initializing">Поиск TTS-движка…</string>
+    <string name="tts_speaking">Озвучивание…</string>
+    <string name="tts_missing_voice">Армянский голос не найден. Установите RHVoice из Google Play и голос Arpi, либо eSpeak NG из F-Droid.</string>
+    <string name="tts_error_format">Ошибка озвучивания: %1$s</string>
+    <string name="tts_engine_format">Движок: %1$s · %2$s</string>
+    <string name="tts_select_voice">Выберите голос</string>
+    <string name="tts_voice_item_format">%1$s · %2$s (%3$s)</string>
+    <string name="tts_no_voices">Нет доступных голосов</string>
 </resources>

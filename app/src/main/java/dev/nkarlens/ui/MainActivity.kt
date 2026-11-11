@@ -1,9 +1,11 @@
 package dev.nkarlens.ui
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -14,12 +16,21 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import dev.nkarlens.R
 import dev.nkarlens.databinding.ActivityMainBinding
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.TranslatedBlock
+import dev.nkarlens.tts.SharedPreferencesTtsPreferences
+import dev.nkarlens.tts.SystemTtsEngine
+import dev.nkarlens.tts.TtsController
+import dev.nkarlens.tts.TtsEngineRegistry
+import dev.nkarlens.tts.TtsState
 import java.io.File
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
@@ -27,6 +38,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: BlockAdapter
     private val viewModel: NkarlensViewModel by viewModels()
     private var cameraUri: android.net.Uri? = null
+    private lateinit var ttsController: TtsController
+    private var selectedBlockText: String? = null
 
     private val takePicture = registerForActivityResult(
         ActivityResultContracts.TakePicture(),
@@ -85,7 +98,105 @@ class MainActivity : AppCompatActivity() {
         binding.copyAll.setOnClickListener { copyText(viewModel.buildShareText()) }
         binding.shareAll.setOnClickListener { shareText(viewModel.buildShareText()) }
 
+        val prefs = SharedPreferencesTtsPreferences(getSharedPreferences("tts", MODE_PRIVATE))
+        val registry = TtsEngineRegistry(listOf(SystemTtsEngine(applicationContext)), prefs)
+        ttsController = TtsController(registry)
+        lifecycleScope.launch { ttsController.refresh() }
+
+        binding.ttsPlay.setOnClickListener {
+            selectedBlockText?.let { text ->
+                lifecycleScope.launch { ttsController.speak(text) }
+            }
+        }
+        binding.ttsStop.setOnClickListener { ttsController.stop() }
+        binding.ttsRefresh.setOnClickListener { lifecycleScope.launch { ttsController.refresh() } }
+        binding.ttsSettings.setOnClickListener { openTtsSettings() }
+        binding.ttsVoice.setOnClickListener { showVoiceDialog() }
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                ttsController.state.collect { renderTts(it) }
+            }
+        }
+
         viewModel.state.observe(this) { render(it) }
+    }
+
+    private fun renderTts(state: TtsState) {
+        val selected = selectedBlockText
+        if (selected == null) {
+            binding.ttsPanel.visibility = View.GONE
+        } else {
+            binding.ttsPanel.visibility = View.VISIBLE
+            binding.ttsOriginal.text = selected
+        }
+
+        binding.ttsMissingBanner.visibility = View.GONE
+        binding.ttsSettings.isEnabled = true
+        binding.ttsRefresh.isEnabled = true
+        binding.ttsVoice.isEnabled = ttsController.availableVoices().isNotEmpty()
+        when (state) {
+            TtsState.Initializing -> {
+                binding.ttsEngineLabel.text = getString(R.string.tts_initializing)
+                binding.ttsPlay.isEnabled = false
+                binding.ttsStop.isEnabled = false
+            }
+            is TtsState.Ready -> {
+                binding.ttsEngineLabel.text = getString(
+                    R.string.tts_engine_format,
+                    state.engineName,
+                    state.voiceName,
+                )
+                binding.ttsPlay.isEnabled = true
+                binding.ttsStop.isEnabled = false
+            }
+            TtsState.Speaking -> {
+                binding.ttsEngineLabel.text = getString(R.string.tts_speaking)
+                binding.ttsPlay.isEnabled = false
+                binding.ttsStop.isEnabled = true
+            }
+            is TtsState.MissingVoice -> {
+                binding.ttsMissingBanner.visibility = View.VISIBLE
+                binding.ttsEngineLabel.text = getString(R.string.tts_missing_voice)
+                binding.ttsPlay.isEnabled = false
+                binding.ttsStop.isEnabled = false
+            }
+            is TtsState.Error -> {
+                binding.ttsEngineLabel.text = getString(R.string.tts_error_format, state.message)
+                binding.ttsPlay.isEnabled = true
+                binding.ttsStop.isEnabled = false
+            }
+        }
+    }
+
+    private fun showVoiceDialog() {
+        val voices = ttsController.availableVoices()
+        if (voices.isEmpty()) {
+            Toast.makeText(this, R.string.tts_no_voices, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = voices.map { voice ->
+            getString(
+                R.string.tts_voice_item_format,
+                voice.engineId,
+                voice.name,
+                voice.locale.toLanguageTag(),
+            )
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.tts_select_voice)
+            .setItems(labels) { _, which -> ttsController.selectVoice(voices[which]) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun openTtsSettings() {
+        val intent = Intent("com.android.settings.TTS_SETTINGS")
+        try {
+            startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
     }
 
     private fun render(state: dev.nkarlens.domain.UiState) {
@@ -106,6 +217,9 @@ class MainActivity : AppCompatActivity() {
         )
         adapter.submitList(state.blocks)
         updateLanguageButtons(state.language)
+
+        selectedBlockText = state.blocks.firstOrNull { it.isSelected }?.originalText
+        renderTts(ttsController.state.value)
     }
 
     private fun updateLanguageButtons(language: Language) {
@@ -183,5 +297,10 @@ class MainActivity : AppCompatActivity() {
             putExtra(Intent.EXTRA_TEXT, text)
         }
         startActivity(Intent.createChooser(intent, getString(R.string.share_chooser)))
+    }
+
+    override fun onDestroy() {
+        if (::ttsController.isInitialized) ttsController.release()
+        super.onDestroy()
     }
 }
