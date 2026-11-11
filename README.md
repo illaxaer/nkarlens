@@ -72,6 +72,35 @@ PROTOC=/path/to/protoc FLATC=/path/to/flatc \
 ./tools/native/build-nkarlens-translator.sh
 ```
 
+## TTS
+
+Озвучка выделенного блока работает через системный TTS Android. Nkarlens сам
+не содержит ни движка, ни голосовой модели, не запрашивает разрешение
+`INTERNET`, и в manifest нет новых разрешений (в APK только внутреннее
+`dev.nkarlens.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`).
+
+Как включить озвучку:
+
+1. Установите движок с армянским голосом:
+   - **RHVoice** (голос Arpi, восточноармянский) — Google Play;
+   - или **eSpeak NG** (армянский) — F-Droid.
+2. В настройках Android сделайте его основным TTS-движком
+   («Речь» / Text-to-speech engine), можно через кнопку «Настройки TTS»
+   в панели озвучки.
+3. В Nkarlens нажмите на карточку блока — внизу появится панель с текстом —
+   и нажмите «Озвучить». Там же «Стоп», выбор «Голос» и «Повторить поиск».
+
+Если армянского голоса нет, панель покажет подсказку установить RHVoice или
+eSpeak NG. Голоса, требующие сеть, отфильтровываются в
+`SystemTtsEngine.voices()`, поэтому остаются только офлайн-голоса.
+
+Слой озвучки — пакет `tts/` (`TtsEngine`, `TtsVoice`,
+`ArmenianVoiceSelector`, `TtsPreferences`, `TtsEngineRegistry`,
+`TtsController`, `SystemTtsEngine`). Выделение отдельных слов/строк на фото и
+транскрипция (латиница/русская подпись) в этот слой ещё не входят — они
+запланированы в v1.1 отдельно. Проверка на реальном устройстве с RHVoice (Arpi)
+и eSpeak NG пока не выполнялась.
+
 ## Архитектура
 
 - `image/` — загрузка bitmap с EXIF, downscale до 1536, grayscale + Otsu.
@@ -82,13 +111,16 @@ PROTOC=/path/to/protoc FLATC=/path/to/flatc \
 - `translate/` — `Translator`, `NativeTranslator`, `NativeBridge`,
   `JniNativeBridge`, `NativeTranslatorFactory`, `BlockTranslator`,
   `TranslationCache`, `ModelLocator`, `ModelPackInstaller`.
+- `tts/` — `TtsEngine`, `TtsVoice`, `ArmenianVoiceSelector`, `TtsPreferences`,
+  `TtsEngineRegistry`, `TtsController`, `SystemTtsEngine` (нижняя панель
+  озвучки в `ui/MainActivity`).
 - `app/src/main/cpp/` — JNI-обёртка CTranslate2 + SentencePiece.
 - `ui/` — `MainActivity`, `NkarlensViewModel`, `BlockAdapter`, `PhotoBoxView`.
 - `domain/` — `Language`, `BlockInput`, `TranslatedBlock`, `UiState`.
 
 ## Тесты
 
-101 JVM-тест:
+118 JVM-тест (101 в v1 + 17 TTS-слоя):
 
 ```bash
 ANDROID_HOME=/home/o/android-sdk ./gradlew :app:testDebugUnitTest
@@ -98,7 +130,10 @@ ANDROID_HOME=/home/o/android-sdk ./gradlew :app:testDebugUnitTest
 телефоны, НДС, скидки, товары), глоссарий, защита/восстановление чисел, рендер
 чека, кэш переводов, поиск model pack, установка model pack из ZIP (включая
 path traversal и замену старой модели), `NativeTranslator`/`NativeBridge`
-(на fake bridge), стратегии `BlockTranslator`.
+(на fake bridge), стратегии `BlockTranslator`, а также TTS-слой:
+`ArmenianVoiceSelector`, `TtsEngineRegistry` и `TtsController` (состояния,
+ошибки инициализации/синтеза, отсутствие голоса) на fake-движке и
+fake-`TtsPreferences`.
 
 ## Ограничения
 
