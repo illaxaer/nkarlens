@@ -21,6 +21,7 @@ import dev.armper.text.ReceiptParser
 import dev.armper.text.TextNormalizer
 import dev.armper.translate.BlockTranslator
 import dev.armper.translate.ModelLocator
+import dev.armper.translate.ModelPackInstaller
 import dev.armper.translate.NativeTranslatorFactory
 import dev.armper.translate.Translator
 import kotlinx.coroutines.CancellationException
@@ -185,6 +186,68 @@ class ArmperViewModel(application: Application) : AndroidViewModel(application) 
         retranslate()
     }
 
+    fun installModelPack(uri: Uri) {
+        if (_state.value?.busy == true) return
+        analysisJob?.cancel()
+        retranslateJob?.cancel()
+        viewModelScope.launch {
+            update {
+                copy(
+                    busy = true,
+                    status = app.getString(R.string.status_model_installing),
+                    error = null,
+                )
+            }
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val input = app.contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Не удалось открыть архив")
+                    input.use {
+                        ModelPackInstaller.install(it, ModelLocator.nmtRoot(app))
+                    }
+                }
+                resetTranslator()
+                if (blockInputs.isNotEmpty()) {
+                    retranslate()
+                } else {
+                    val installed = result.installedTargets
+                        .sorted()
+                        .joinToString(", ") { it.uppercase() }
+                    val skipped = result.skippedTargets
+                        .sorted()
+                        .joinToString(", ") { it.uppercase() }
+                    val status = if (skipped.isEmpty()) {
+                        app.getString(R.string.status_model_installed, installed)
+                    } else {
+                        app.getString(R.string.status_model_installed_skipped, installed, skipped)
+                    }
+                    update {
+                        copy(
+                            busy = false,
+                            status = status,
+                            translationAvailable = ModelLocator
+                                .availableTargets(ModelLocator.nmtRoot(app))
+                                .isNotEmpty(),
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                update {
+                    copy(
+                        busy = false,
+                        status = app.getString(
+                            R.string.error_model_install,
+                            e.message ?: "",
+                        ),
+                        error = e.message,
+                    )
+                }
+            }
+        }
+    }
+
     fun buildShareText(): String {
         val current = _state.value ?: return ""
         if (current.blocks.isEmpty()) return ""
@@ -258,6 +321,19 @@ class ArmperViewModel(application: Application) : AndroidViewModel(application) 
         }
         translator = created
         blockTranslator = BlockTranslator(translator = created)
+    }
+
+    private suspend fun resetTranslator() {
+        val old = translator
+        translator = null
+        translatorChecked = false
+        availableTargets = emptySet()
+        blockTranslator = BlockTranslator(translator = null)
+        if (old != null) {
+            withContext(Dispatchers.Default) {
+                runCatching { old.close() }
+            }
+        }
     }
 
     private fun isTranslationAvailable(target: Language): Boolean =

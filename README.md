@@ -23,19 +23,32 @@ ANDROID_HOME=/home/o/android-sdk ./gradlew :app:lintDebug
 
 - OCR-модель Calfa `hye-calfa-n` лежит в `app/src/main/assets/tessdata/hye.traineddata`
   и копируется в `filesDir/tessdata/` при первом запуске.
-- OPUS-MT `hy-ru` и `hy-en` — отдельные model packs, не в APK. Положить в
-  app-specific storage:
+- OPUS-MT `hy-ru` и `hy-en` — отдельные model packs, не в APK.
+- Установка с телефона: нажмите «Установить модель» и выберите ZIP-архив.
+  В архиве должны быть каталоги `hy-ru/` и/или `hy-en/` (можно внутри одной
+  обёрточной папки). В каждом каталоге обязательны:
 
 ```text
-/storage/emulated/0/Android/data/dev.armper/files/models/nmt/hy-ru/
-  model.bin
-  config.json
-  shared_vocabulary.json
-  source.spm
-  target.spm
-/storage/emulated/0/Android/data/dev.armper/files/models/nmt/hy-en/
-  ... те же файлы
+model.bin
+config.json
+shared_vocabulary.json
+source.spm
+target.spm
 ```
+
+Приложение проверяет набор, распаковывает его во временный каталог и атомарно
+заменяет старую модель в
+`/storage/emulated/0/Android/data/dev.armper/files/models/nmt/`. adb не нужен.
+
+Собрать ZIP из уже скачанных каталогов:
+
+```bash
+./tools/models/make-model-pack.sh armper-models.zip /path/to/hy-ru [/path/to/hy-en]
+```
+
+Можно и вручную положить каталоги `hy-ru/` и `hy-en/` в
+`Android/data/dev.armper/files/models/nmt/` — приложение увидит их при
+следующем запуске.
 
 Без model pack приложение всё равно запускается: OCR и детерминированный разбор
 чеков работают, свободный текст остаётся без перевода с пояснением в карточке.
@@ -67,14 +80,14 @@ PROTOC=/path/to/protoc FLATC=/path/to/flatc \
   `ProtectedText` (защита чисел/дат/телефонов перед NMT).
 - `translate/` — `Translator`, `NativeTranslator`, `NativeBridge`,
   `JniNativeBridge`, `NativeTranslatorFactory`, `BlockTranslator`,
-  `TranslationCache`, `ModelLocator`.
+  `TranslationCache`, `ModelLocator`, `ModelPackInstaller`.
 - `app/src/main/cpp/` — JNI-обёртка CTranslate2 + SentencePiece.
 - `ui/` — `MainActivity`, `ArmperViewModel`, `BlockAdapter`, `PhotoBoxView`.
 - `domain/` — `Language`, `BlockInput`, `TranslatedBlock`, `UiState`.
 
 ## Тесты
 
-91 JVM-тест:
+101 JVM-тест:
 
 ```bash
 ANDROID_HOME=/home/o/android-sdk ./gradlew :app:testDebugUnitTest
@@ -82,7 +95,8 @@ ANDROID_HOME=/home/o/android-sdk ./gradlew :app:testDebugUnitTest
 
 Покрыты: OCR-геометрия и Otsu, нормализация текста, парсер чеков (суммы, даты,
 телефоны, НДС, скидки, товары), глоссарий, защита/восстановление чисел, рендер
-чека, кэш переводов, поиск model pack, `NativeTranslator`/`NativeBridge`
+чека, кэш переводов, поиск model pack, установка model pack из ZIP (включая
+path traversal и замену старой модели), `NativeTranslator`/`NativeBridge`
 (на fake bridge), стратегии `BlockTranslator`.
 
 ## Ограничения
@@ -94,4 +108,6 @@ ANDROID_HOME=/home/o/android-sdk ./gradlew :app:testDebugUnitTest
   обрабатывает `ReceiptParser`, а NMT — только свободный текст.
 - Один реальный чек в OCR-бенчмарке; нужен корпус 20–30 фото.
 - Calfa `hye-calfa-n` — CC BY-NC 4.0, только некоммерческое использование.
+- Лицензионный аудит всех компонентов и model packs ещё не завершён; см.
+  `THIRD_PARTY_NOTICES.md`.
 - Название приложения, `applicationId` и лицензия кода ещё не утверждены.

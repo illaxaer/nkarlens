@@ -4,6 +4,12 @@
     <string name="tagline">Армянский текст → перевод, полностью офлайн</string>
     <string name="take_photo">Снять фото</string>
     <string name="pick_gallery">Из галереи</string>
+    <string name="install_model">Установить модель</string>
+    <string name="install_model_hint">Выберите ZIP-архив с папками hy-ru и/или hy-en.</string>
+    <string name="status_model_installing">Устанавливаю модель…</string>
+    <string name="status_model_installed">Модель установлена: %1$s</string>
+    <string name="status_model_installed_skipped">Модель установлена: %1$s. Пропущено: %2$s.</string>
+    <string name="error_model_install">Не удалось установить модель: %1$s</string>
     <string name="language_ru">RU</string>
     <string name="language_en">EN</string>
     <string name="language_content_desc">Язык перевода</string>

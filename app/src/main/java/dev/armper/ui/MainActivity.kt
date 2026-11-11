@@ -42,6 +42,12 @@ class MainActivity : AppCompatActivity() {
         uri?.let(viewModel::analyze)
     }
 
+    private val installModelPack = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        uri?.let(viewModel::installModelPack)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -60,6 +66,16 @@ class MainActivity : AppCompatActivity() {
 
         binding.takePhoto.setOnClickListener { openCamera() }
         binding.pickGallery.setOnClickListener { pickGallery.launch("image/*") }
+        binding.installModel.setOnClickListener {
+            Toast.makeText(this, R.string.install_model_hint, Toast.LENGTH_LONG).show()
+            installModelPack.launch(
+                arrayOf(
+                    "application/zip",
+                    "application/x-zip-compressed",
+                    "application/octet-stream",
+                ),
+            )
+        }
         binding.languageRu.contentDescription =
             getString(R.string.language_content_desc) + ": " + getString(R.string.language_ru)
         binding.languageEn.contentDescription =
@@ -77,6 +93,7 @@ class MainActivity : AppCompatActivity() {
         binding.progress.visibility = if (state.busy) View.VISIBLE else View.GONE
         binding.takePhoto.isEnabled = !state.busy
         binding.pickGallery.isEnabled = !state.busy
+        binding.installModel.isEnabled = !state.busy
         binding.lowConfidenceBanner.visibility = if (state.lowConfidence) View.VISIBLE else View.GONE
         binding.copyAll.isEnabled = state.blocks.isNotEmpty() && !state.busy
         binding.shareAll.isEnabled = state.blocks.isNotEmpty() && !state.busy
