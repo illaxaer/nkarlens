@@ -13,6 +13,14 @@ class ModelLocatorTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 
+    private val requiredFiles = listOf(
+        "model.bin",
+        "config.json",
+        "shared_vocabulary.json",
+        "source.spm",
+        "target.spm",
+    )
+
     @Test
     fun modelDirUsesPairName() {
         val root = File("/tmp/models/nmt")
@@ -28,14 +36,33 @@ class ModelLocatorTest {
     }
 
     @Test
-    fun availableTargetsListsPresentPairs() {
+    fun modelIsCompleteOnlyWithAllRequiredFiles() {
+        val dir = temporaryFolder.newFolder("hy-ru")
+        assertFalse(ModelLocator.isModelComplete(dir))
+
+        requiredFiles.dropLast(1).forEach { File(dir, it).writeText("stub") }
+        assertFalse(ModelLocator.isModelComplete(dir))
+
+        File(dir, requiredFiles.last()).writeText("stub")
+        assertTrue(ModelLocator.isModelComplete(dir))
+    }
+
+    @Test
+    fun availableTargetsListsOnlyCompletePairs() {
         val root = temporaryFolder.newFolder("nmt")
-        File(root, "hy-ru").mkdirs()
-        File(root, "hy-ru/model.bin").writeText("stub")
+        createCompleteModel(root, "hy-ru")
         assertEquals(setOf("ru"), ModelLocator.availableTargets(root))
 
         File(root, "hy-en").mkdirs()
         File(root, "hy-en/model.bin").writeText("stub")
+        assertEquals(setOf("ru"), ModelLocator.availableTargets(root))
+
+        createCompleteModel(root, "hy-en")
         assertEquals(setOf("ru", "en"), ModelLocator.availableTargets(root))
+    }
+
+    private fun createCompleteModel(root: File, pair: String) {
+        val dir = File(root, pair).apply { mkdirs() }
+        requiredFiles.forEach { File(dir, it).writeText("stub") }
     }
 }

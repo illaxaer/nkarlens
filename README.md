@@ -43,11 +43,20 @@ ANDROID_HOME=/home/o/android-sdk ./gradlew :app:lintDebug
 ## Перевод
 
 В v1 используется OPUS-MT (Apache 2.0, CTranslate2 INT8, 133.2 МБ на обе пары).
-Для локальной отладки можно положить `app/libs/offline-translator.aar`; он
-**не коммитится** и является release blocker: у AAR нет лицензии, он только
-`arm64-v8a` и содержит 4 KB LOAD alignment (риск для 16 KB page devices).
-Чистая замена — CTranslate2 JNI (вариант A) или ONNX Runtime (вариант B), см.
-design doc.
+Перевод идёт через собственный JNI-слой `libarmper_translator.so`, собранный из
+исходников CTranslate2 v4.8.5 (MIT) и SentencePiece v0.2.3 (Apache 2.0).
+Готовые `arm64-v8a` библиотеки лежат в `app/src/main/jniLibs/arm64-v8a/` и
+упакованы в APK; все ELF-библиотеки имеют `LOAD` alignment `0x4000` (16 КБ).
+Старый `offline-translator.aar` больше не используется.
+
+Пересборка нативных библиотек (нужны NDK 27.0.12077973 и CMake 3.31.6):
+
+```bash
+./tools/native/build-ctranslate2-android.sh
+PROTOC=/path/to/protoc FLATC=/path/to/flatc \
+  ./tools/native/build-sentencepiece-android.sh
+./tools/native/build-armper-translator.sh
+```
 
 ## Архитектура
 
@@ -56,14 +65,16 @@ design doc.
   `ResultIterator`), `BlockSegmenter`, `TessdataManager`.
 - `text/` — `TextNormalizer`, `ReceiptParser`, `Glossary`, `ReceiptRenderer`,
   `ProtectedText` (защита чисел/дат/телефонов перед NMT).
-- `translate/` — `Translator`, `ReflectiveOfflineTranslator` (временный AAR),
-  `BlockTranslator`, `TranslationCache`, `ModelLocator`.
+- `translate/` — `Translator`, `NativeTranslator`, `NativeBridge`,
+  `JniNativeBridge`, `NativeTranslatorFactory`, `BlockTranslator`,
+  `TranslationCache`, `ModelLocator`.
+- `app/src/main/cpp/` — JNI-обёртка CTranslate2 + SentencePiece.
 - `ui/` — `MainActivity`, `ArmperViewModel`, `BlockAdapter`, `PhotoBoxView`.
 - `domain/` — `Language`, `BlockInput`, `TranslatedBlock`, `UiState`.
 
 ## Тесты
 
-78 JVM-тестов:
+91 JVM-тест:
 
 ```bash
 ANDROID_HOME=/home/o/android-sdk ./gradlew :app:testDebugUnitTest
@@ -71,12 +82,14 @@ ANDROID_HOME=/home/o/android-sdk ./gradlew :app:testDebugUnitTest
 
 Покрыты: OCR-геометрия и Otsu, нормализация текста, парсер чеков (суммы, даты,
 телефоны, НДС, скидки, товары), глоссарий, защита/восстановление чисел, рендер
-чека, кэш переводов, поиск model pack, стратегии `BlockTranslator`.
+чека, кэш переводов, поиск model pack, `NativeTranslator`/`NativeBridge`
+(на fake bridge), стратегии `BlockTranslator`.
 
 ## Ограничения
 
 - Нет проверки на реальном устройстве в этой сессии (adb не запускался).
-- Временный AAR без лицензии нельзя шипить.
+- Нативные библиотеки собраны и проверены статически; реальный запуск
+  `libarmper_translator.so` на Android ещё не проверялся.
 - OPUS-MT слаб на чековых строках; поэтому суммы/даты/телефоны/валюту
   обрабатывает `ReceiptParser`, а NMT — только свободный текст.
 - Один реальный чек в OCR-бенчмарке; нужен корпус 20–30 фото.

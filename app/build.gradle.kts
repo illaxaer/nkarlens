@@ -59,13 +59,5 @@ dependencies {
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
 
-    // Temporary local-only bridge to the unlicensed offline-translator AAR.
-    // The file is gitignored and must not be shipped. The app builds and shows OCR
-    // without it; translation becomes available when the file is present.
-    val offlineTranslatorAar = file("libs/offline-translator.aar")
-    if (offlineTranslatorAar.exists()) {
-        implementation(files(offlineTranslatorAar))
-    }
-
     testImplementation("junit:junit:4.13.2")
 }

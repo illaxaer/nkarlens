@@ -21,7 +21,7 @@ import dev.armper.text.ReceiptParser
 import dev.armper.text.TextNormalizer
 import dev.armper.translate.BlockTranslator
 import dev.armper.translate.ModelLocator
-import dev.armper.translate.ReflectiveOfflineTranslator
+import dev.armper.translate.NativeTranslatorFactory
 import dev.armper.translate.Translator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -254,7 +254,7 @@ class ArmperViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         val created = withContext(Dispatchers.Default) {
-            ReflectiveOfflineTranslator(root).takeIf { it.initialize() }
+            NativeTranslatorFactory.create(root)
         }
         translator = created
         blockTranslator = BlockTranslator(translator = created)
