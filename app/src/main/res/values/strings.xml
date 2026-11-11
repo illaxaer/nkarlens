@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Armper</string>
+    <string name="app_name">HyeView</string>
     <string name="tagline">Армянский текст → перевод, полностью офлайн</string>
     <string name="take_photo">Снять фото</string>
     <string name="pick_gallery">Из галереи</string>
