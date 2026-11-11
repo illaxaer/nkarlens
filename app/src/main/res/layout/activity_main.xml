@@ -212,12 +212,15 @@
             android:textSize="13sp"
             android:visibility="gone" />
 
+        <!-- Default raised buttons like takePhoto/copyAll rows; the paired
+             ButtonStyle lint warning is pre-existing across this layout. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:baselineAligned="false"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            tools:ignore="ButtonStyle">
 
             <Button
                 android:id="@+id/ttsPlay"
@@ -246,18 +249,18 @@
                 android:layout_weight="1"
                 android:text="@string/tts_voice"
                 android:textAllCaps="false" />
-
-            <TextView
-                android:id="@+id/ttsEngineLabel"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_weight="2"
-                android:gravity="center_vertical"
-                android:text="@string/tts_initializing"
-                android:textColor="@color/nkarlens_muted"
-                android:textSize="12sp" />
         </LinearLayout>
+
+        <!-- Own full-width line: in the button row it stole width from the
+             primary "Озвучить" action and forced its label to wrap/clip. -->
+        <TextView
+            android:id="@+id/ttsEngineLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/tts_initializing"
+            android:textColor="@color/nkarlens_muted"
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/ttsMissingBanner"
