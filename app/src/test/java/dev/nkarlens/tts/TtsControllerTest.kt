@@ -3,6 +3,7 @@ package dev.nkarlens.tts
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,7 +18,7 @@ class TtsControllerTest {
         override val id: String = "system",
         override val displayName: String = "System TTS",
         private val engineVoices: List<TtsVoice>,
-        private val initResult: TtsInitResult = TtsInitResult.Ready,
+        var initResult: TtsInitResult = TtsInitResult.Ready,
         var speakResult: TtsResult = TtsResult.Spoken,
     ) : TtsEngine {
         var stopCount = 0
@@ -105,6 +106,30 @@ class TtsControllerTest {
         controller.stop()
 
         assertEquals(1, engine.stopCount)
+    }
+
+    @Test
+    fun failedRefreshBlocksSpeakAndStop() = runBlocking {
+        // A failed refresh leaves TtsEngineRegistry.selectedVoice() stale, so the
+        // controller must not let it drive speak()/stop() or publish Ready.
+        val engine = FakeEngine(engineVoices = listOf(voice()))
+        val controller = controllerWith(engine)
+        controller.refresh()
+        assertEquals(TtsState.Ready("System TTS", "Arpi"), controller.state.value)
+
+        engine.initResult = TtsInitResult.Error("init failed")
+        controller.refresh()
+        assertTrue(controller.state.value is TtsState.Error)
+
+        val result = controller.speak("Hello")
+
+        assertEquals(TtsResult.Unavailable, result)
+        assertNull(engine.lastRequest)
+
+        controller.stop()
+
+        assertEquals(0, engine.stopCount)
+        assertTrue(controller.state.value is TtsState.Error)
     }
 
     @Test

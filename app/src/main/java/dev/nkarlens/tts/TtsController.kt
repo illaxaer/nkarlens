@@ -28,12 +28,16 @@ class TtsController(private val registry: TtsEngineRegistry) {
      * Speaks [text] with the selected voice, updating [state] around the call:
      * [TtsState.Speaking] while the engine works, then [TtsState.Ready],
      * [TtsState.Error] or [TtsState.MissingVoice] from the [TtsResult].
+     *
+     * A failed refresh can leave [TtsEngineRegistry.selectedVoice] stale, so the
+     * engine is only reached from [TtsState.Ready] — anything else (after the
+     * brief's one retry from `MissingVoice`, or from `Error`) is `Unavailable`.
      */
     suspend fun speak(text: String): TtsResult {
-        if (_state.value is TtsState.MissingVoice) {
+        if (_state.value is TtsState.MissingVoice || _state.value is TtsState.Error) {
             refresh()
-            if (_state.value is TtsState.MissingVoice) return TtsResult.Unavailable
         }
+        if (_state.value !is TtsState.Ready) return TtsResult.Unavailable
         val voice = registry.selectedVoice() ?: return TtsResult.Unavailable
         val engine = registry.engineFor(voice) ?: run {
             val message = "No engine for voice ${voice.name}"
@@ -50,8 +54,15 @@ class TtsController(private val registry: TtsEngineRegistry) {
         return result
     }
 
-    /** Stops the selected engine and restores [TtsState.Ready] when a voice exists. */
+    /**
+     * Stops the selected engine and restores [TtsState.Ready] when a voice exists.
+     *
+     * Only a [TtsState.Ready] or [TtsState.Speaking] state may drive the engine:
+     * after a failed refresh the registry selection is stale, so `stop()` must
+     * neither reach the engine nor publish `Ready` over the failure state.
+     */
     fun stop() {
+        if (_state.value !is TtsState.Ready && _state.value !is TtsState.Speaking) return
         val voice = registry.selectedVoice() ?: return
         val engine = registry.engineFor(voice) ?: return
         engine.stop()
