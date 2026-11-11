@@ -1,0 +1,399 @@
+package dev.nkarlens.ui
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.viewModelScope
+import dev.nkarlens.R
+import dev.nkarlens.domain.BlockInput
+import dev.nkarlens.domain.Language
+import dev.nkarlens.domain.TranslatedBlock
+import dev.nkarlens.domain.UiState
+import dev.nkarlens.image.BitmapLoader
+import dev.nkarlens.image.ImagePreprocessor
+import dev.nkarlens.ocr.OcrResult
+import dev.nkarlens.ocr.TessdataManager
+import dev.nkarlens.ocr.TesseractOcrEngine
+import dev.nkarlens.text.ReceiptParser
+import dev.nkarlens.text.TextNormalizer
+import dev.nkarlens.translate.BlockTranslator
+import dev.nkarlens.translate.ModelLocator
+import dev.nkarlens.translate.ModelPackInstaller
+import dev.nkarlens.translate.NativeTranslatorFactory
+import dev.nkarlens.translate.Translator
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class NkarlensViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app: Application get() = getApplication()
+
+    private val _state = MutableLiveData(
+        UiState(status = getApplication<Application>().getString(R.string.status_ready)),
+    )
+    val state: LiveData<UiState> = _state
+
+    private var ocrEngine: TesseractOcrEngine? = null
+    private var translator: Translator? = null
+    private var translatorChecked = false
+    private var analysisJob: Job? = null
+    private var retranslateJob: Job? = null
+    private var sourceBitmap: Bitmap? = null
+    private var ocrResult: OcrResult? = null
+    private var currentReceiptContext = false
+    private var lastTranslateMs = 0L
+    private var availableTargets: Set<String> = emptySet()
+
+    private val parser = ReceiptParser()
+    private val blockInputs = mutableListOf<BlockInput>()
+    private var blockTranslator = BlockTranslator(translator = null)
+
+    fun analyze(uri: Uri) {
+        analysisJob?.cancel()
+        retranslateJob?.cancel()
+        blockInputs.clear()
+        ocrResult = null
+        currentReceiptContext = false
+        analysisJob = viewModelScope.launch {
+            update {
+                copy(
+                    busy = true,
+                    status = app.getString(R.string.status_loading),
+                    error = null,
+                )
+            }
+            try {
+                val loaded = withContext(Dispatchers.IO) {
+                    BitmapLoader(app.contentResolver).load(uri)
+                }
+                val previous = sourceBitmap
+                sourceBitmap = loaded
+                previous?.recycle()
+                update {
+                    copy(
+                        image = loaded,
+                        blocks = emptyList(),
+                        lowConfidence = false,
+                        translationAvailable = true,
+                    )
+                }
+
+                update { copy(status = app.getString(R.string.status_ocr)) }
+                val prepared = withContext(Dispatchers.Default) {
+                    ImagePreprocessor.preprocess(loaded)
+                }
+                val engine = ensureOcrEngine()
+                val result = try {
+                    withContext(Dispatchers.Default) { engine.recognize(prepared) }
+                } finally {
+                    prepared.recycle()
+                }
+                ocrResult = result
+
+                if (result.lines.isEmpty()) {
+                    update {
+                        copy(
+                            busy = false,
+                            status = app.getString(R.string.status_no_text),
+                            ocrEngine = result.engineName,
+                            ocrMs = result.elapsedMs,
+                        )
+                    }
+                    return@launch
+                }
+
+                blockInputs.clear()
+                result.blocks.forEachIndexed { index, block ->
+                    blockInputs += BlockInput(
+                        id = index,
+                        text = TextNormalizer.normalize(block.text),
+                        confidence = block.confidence,
+                        bbox = block.bbox,
+                    )
+                }
+                currentReceiptContext = result.blocks.any { parser.looksLikeReceipt(it.text) }
+
+                update { copy(status = app.getString(R.string.status_translate)) }
+                ensureTranslator()
+                val target = _state.value?.language ?: Language.RU
+                val translated = withContext(Dispatchers.Default) { translateInputs(target) }
+
+                update {
+                    copy(
+                        blocks = translated,
+                        busy = false,
+                        status = buildDoneStatus(result, target),
+                        lowConfidence = result.lines.any {
+                            it.confidence < TranslatedBlock.LOW_CONFIDENCE
+                        },
+                        ocrEngine = result.engineName,
+                        ocrMs = result.elapsedMs,
+                        translateMs = lastTranslateMs,
+                        translationAvailable = isTranslationAvailable(target),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                update {
+                    copy(
+                        busy = false,
+                        status = app.getString(R.string.error_load),
+                        error = e.message,
+                    )
+                }
+            }
+        }
+    }
+
+    fun setLanguage(language: Language) {
+        if (_state.value?.language == language) return
+        update { copy(language = language) }
+        when {
+            analysisJob?.isActive == true -> Unit // analyze() reads the language after OCR
+            blockInputs.isNotEmpty() -> retranslate()
+        }
+    }
+
+    fun toggleExpanded(id: Int) {
+        update {
+            copy(blocks = blocks.map { block ->
+                if (block.id == id) block.copy(isExpanded = !block.isExpanded) else block
+            })
+        }
+    }
+
+    fun selectBlock(id: Int) {
+        update {
+            copy(blocks = blocks.map { block ->
+                block.copy(isSelected = block.id == id)
+            })
+        }
+    }
+
+    fun updateBlockText(id: Int, text: String) {
+        val index = blockInputs.indexOfFirst { it.id == id }
+        if (index < 0) return
+        val normalized = TextNormalizer.normalize(text)
+        if (normalized.isBlank()) return
+        blockInputs[index] = blockInputs[index].copy(text = normalized)
+        retranslate()
+    }
+
+    fun installModelPack(uri: Uri) {
+        if (_state.value?.busy == true) return
+        analysisJob?.cancel()
+        retranslateJob?.cancel()
+        viewModelScope.launch {
+            update {
+                copy(
+                    busy = true,
+                    status = app.getString(R.string.status_model_installing),
+                    error = null,
+                )
+            }
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val input = app.contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Не удалось открыть архив")
+                    input.use {
+                        ModelPackInstaller.install(it, ModelLocator.nmtRoot(app))
+                    }
+                }
+                resetTranslator()
+                if (blockInputs.isNotEmpty()) {
+                    retranslate()
+                } else {
+                    val installed = result.installedTargets
+                        .sorted()
+                        .joinToString(", ") { it.uppercase() }
+                    val skipped = result.skippedTargets
+                        .sorted()
+                        .joinToString(", ") { it.uppercase() }
+                    val status = if (skipped.isEmpty()) {
+                        app.getString(R.string.status_model_installed, installed)
+                    } else {
+                        app.getString(R.string.status_model_installed_skipped, installed, skipped)
+                    }
+                    update {
+                        copy(
+                            busy = false,
+                            status = status,
+                            translationAvailable = ModelLocator
+                                .availableTargets(ModelLocator.nmtRoot(app))
+                                .isNotEmpty(),
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                update {
+                    copy(
+                        busy = false,
+                        status = app.getString(
+                            R.string.error_model_install,
+                            e.message ?: "",
+                        ),
+                        error = e.message,
+                    )
+                }
+            }
+        }
+    }
+
+    fun buildShareText(): String {
+        val current = _state.value ?: return ""
+        if (current.blocks.isEmpty()) return ""
+        val targetName = if (current.language == Language.RU) "русский" else "английский"
+        return buildString {
+            appendLine("Nkarlens — армянский → $targetName")
+            current.blocks.forEach { block ->
+                appendLine()
+                appendLine(block.translation.ifBlank { block.originalText })
+            }
+        }.trim()
+    }
+
+    private fun retranslate() {
+        retranslateJob?.cancel()
+        retranslateJob = viewModelScope.launch {
+            update {
+                copy(
+                    busy = true,
+                    status = app.getString(R.string.status_translate),
+                    error = null,
+                )
+            }
+            try {
+                ensureTranslator()
+                val target = _state.value?.language ?: Language.RU
+                val translated = withContext(Dispatchers.Default) { translateInputs(target) }
+                update {
+                    copy(
+                        blocks = translated,
+                        busy = false,
+                        status = buildDoneStatus(ocrResult, target),
+                        translateMs = lastTranslateMs,
+                        translationAvailable = isTranslationAvailable(target),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                update {
+                    copy(
+                        busy = false,
+                        status = app.getString(R.string.error_translate, e.message ?: ""),
+                        error = e.message,
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun ensureOcrEngine(): TesseractOcrEngine {
+        ocrEngine?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val dataDir = TessdataManager.ensure(app)
+            TesseractOcrEngine(dataDir).also { it.initialize() }
+        }.also { ocrEngine = it }
+    }
+
+    private suspend fun ensureTranslator() {
+        if (translatorChecked) return
+        translatorChecked = true
+        val root = ModelLocator.nmtRoot(app)
+        availableTargets = ModelLocator.availableTargets(root)
+        if (availableTargets.isEmpty()) {
+            translator = null
+            blockTranslator = BlockTranslator(translator = null)
+            return
+        }
+        val created = withContext(Dispatchers.Default) {
+            NativeTranslatorFactory.create(root)
+        }
+        translator = created
+        blockTranslator = BlockTranslator(translator = created)
+    }
+
+    private suspend fun resetTranslator() {
+        val old = translator
+        translator = null
+        translatorChecked = false
+        availableTargets = emptySet()
+        blockTranslator = BlockTranslator(translator = null)
+        if (old != null) {
+            withContext(Dispatchers.Default) {
+                runCatching { old.close() }
+            }
+        }
+    }
+
+    private fun isTranslationAvailable(target: Language): Boolean =
+        translator != null && target.code in availableTargets
+
+    private fun translateInputs(target: Language): List<TranslatedBlock> {
+        val started = System.currentTimeMillis()
+        val active = if (isTranslationAvailable(target)) {
+            blockTranslator
+        } else {
+            BlockTranslator(translator = null)
+        }
+        val translated = blockInputs.map { input ->
+            active.translate(
+                id = input.id,
+                text = input.text,
+                confidence = input.confidence,
+                bbox = input.bbox,
+                target = target,
+                receiptContext = currentReceiptContext,
+            )
+        }
+        lastTranslateMs = System.currentTimeMillis() - started
+        return translated
+    }
+
+    private fun buildDoneStatus(result: OcrResult?, target: Language): String {
+        val ocr = result?.let {
+            app.getString(R.string.ocr_engine_format, it.engineName, it.elapsedMs)
+        }
+        return if (isTranslationAvailable(target)) {
+            val translate = app.getString(
+                R.string.translate_engine_format,
+                translator?.name ?: "—",
+                lastTranslateMs,
+            )
+            listOfNotNull(app.getString(R.string.status_done), ocr, translate)
+                .joinToString(" · ")
+        } else {
+            listOfNotNull(
+                app.getString(R.string.status_translation_unavailable),
+                ocr,
+            ).joinToString(" · ")
+        }
+    }
+
+    private fun update(transform: UiState.() -> UiState) {
+        val current = _state.value ?: UiState()
+        _state.value = current.transform()
+    }
+
+    override fun onCleared() {
+        analysisJob?.cancel()
+        retranslateJob?.cancel()
+        runCatching { ocrEngine?.close() }
+        runCatching { translator?.close() }
+        ocrEngine = null
+        translator = null
+        sourceBitmap?.recycle()
+        sourceBitmap = null
+        super.onCleared()
+    }
+}

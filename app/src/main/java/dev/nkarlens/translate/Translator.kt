@@ -1,0 +1,15 @@
+package dev.nkarlens.translate
+
+import java.io.Closeable
+
+/** Translation boundary used by the UI and by tests. Implementations are local-only. */
+interface Translator : Closeable {
+    val name: String
+
+    /** Loads the model pair if needed. Returns false when the pair is unavailable. */
+    fun preload(source: String, target: String): Boolean
+
+    fun translate(text: String, source: String, target: String): String
+
+    fun translateLines(lines: List<String>, source: String, target: String): List<String>
+}

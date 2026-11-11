@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Armper" parent="Theme.AppCompat.Light.NoActionBar">
-        <item name="colorPrimary">@color/armper_blue</item>
-        <item name="colorPrimaryDark">@color/armper_blue_dark</item>
-        <item name="colorAccent">@color/armper_blue</item>
+    <style name="Theme.Nkarlens" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">@color/nkarlens_blue</item>
+        <item name="colorPrimaryDark">@color/nkarlens_blue_dark</item>
+        <item name="colorAccent">@color/nkarlens_blue</item>
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">@color/armper_bg</item>
+        <item name="android:windowBackground">@color/nkarlens_bg</item>
         <item name="android:statusBarColor">@android:color/white</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>

@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "dev.armper"
+    namespace = "dev.nkarlens"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "dev.armper"
+        applicationId = "dev.nkarlens"
         minSdk = 28
         targetSdk = 36
         versionCode = 1

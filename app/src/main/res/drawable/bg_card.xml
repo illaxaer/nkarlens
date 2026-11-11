@@ -4,6 +4,6 @@
     <solid android:color="@android:color/white" />
     <stroke
         android:width="1dp"
-        android:color="@color/armper_border" />
+        android:color="@color/nkarlens_border" />
     <corners android:radius="12dp" />
 </shape>

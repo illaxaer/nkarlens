@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="armper_blue">#2F6FED</color>
-    <color name="armper_blue_dark">#1E4FB3</color>
-    <color name="armper_bg">#F7F8FA</color>
-    <color name="armper_text">#1A1A1A</color>
-    <color name="armper_muted">#6B7280</color>
-    <color name="armper_border">#E2E5EA</color>
-    <color name="armper_banner_bg">#FFF4D6</color>
-    <color name="armper_banner_text">#7A5B00</color>
+    <color name="nkarlens_blue">#2F6FED</color>
+    <color name="nkarlens_blue_dark">#1E4FB3</color>
+    <color name="nkarlens_bg">#F7F8FA</color>
+    <color name="nkarlens_text">#1A1A1A</color>
+    <color name="nkarlens_muted">#6B7280</color>
+    <color name="nkarlens_border">#E2E5EA</color>
+    <color name="nkarlens_banner_bg">#FFF4D6</color>
+    <color name="nkarlens_banner_text">#7A5B00</color>
 </resources>
