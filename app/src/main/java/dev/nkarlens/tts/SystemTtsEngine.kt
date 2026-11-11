@@ -6,6 +6,8 @@ import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.resume
 
@@ -37,6 +39,13 @@ class SystemTtsEngine(context: Context) : TtsEngine {
 
     /** Guards every mutable field; see the class doc. */
     private val lock = Any()
+
+    /**
+     * Serializes [initialize] attempts: concurrent callers wait for the
+     * in-flight attempt instead of detaching its instance and token, and
+     * share its outcome once it finishes.
+     */
+    private val initMutex = Mutex()
 
     private var tts: TextToSpeech? = null
 
@@ -79,58 +88,78 @@ class SystemTtsEngine(context: Context) : TtsEngine {
      * returns [TtsInitResult.Unavailable]; a `TextToSpeech.ERROR` status maps
      * to [TtsInitResult.Unavailable] with a readable reason.
      *
-     * Re-initializing a ready engine is a no-op, so repeated `refresh()`es
-     * from the registry are cheap. After [release] this reports
-     * [TtsInitResult.Unavailable] and never creates another instance.
+     * Attempts are serialized by [initMutex]: a concurrent caller waits for
+     * the in-flight attempt and then shares its outcome — an already
+     * initialized engine returns [TtsInitResult.Ready] without being
+     * recreated — so two attempts can never detach each other's instance or
+     * token. After [release] this reports [TtsInitResult.Unavailable] and
+     * never creates another instance.
      */
     override suspend fun initialize(): TtsInitResult {
-        val stale = synchronized(lock) {
-            if (released) return TtsInitResult.Unavailable(RELEASED_MESSAGE)
-            if (initialized) return TtsInitResult.Ready
-            val previous = tts
-            tts = null
-            initToken = null
-            previous
-        }
-        stale?.shutdown()
+        initMutex.withLock {
+            val stale = synchronized(lock) {
+                if (released) return TtsInitResult.Unavailable(RELEASED_MESSAGE)
+                if (initialized) return TtsInitResult.Ready
+                val previous = tts
+                tts = null
+                initToken = null
+                previous
+            }
+            stale?.shutdown()
 
-        return try {
-            withTimeout(INIT_TIMEOUT_MS) {
-                suspendCancellableCoroutine { continuation ->
-                    val token = Any()
-                    synchronized(lock) { initToken = token }
-                    val instance = try {
-                        TextToSpeech(context) { status ->
-                            onInitialized(token, status, continuation)
+            val token = Any()
+            return try {
+                withTimeout(INIT_TIMEOUT_MS) {
+                    suspendCancellableCoroutine { continuation ->
+                        synchronized(lock) { initToken = token }
+                        val instance = try {
+                            TextToSpeech(context) { status ->
+                                onInitialized(token, status, continuation)
+                            }
+                        } catch (failure: Exception) {
+                            synchronized(lock) {
+                                if (initToken === token) initToken = null
+                            }
+                            continuation.resume(
+                                TtsInitResult.Error(
+                                    "Не удалось создать системный TTS: " +
+                                        (failure.message ?: failure.javaClass.simpleName),
+                                ),
+                            )
+                            null
                         }
-                    } catch (failure: Exception) {
-                        synchronized(lock) {
-                            if (initToken === token) initToken = null
+                        if (instance != null) {
+                            instance.setOnUtteranceProgressListener(utteranceListener)
+                            synchronized(lock) { tts = instance }
                         }
-                        continuation.resume(
-                            TtsInitResult.Error(
-                                "Не удалось создать системный TTS: " +
-                                    (failure.message ?: failure.javaClass.simpleName),
-                            ),
-                        )
-                        null
-                    }
-                    if (instance != null) {
-                        instance.setOnUtteranceProgressListener(utteranceListener)
-                        synchronized(lock) { tts = instance }
                     }
                 }
+            } catch (timeout: TimeoutCancellationException) {
+                // Token-guarded teardown: this attempt only clears state it
+                // still owns, so it can never shut down an instance that
+                // belongs to anyone else (e.g. one taken over by release()).
+                val (aborted, result) = synchronized(lock) {
+                    if (initToken !== token) {
+                        // The token was consumed elsewhere: either onInit won
+                        // the race against the timeout (engine ready) or
+                        // release() took over (already cleaned up). In neither
+                        // case is the state ours to tear down.
+                        null to if (initialized) {
+                            TtsInitResult.Ready
+                        } else {
+                            TtsInitResult.Unavailable(TIMEOUT_MESSAGE)
+                        }
+                    } else {
+                        initToken = null
+                        initialized = false
+                        val current = tts
+                        tts = null
+                        current to TtsInitResult.Unavailable(TIMEOUT_MESSAGE)
+                    }
+                }
+                aborted?.shutdown()
+                result
             }
-        } catch (timeout: TimeoutCancellationException) {
-            val aborted = synchronized(lock) {
-                initToken = null
-                initialized = false
-                val current = tts
-                tts = null
-                current
-            }
-            aborted?.shutdown()
-            TtsInitResult.Unavailable(TIMEOUT_MESSAGE)
         }
     }
 
