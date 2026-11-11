@@ -1,7 +1,10 @@
 package dev.nkarlens.tts
 
 import java.util.Locale
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -22,15 +25,22 @@ class TtsControllerTest {
         var speakResult: TtsResult = TtsResult.Spoken,
     ) : TtsEngine {
         var stopCount = 0
+        var reinitializeCount = 0
         var lastRequest: TtsRequest? = null
+        var speakGate: CompletableDeferred<TtsResult>? = null
 
         override suspend fun initialize(): TtsInitResult = initResult
+
+        override suspend fun reinitialize(): TtsInitResult {
+            reinitializeCount++
+            return initialize()
+        }
 
         override fun voices(): List<TtsVoice> = engineVoices
 
         override suspend fun speak(request: TtsRequest): TtsResult {
             lastRequest = request
-            return speakResult
+            return speakGate?.await() ?: speakResult
         }
 
         override fun stop() {
@@ -40,10 +50,12 @@ class TtsControllerTest {
         override fun release() = Unit
     }
 
+    private val rhvoiceEngineId = "com.github.olga_yakovleva.rhvoice.android"
+
     private fun voice(
         name: String = "Arpi",
         language: String = "hy",
-        engineId: String = "com.github.olga_yakovleva.rhvoice.android",
+        engineId: String = rhvoiceEngineId,
     ) = TtsVoice(engineId, name, Locale(language))
 
     private fun controllerWith(engine: FakeEngine) =
@@ -55,7 +67,7 @@ class TtsControllerTest {
 
         controller.refresh()
 
-        assertEquals(TtsState.Ready("System TTS", "Arpi"), controller.state.value)
+        assertEquals(TtsState.Ready(rhvoiceEngineId, "Arpi"), controller.state.value)
     }
 
     @Test
@@ -66,7 +78,7 @@ class TtsControllerTest {
         val result = controller.speak("Hello")
 
         assertEquals(TtsResult.Spoken, result)
-        assertEquals(TtsState.Ready("System TTS", "Arpi"), controller.state.value)
+        assertEquals(TtsState.Ready(rhvoiceEngineId, "Arpi"), controller.state.value)
     }
 
     @Test
@@ -115,7 +127,7 @@ class TtsControllerTest {
         val engine = FakeEngine(engineVoices = listOf(voice()))
         val controller = controllerWith(engine)
         controller.refresh()
-        assertEquals(TtsState.Ready("System TTS", "Arpi"), controller.state.value)
+        assertEquals(TtsState.Ready(rhvoiceEngineId, "Arpi"), controller.state.value)
 
         engine.initResult = TtsInitResult.Error("init failed")
         controller.refresh()
@@ -139,6 +151,104 @@ class TtsControllerTest {
 
         controller.selectVoice(voice())
 
-        assertEquals(TtsState.Ready("System TTS", "Arpi"), controller.state.value)
+        assertEquals(TtsState.Ready(rhvoiceEngineId, "Arpi"), controller.state.value)
+    }
+
+    @Test
+    fun stopWhileSpeakingRestoresReadyAndIgnoresLateResult() = runBlocking {
+        val engine = FakeEngine(engineVoices = listOf(voice()))
+        val controller = controllerWith(engine)
+        controller.refresh()
+        val gate = CompletableDeferred<TtsResult>()
+        engine.speakGate = gate
+
+        val speaking = launch { controller.speak("Hello") }
+        yield()
+        assertEquals(TtsState.Speaking, controller.state.value)
+
+        controller.stop()
+
+        assertEquals(1, engine.stopCount)
+        assertEquals(TtsState.Ready(rhvoiceEngineId, "Arpi"), controller.state.value)
+
+        gate.complete(TtsResult.Spoken)
+        speaking.join()
+
+        // The late engine result must not overwrite the stopped state.
+        assertEquals(TtsState.Ready(rhvoiceEngineId, "Arpi"), controller.state.value)
+    }
+
+    @Test
+    fun refreshWhileSpeakingStopsAndReinitializes() = runBlocking {
+        val engine = FakeEngine(engineVoices = listOf(voice()))
+        val controller = controllerWith(engine)
+        controller.refresh()
+        val gate = CompletableDeferred<TtsResult>()
+        engine.speakGate = gate
+
+        val speaking = launch { controller.speak("Hello") }
+        yield()
+        assertEquals(TtsState.Speaking, controller.state.value)
+
+        controller.refresh()
+
+        assertEquals(1, engine.stopCount)
+        assertEquals(2, engine.reinitializeCount)
+        assertEquals(TtsState.Ready(rhvoiceEngineId, "Arpi"), controller.state.value)
+
+        gate.complete(TtsResult.Spoken)
+        speaking.join()
+
+        assertEquals(TtsState.Ready(rhvoiceEngineId, "Arpi"), controller.state.value)
+    }
+
+    @Test
+    fun selectVoiceWhileSpeakingStopsAndUpdates() = runBlocking {
+        // Ranking picks "Ani" (same engine/quality, name order), so selecting
+        // "Arpi" during speech genuinely changes the voice.
+        val engine = FakeEngine(engineVoices = listOf(voice(name = "Ani"), voice()))
+        val controller = controllerWith(engine)
+        controller.refresh()
+        assertEquals(TtsState.Ready(rhvoiceEngineId, "Ani"), controller.state.value)
+        val gate = CompletableDeferred<TtsResult>()
+        engine.speakGate = gate
+
+        val speaking = launch { controller.speak("Hello") }
+        yield()
+        assertEquals(TtsState.Speaking, controller.state.value)
+
+        controller.selectVoice(voice())
+
+        assertEquals(1, engine.stopCount)
+        assertEquals(TtsState.Ready(rhvoiceEngineId, "Arpi"), controller.state.value)
+
+        gate.complete(TtsResult.Spoken)
+        speaking.join()
+
+        // The in-flight "Ani" result must not revert the new selection.
+        assertEquals(TtsState.Ready(rhvoiceEngineId, "Arpi"), controller.state.value)
+    }
+
+    @Test
+    fun secondSpeakWhileSpeakingReturnsUnavailable() = runBlocking {
+        val engine = FakeEngine(engineVoices = listOf(voice()))
+        val controller = controllerWith(engine)
+        controller.refresh()
+        val gate = CompletableDeferred<TtsResult>()
+        engine.speakGate = gate
+
+        val first = launch { controller.speak("Hello") }
+        yield()
+        assertEquals(TtsState.Speaking, controller.state.value)
+
+        val second = controller.speak("Again")
+
+        assertEquals(TtsResult.Unavailable, second)
+        assertEquals("Hello", engine.lastRequest?.text)
+
+        gate.complete(TtsResult.Spoken)
+        first.join()
+
+        assertEquals(TtsState.Ready(rhvoiceEngineId, "Arpi"), controller.state.value)
     }
 }

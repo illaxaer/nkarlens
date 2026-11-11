@@ -95,71 +95,111 @@ class SystemTtsEngine(context: Context) : TtsEngine {
      * token. After [release] this reports [TtsInitResult.Unavailable] and
      * never creates another instance.
      */
-    override suspend fun initialize(): TtsInitResult {
-        initMutex.withLock {
-            val stale = synchronized(lock) {
-                if (released) return TtsInitResult.Unavailable(RELEASED_MESSAGE)
-                if (initialized) return TtsInitResult.Ready
-                val previous = tts
-                tts = null
-                initToken = null
-                previous
-            }
-            stale?.shutdown()
+    override suspend fun initialize(): TtsInitResult = initMutex.withLock {
+        synchronized(lock) {
+            if (released) return TtsInitResult.Unavailable(RELEASED_MESSAGE)
+            if (initialized) return TtsInitResult.Ready
+        }
+        initializeLocked()
+    }
 
-            val token = Any()
-            return try {
-                withTimeout(INIT_TIMEOUT_MS) {
-                    suspendCancellableCoroutine { continuation ->
-                        synchronized(lock) { initToken = token }
-                        val instance = try {
-                            TextToSpeech(context) { status ->
-                                onInitialized(token, status, continuation)
-                            }
-                        } catch (failure: Exception) {
-                            synchronized(lock) {
-                                if (initToken === token) initToken = null
-                            }
-                            continuation.resume(
-                                TtsInitResult.Error(
-                                    "Не удалось создать системный TTS: " +
-                                        (failure.message ?: failure.javaClass.simpleName),
-                                ),
-                            )
-                            null
+    /**
+     * Tears the current instance down and initializes a fresh one, so a
+     * changed default engine or a newly installed voice is visible without a
+     * process restart.
+     *
+     * A pending [speak] is resumed with [TtsResult.Unavailable] before the old
+     * instance shuts down, mirroring [stop]. The attempt stays under
+     * [initMutex], so it cannot race [initialize] or another [reinitialize].
+     * After [release] this reports [TtsInitResult.Unavailable] and never
+     * creates another instance.
+     */
+    override suspend fun reinitialize(): TtsInitResult = initMutex.withLock {
+        val (old, active) = synchronized(lock) {
+            if (released) return TtsInitResult.Unavailable(RELEASED_MESSAGE)
+            val instance = tts
+            tts = null
+            initialized = false
+            initToken = null
+            val continuation = pending
+            pending = null
+            pendingUtteranceId = null
+            instance to continuation
+        }
+        old?.stop()
+        active?.resume(TtsResult.Unavailable)
+        old?.shutdown()
+        initializeLocked()
+    }
+
+    /**
+     * The actual instance creation; [initMutex] must already be held.
+     *
+     * A leftover instance from a previous failed attempt is shut down first.
+     * The token guard makes a late `onInit` from this attempt a no-op once the
+     * attempt timed out, was superseded, or the engine was released.
+     */
+    private suspend fun initializeLocked(): TtsInitResult {
+        val stale = synchronized(lock) {
+            val previous = tts
+            tts = null
+            initToken = null
+            previous
+        }
+        stale?.shutdown()
+
+        val token = Any()
+        return try {
+            withTimeout(INIT_TIMEOUT_MS) {
+                suspendCancellableCoroutine { continuation ->
+                    synchronized(lock) { initToken = token }
+                    val instance = try {
+                        TextToSpeech(context) { status ->
+                            onInitialized(token, status, continuation)
                         }
-                        if (instance != null) {
-                            instance.setOnUtteranceProgressListener(utteranceListener)
-                            synchronized(lock) { tts = instance }
+                    } catch (failure: Exception) {
+                        synchronized(lock) {
+                            if (initToken === token) initToken = null
                         }
+                        continuation.resume(
+                            TtsInitResult.Error(
+                                "Не удалось создать системный TTS: " +
+                                    (failure.message ?: failure.javaClass.simpleName),
+                            ),
+                        )
+                        null
+                    }
+                    if (instance != null) {
+                        instance.setOnUtteranceProgressListener(utteranceListener)
+                        synchronized(lock) { tts = instance }
                     }
                 }
-            } catch (timeout: TimeoutCancellationException) {
-                // Token-guarded teardown: this attempt only clears state it
-                // still owns, so it can never shut down an instance that
-                // belongs to anyone else (e.g. one taken over by release()).
-                val (aborted, result) = synchronized(lock) {
-                    if (initToken !== token) {
-                        // The token was consumed elsewhere: either onInit won
-                        // the race against the timeout (engine ready) or
-                        // release() took over (already cleaned up). In neither
-                        // case is the state ours to tear down.
-                        null to if (initialized) {
-                            TtsInitResult.Ready
-                        } else {
-                            TtsInitResult.Unavailable(TIMEOUT_MESSAGE)
-                        }
-                    } else {
-                        initToken = null
-                        initialized = false
-                        val current = tts
-                        tts = null
-                        current to TtsInitResult.Unavailable(TIMEOUT_MESSAGE)
-                    }
-                }
-                aborted?.shutdown()
-                result
             }
+        } catch (timeout: TimeoutCancellationException) {
+            // Token-guarded teardown: this attempt only clears state it
+            // still owns, so it can never shut down an instance that
+            // belongs to anyone else (e.g. one taken over by release()).
+            val (aborted, result) = synchronized(lock) {
+                if (initToken !== token) {
+                    // The token was consumed elsewhere: either onInit won
+                    // the race against the timeout (engine ready) or
+                    // release() took over (already cleaned up). In neither
+                    // case is the state ours to tear down.
+                    null to if (initialized) {
+                        TtsInitResult.Ready
+                    } else {
+                        TtsInitResult.Unavailable(TIMEOUT_MESSAGE)
+                    }
+                } else {
+                    initToken = null
+                    initialized = false
+                    val current = tts
+                    tts = null
+                    current to TtsInitResult.Unavailable(TIMEOUT_MESSAGE)
+                }
+            }
+            aborted?.shutdown()
+            result
         }
     }
 
@@ -193,9 +233,15 @@ class SystemTtsEngine(context: Context) : TtsEngine {
     }
 
     /**
-     * Resolves [TtsRequest.voice] to a platform voice (falling back to
-     * `setLanguage`), applies rate and pitch, and speaks with `QUEUE_FLUSH`,
+     * Resolves [TtsRequest.voice] to the exact platform voice (by name and
+     * locale), applies rate and pitch, and speaks with `QUEUE_FLUSH`,
      * suspending until the listener reports this utterance.
+     *
+     * A missing voice is not approximated with `setLanguage`: speaking in the
+     * wrong language (or with a network voice) would silently violate the
+     * offline Armenian guarantee, so it resumes with [TtsResult.Unavailable]
+     * without queueing anything. A failed `setVoice` resumes with
+     * [TtsResult.Error].
      *
      * The `speak()` return code is not trusted as the result: `SUCCESS` can
      * still be followed by `onError`. A non-`SUCCESS` code means no utterance
@@ -207,6 +253,17 @@ class SystemTtsEngine(context: Context) : TtsEngine {
             synchronized(lock) {
                 val engine = if (released || !initialized) null else tts
                 if (engine == null) {
+                    continuation.resume(TtsResult.Unavailable)
+                    return@synchronized
+                }
+
+                val wanted = request.voice
+                val platformVoice = wanted?.let { voice ->
+                    engine.voices?.firstOrNull {
+                        it.name == voice.name && it.locale == voice.locale
+                    }
+                }
+                if (wanted == null || platformVoice == null) {
                     continuation.resume(TtsResult.Unavailable)
                     return@synchronized
                 }
@@ -228,15 +285,13 @@ class SystemTtsEngine(context: Context) : TtsEngine {
                 }
                 if (!continuation.isActive) return@synchronized
 
-                request.voice?.let { wanted ->
-                    val platformVoice = engine.voices?.firstOrNull {
-                        it.name == wanted.name && it.locale == wanted.locale
+                if (engine.setVoice(platformVoice) != TextToSpeech.SUCCESS) {
+                    if (pending === continuation) {
+                        pending = null
+                        pendingUtteranceId = null
+                        continuation.resume(TtsResult.Error(VOICE_FAILED_MESSAGE))
                     }
-                    if (platformVoice != null) {
-                        engine.setVoice(platformVoice)
-                    } else {
-                        engine.setLanguage(wanted.locale)
-                    }
+                    return@synchronized
                 }
                 engine.setSpeechRate(request.rate)
                 engine.setPitch(request.pitch)
@@ -380,5 +435,6 @@ class SystemTtsEngine(context: Context) : TtsEngine {
         const val RELEASED_MESSAGE = "Движок TTS уже выпущен"
         const val SYNTH_FAILED_MESSAGE = "Ошибка синтеза речи"
         const val QUEUE_FAILED_MESSAGE = "Не удалось начать озвучивание"
+        const val VOICE_FAILED_MESSAGE = "Не удалось выбрать голос"
     }
 }

@@ -22,8 +22,14 @@ class TtsEngineRegistryTest {
         private val initResult: TtsInitResult = TtsInitResult.Ready,
     ) : TtsEngine {
         var released = false
+        var reinitializeCount = 0
 
         override suspend fun initialize(): TtsInitResult = initResult
+
+        override suspend fun reinitialize(): TtsInitResult {
+            reinitializeCount++
+            return initialize()
+        }
 
         override fun voices(): List<TtsVoice> = engineVoices
 
@@ -60,7 +66,7 @@ class TtsEngineRegistryTest {
 
         val state = registry.refresh()
 
-        assertEquals(TtsState.Ready("System TTS", "Arpi"), state)
+        assertEquals(TtsState.Ready(rhvoiceEngineId, "Arpi"), state)
         assertEquals("Arpi", registry.selectedVoice()?.name)
         assertSame(system, registry.engineFor(registry.selectedVoice()!!))
     }
@@ -98,7 +104,7 @@ class TtsEngineRegistryTest {
 
         val state = registry.refresh()
 
-        assertEquals(TtsState.Ready("eSpeak NG", "Western"), state)
+        assertEquals(TtsState.Ready(espeakEngineId, "Western"), state)
         assertEquals("Western", registry.selectedVoice()?.name)
     }
 
@@ -114,9 +120,45 @@ class TtsEngineRegistryTest {
 
         val state = registry.refresh()
 
-        assertEquals(TtsState.Ready("System TTS", "Arpi"), state)
+        assertEquals(TtsState.Ready(rhvoiceEngineId, "Arpi"), state)
         assertEquals(rhvoiceEngineId, preferences.engineId)
         assertEquals("Arpi", preferences.voiceName)
+    }
+
+    @Test
+    fun refreshReinitializesEngines() = runBlocking {
+        val engine = FakeEngine(
+            id = "system",
+            displayName = "System TTS",
+            engineVoices = listOf(voice(rhvoiceEngineId, "Arpi")),
+        )
+        val registry = TtsEngineRegistry(listOf(engine), FakePreferences())
+
+        registry.refresh()
+        registry.refresh()
+
+        assertEquals(2, engine.reinitializeCount)
+    }
+
+    @Test
+    fun availableVoicesContainsOnlyArmenianVoices() = runBlocking {
+        val registry = TtsEngineRegistry(
+            listOf(
+                FakeEngine(
+                    id = "system",
+                    displayName = "System TTS",
+                    engineVoices = listOf(
+                        voice(rhvoiceEngineId, "Arpi"),
+                        voice(rhvoiceEngineId, "Russian", language = "ru"),
+                    ),
+                ),
+            ),
+            FakePreferences(),
+        )
+
+        registry.refresh()
+
+        assertEquals(listOf("Arpi"), registry.availableVoices().map { it.name })
     }
 
     @Test

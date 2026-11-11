@@ -49,6 +49,21 @@ class ArmenianVoiceSelectorTest {
     }
 
     @Test
+    fun prefersEasternWithinPreferredEngineWhenVoiceMissing() {
+        val engine = "com.github.olga_yakovleva.rhvoice.android"
+        val voices = listOf(
+            voice(engine, "Western", "hyw", 500),
+            voice(engine, "Eastern", "hy", 100),
+        )
+        val selected = ArmenianVoiceSelector.select(
+            voices,
+            preferredEngineId = engine,
+            preferredVoiceName = "Missing",
+        )
+        assertEquals("Eastern", selected?.name)
+    }
+
+    @Test
     fun fallsBackWhenPreferredVoiceMissing() {
         val voices = listOf(voice("engine.a", "Eastern", "hy", 500))
         val selected = ArmenianVoiceSelector.select(

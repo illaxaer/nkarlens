@@ -12,6 +12,14 @@ interface TtsEngine {
 
     suspend fun initialize(): TtsInitResult
 
+    /**
+     * Drops the current platform engine (if any) and initializes a fresh one.
+     *
+     * Used by [TtsEngineRegistry.refresh] so a changed default engine or a
+     * newly installed voice is picked up without restarting the process.
+     */
+    suspend fun reinitialize(): TtsInitResult = initialize()
+
     fun voices(): List<TtsVoice>
 
     suspend fun speak(request: TtsRequest): TtsResult

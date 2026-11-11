@@ -133,8 +133,9 @@ class MainActivity : AppCompatActivity() {
 
         binding.ttsMissingBanner.visibility = View.GONE
         binding.ttsSettings.isEnabled = true
-        binding.ttsRefresh.isEnabled = true
-        binding.ttsVoice.isEnabled = ttsController.availableVoices().isNotEmpty()
+        val busy = state is TtsState.Speaking || state is TtsState.Initializing
+        binding.ttsRefresh.isEnabled = !busy
+        binding.ttsVoice.isEnabled = !busy && ttsController.availableVoices().isNotEmpty()
         when (state) {
             TtsState.Initializing -> {
                 binding.ttsEngineLabel.text = getString(R.string.tts_initializing)
@@ -170,7 +171,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showVoiceDialog() {
-        val voices = ttsController.availableVoices()
+        // Defensive: the registry already hides non-Armenian voices, and
+        // selecting one here would bypass the MissingVoice guarantee.
+        val voices = ttsController.availableVoices().filter { it.isArmenian }
         if (voices.isEmpty()) {
             Toast.makeText(this, R.string.tts_no_voices, Toast.LENGTH_SHORT).show()
             return

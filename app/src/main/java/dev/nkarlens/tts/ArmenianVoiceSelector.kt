@@ -5,11 +5,15 @@ package dev.nkarlens.tts
  *
  * Selection order:
  * 1. Explicit [preferredVoiceName] + [preferredEngineId] match among Armenian voices.
- * 2. Explicit [preferredEngineId] match among Armenian voices.
+ * 2. The preferred engine's Armenian voices, ranked like step 3 — a matching
+ *    engine must not bypass the Eastern/Western and quality ranking.
  * 3. Any `hy` voice, ranked by engine (RHVoice, SherpaTTS, eSpeak NG, other),
  *    then quality descending, then name.
  * 4. Any `hyw` voice with the same ranking.
  * 5. `null`.
+ *
+ * Step 3 runs over all Armenian voices only when the preferred engine has no
+ * Armenian voice at all.
  */
 object ArmenianVoiceSelector {
 
@@ -27,10 +31,16 @@ object ArmenianVoiceSelector {
             }?.let { return it }
         }
         if (preferredEngineId != null) {
-            armenian.firstOrNull { it.engineId == preferredEngineId }?.let { return it }
+            val preferred = armenian.filter { it.engineId == preferredEngineId }
+            if (preferred.isNotEmpty()) return rank(preferred)
         }
 
-        val ranked = armenian.sortedWith(
+        return rank(armenian)
+    }
+
+    /** Ranks one engine's (or all) Armenian voices: Eastern first, then quality, then name. */
+    private fun rank(voices: List<TtsVoice>): TtsVoice? {
+        val ranked = voices.sortedWith(
             compareBy<TtsVoice> { engineRank(it.engineId) }
                 .thenByDescending { it.quality }
                 .thenBy { it.name },

@@ -17,14 +17,15 @@ class TtsEngineRegistry(
     private var selected: TtsVoice? = null
 
     /**
-     * Initializes every engine and selects the best available Armenian voice,
-     * persisting the result.
+     * Re-initializes every engine (so a changed default engine or new voice is
+     * picked up) and selects the best available Armenian voice, persisting the
+     * result.
      */
     suspend fun refresh(): TtsState {
         val ready = mutableListOf<Pair<TtsEngine, List<TtsVoice>>>()
         var firstReason: String? = null
         for (engine in engines) {
-            when (val result = engine.initialize()) {
+            when (val result = engine.reinitialize()) {
                 TtsInitResult.Ready -> ready += engine to engine.voices()
                 is TtsInitResult.Unavailable ->
                     if (firstReason == null) firstReason = result.reason
@@ -44,12 +45,19 @@ class TtsEngineRegistry(
         ) ?: return TtsState.MissingVoice("No Armenian voice available")
 
         selectVoice(voice)
-        val owner = ready.first { (_, voices) -> voices.any { it.matches(voice) } }.first
-        return TtsState.Ready(owner.displayName, voice.name)
+        return TtsState.Ready(voice.engineId, voice.name)
     }
 
-    /** Voices collected from the engines that initialized at the last [refresh]. */
-    fun availableVoices(): List<TtsVoice> = readyEngines.flatMap { it.second }
+    /**
+     * Armenian voices collected from the engines that initialized at the last
+     * [refresh].
+     *
+     * Non-Armenian voices are deliberately hidden: letting the UI select one
+     * would bypass [ArmenianVoiceSelector] and reach the engine with a voice
+     * the layer cannot guarantee.
+     */
+    fun availableVoices(): List<TtsVoice> =
+        readyEngines.flatMap { it.second }.filter { it.isArmenian }
 
     fun selectedVoice(): TtsVoice? = selected
 
