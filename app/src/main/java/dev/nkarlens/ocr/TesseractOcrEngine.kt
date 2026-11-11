@@ -43,6 +43,8 @@ class TesseractOcrEngine(
         engine.pageSegMode = config.pageSegmentation.toTesseract()
         engine.setVariable("user_defined_dpi", config.userDefinedDpi.toString())
         engine.setImage(bitmap)
+        // Tesseract4Android 4.9.0 can expose an empty iterator until recognition is forced.
+        engine.utF8Text
 
         val lines = mutableListOf<OcrLine>()
         var words = mutableListOf<OcrWord>()
