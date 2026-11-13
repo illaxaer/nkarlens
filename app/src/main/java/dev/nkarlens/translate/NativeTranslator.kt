@@ -29,7 +29,7 @@ class NativeTranslator(
     override fun translate(text: String, source: String, target: String): String {
         val handle = ensureHandle(source, target)
         synchronized(lock) {
-            return bridge.translate(handle, text)
+            return translateChunked(handle, text)
         }
     }
 
@@ -41,10 +41,36 @@ class NativeTranslator(
         if (lines.isEmpty()) return emptyList()
         val handle = ensureHandle(source, target)
         synchronized(lock) {
-            val batch = bridge.translateBatch(handle, lines.toTypedArray())
-            if (batch.size == lines.size) return batch.toList()
-            return lines.map { bridge.translate(handle, it) }
+            if (lines.all { it.length <= TextChunker.MAX_CHARS }) {
+                val batch = bridge.translateBatch(handle, lines.toTypedArray())
+                if (batch.size == lines.size) return batch.toList()
+            }
+            return lines.map { translateChunked(handle, it) }
         }
+    }
+
+    private fun translateChunked(handle: Long, text: String): String {
+        val chunks = TextChunker.chunk(text)
+        if (chunks.isEmpty()) return ""
+        return chunks.joinToString(" ") { translateChunk(handle, it, depth = 0) }
+    }
+
+    private fun translateChunk(handle: Long, text: String, depth: Int): String {
+        return try {
+            bridge.translate(handle, text)
+        } catch (error: IllegalStateException) {
+            if (depth >= MAX_SPLIT_DEPTH || text.length < 2 || !isLengthError(error)) {
+                throw error
+            }
+            val parts = TextChunker.chunk(text, maxChars = maxOf(1, text.length / 2))
+            if (parts.size <= 1) throw error
+            parts.joinToString(" ") { translateChunk(handle, it, depth + 1) }
+        }
+    }
+
+    private fun isLengthError(error: Throwable): Boolean {
+        val message = error.message.orEmpty().lowercase()
+        return "position" in message || "too long" in message || "maximum" in message
     }
 
     override fun close() {
@@ -70,5 +96,9 @@ class NativeTranslator(
             handles[key] = handle
             return handle
         }
+    }
+
+    private companion object {
+        const val MAX_SPLIT_DEPTH = 4
     }
 }

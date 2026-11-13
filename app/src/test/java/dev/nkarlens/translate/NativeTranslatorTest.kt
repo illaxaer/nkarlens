@@ -25,11 +25,14 @@ class NativeTranslatorTest {
     private class FakeBridge : NativeBridge {
         val created = mutableListOf<Triple<String, Int, Boolean>>()
         val closed = mutableListOf<Long>()
+        val translatedTexts = mutableListOf<String>()
+        val successfulTexts = mutableListOf<String>()
         var translateCalls = 0
         var batchCalls = 0
         var nextHandle = 1L
         var createResult: Long? = null
         var batchSizeMismatch = false
+        var failAbove: Int? = null
 
         override fun create(modelDir: String, nThreads: Int, appendSourceEos: Boolean): Long {
             created += Triple(modelDir, nThreads, appendSourceEos)
@@ -38,6 +41,13 @@ class NativeTranslatorTest {
 
         override fun translate(handle: Long, text: String): String {
             translateCalls++
+            translatedTexts += text
+            if (failAbove != null && text.length > failAbove!!) {
+                throw IllegalStateException(
+                    "No position encodings are defined for positions >= 512",
+                )
+            }
+            successfulTexts += text
             return "T:$text"
         }
 
@@ -91,6 +101,39 @@ class NativeTranslatorTest {
         val translator = NativeTranslator(FakeBridge(), root)
 
         assertEquals("T:Բարեւ", translator.translate("Բարեւ", "hy", "ru"))
+    }
+
+    @Test
+    fun longTextIsTranslatedInChunks() {
+        val root = temporaryFolder.newFolder("nmt")
+        createCompleteModel(root, "hy-ru")
+        val bridge = FakeBridge()
+        val translator = NativeTranslator(bridge, root)
+        val text = (1..50).joinToString(" ") { "Բարեւ, ինչպես եք։" }
+
+        val result = translator.translate(text, "hy", "ru")
+
+        assertTrue(bridge.translateCalls > 1)
+        assertTrue(bridge.translatedTexts.all { it.length <= TextChunker.MAX_CHARS })
+        assertEquals(
+            bridge.translatedTexts.joinToString(" ") { "T:$it" },
+            result,
+        )
+    }
+
+    @Test
+    fun lengthErrorRetriesWithSmallerChunks() {
+        val root = temporaryFolder.newFolder("nmt")
+        createCompleteModel(root, "hy-ru")
+        val bridge = FakeBridge().apply { failAbove = 300 }
+        val translator = NativeTranslator(bridge, root)
+        val text = (1..30).joinToString(" ") { "Բարեւ, ինչպես եք։" }
+
+        val result = translator.translate(text, "hy", "ru")
+
+        assertTrue(result.isNotEmpty())
+        assertTrue(bridge.successfulTexts.isNotEmpty())
+        assertTrue(bridge.successfulTexts.all { it.length <= 300 })
     }
 
     @Test

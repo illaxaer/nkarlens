@@ -47,6 +47,22 @@ class BlockTranslatorTest {
         override fun close() = Unit
     }
 
+    private class ThrowingTranslator : Translator {
+        override val name: String = "throwing"
+        override fun preload(source: String, target: String): Boolean = true
+        override fun translate(text: String, source: String, target: String): String {
+            throw IllegalStateException("No position encodings are defined")
+        }
+
+        override fun translateLines(
+            lines: List<String>,
+            source: String,
+            target: String,
+        ): List<String> = lines.map { translate(it, source, target) }
+
+        override fun close() = Unit
+    }
+
     @Test
     fun parserOnlyDoesNotCallTranslator() {
         val translator = FakeTranslator()
@@ -105,6 +121,20 @@ class BlockTranslatorTest {
         assertEquals(BlockStrategy.NO_TRANSLATION, block.strategy)
         assertEquals("Բարեւ", block.translation)
         assertEquals(BlockTranslator.NOTE_TRANSLATION_UNAVAILABLE, block.note)
+    }
+
+    @Test
+    fun translatorFailureShowsFailureNote() {
+        val block = BlockTranslator(ThrowingTranslator()).translate(
+            0,
+            "Բարեւ",
+            90,
+            bbox,
+            Language.RU,
+        )
+        assertEquals(BlockStrategy.NO_TRANSLATION, block.strategy)
+        assertEquals("Բարեւ", block.translation)
+        assertEquals(BlockTranslator.NOTE_TRANSLATION_FAILED, block.note)
     }
 
     @Test

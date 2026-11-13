@@ -85,8 +85,19 @@ class BlockTranslator(
     private fun translateProtected(text: String, target: Language): Outcome {
         val singleLine = TextNormalizer.toSingleLine(text)
         val protected = ProtectedText.protect(singleLine, parser.findProtectedSpans(singleLine))
-        val nmt = translateCached(protected.text, target)
-            ?: return Outcome(singleLine, BlockStrategy.NO_TRANSLATION, NOTE_TRANSLATION_UNAVAILABLE)
+        val nmt = when (val result = translateCached(protected.text, target)) {
+            is TranslationResult.Success -> result.text
+            TranslationResult.Unavailable -> return Outcome(
+                singleLine,
+                BlockStrategy.NO_TRANSLATION,
+                NOTE_TRANSLATION_UNAVAILABLE,
+            )
+            TranslationResult.Failed -> return Outcome(
+                singleLine,
+                BlockStrategy.NO_TRANSLATION,
+                NOTE_TRANSLATION_FAILED,
+            )
+        }
 
         val restored = ProtectedText.restore(nmt, protected.replacements)
         return if (restored != null) {
@@ -102,27 +113,44 @@ class BlockTranslator(
 
     private fun translatePlain(text: String, target: Language): Outcome {
         val singleLine = TextNormalizer.toSingleLine(text)
-        val nmt = translateCached(singleLine, target)
-            ?: return Outcome(singleLine, BlockStrategy.NO_TRANSLATION, NOTE_TRANSLATION_UNAVAILABLE)
-        return Outcome(nmt, BlockStrategy.NMT_ONLY)
+        return when (val result = translateCached(singleLine, target)) {
+            is TranslationResult.Success -> Outcome(result.text, BlockStrategy.NMT_ONLY)
+            TranslationResult.Unavailable -> Outcome(
+                singleLine,
+                BlockStrategy.NO_TRANSLATION,
+                NOTE_TRANSLATION_UNAVAILABLE,
+            )
+            TranslationResult.Failed -> Outcome(
+                singleLine,
+                BlockStrategy.NO_TRANSLATION,
+                NOTE_TRANSLATION_FAILED,
+            )
+        }
     }
 
-    private fun translateCached(text: String, target: Language): String? {
-        cache.get(text, target)?.let { return it }
-        val active = translator ?: return null
+    private fun translateCached(text: String, target: Language): TranslationResult {
+        cache.get(text, target)?.let { return TranslationResult.Success(it) }
+        val active = translator ?: return TranslationResult.Unavailable
         return try {
             val translated = active.translate(text, "hy", target.code)
             cache.put(text, target, translated)
-            translated
+            TranslationResult.Success(translated)
         } catch (e: Exception) {
-            null
+            TranslationResult.Failed
         }
+    }
+
+    private sealed class TranslationResult {
+        data class Success(val text: String) : TranslationResult()
+        object Unavailable : TranslationResult()
+        object Failed : TranslationResult()
     }
 
     companion object {
         const val NOTE_EMPTY = "Текст не распознан."
         const val NOTE_RECEIPT_PARTIAL = "Поля чека распознаны частично."
         const val NOTE_TRANSLATION_UNAVAILABLE = "Модель перевода не найдена."
+        const val NOTE_TRANSLATION_FAILED = "Не удалось перевести текст."
         const val NOTE_RESTORE_FAILED = "Не удалось сохранить числа; показан оригинал и перевод."
     }
 }
