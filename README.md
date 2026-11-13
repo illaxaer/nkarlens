@@ -22,8 +22,11 @@ ANDROID_HOME=/home/o/android-sdk ./gradlew :app:lintDebug
 
 ## Модели
 
-- OCR-модель Calfa `hye-calfa-n` лежит в `app/src/main/assets/tessdata/hye.traineddata`
-  и копируется в `filesDir/tessdata/` при первом запуске.
+- OCR-модель `tessdata_best` (Apache 2.0) лежит в
+  `app/src/main/assets/tessdata/hye.traineddata` и копируется в
+  `filesDir/tessdata/` при первом запуске. Calfa `hye-calfa-n` (CC BY-NC 4.0)
+  оставлена только для ручных тестов в `tools/ocr-models/hye-calfa.traineddata`
+  и в APK не входит.
 - OPUS-MT `hy-ru` и `hy-en` — отдельные model packs, не в APK.
 - Установка с телефона: нажмите «Установить модель» и выберите ZIP-архив.
   В архиве должны быть каталоги `hy-ru/` и/или `hy-en/` (можно внутри одной
@@ -120,7 +123,7 @@ eSpeak NG. Голоса, требующие сеть, отфильтровыва
 
 ## Тесты
 
-118 JVM-тест (101 в v1 + 17 TTS-слоя):
+128 JVM-тестов (v1 + TTS-слой + OCR/TessdataManager):
 
 ```bash
 ANDROID_HOME=/home/o/android-sdk ./gradlew :app:testDebugUnitTest
@@ -137,13 +140,16 @@ fake-`TtsPreferences`.
 
 ## Ограничения
 
-- Нет проверки на реальном устройстве в этой сессии (adb не запускался).
-- Нативные библиотеки собраны и проверены статически; реальный запуск
-  `libnkarlens_translator.so` на Android ещё не проверялся.
+- Проверено на Sony CQ30015DPE (Android 9, `arm64-v8a`); нужен более
+  широкий парк устройств и проверка 16 KB page size.
+- Нативные библиотеки собраны; запуск на устройстве проверен на тестовом
+  model pack, но нужен реальный OPUS-MT `hy-ru`/`hy-en` пакет и проверка
+  качества перевода.
 - OPUS-MT слаб на чековых строках; поэтому суммы/даты/телефоны/валюту
   обрабатывает `ReceiptParser`, а NMT — только свободный текст.
 - Один реальный чек в OCR-бенчмарке; нужен корпус 20–30 фото.
-- Calfa `hye-calfa-n` — CC BY-NC 4.0, только некоммерческое использование.
+- Встроенная `tessdata_best` — Apache 2.0. Calfa `hye-calfa-n` — CC BY-NC 4.0,
+  только для ручных тестов, не входит в APK.
 - Лицензионный аудит всех компонентов и model packs ещё не завершён; см.
   `THIRD_PARTY_NOTICES.md`.
 - Название — Nkarlens, `applicationId` — `dev.nkarlens`; лицензия кода ещё не утверждена.

@@ -7,7 +7,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 /**
- * Copies the bundled Calfa Tesseract model into the app's private storage.
+ * Copies the bundled Tesseract model into the app's private storage.
  *
  * Tesseract4Android expects `dataDir/tessdata/<language>.traineddata`, and `dataDir` is the
  * app's `filesDir`, not the `tessdata` directory itself.
@@ -24,7 +24,7 @@ object TessdataManager {
     private const val MIN_SIZE = 1_000_000L
 
     /** Bump whenever the bundled `hye.traineddata` changes. */
-    internal const val MODEL_VERSION = 2
+    internal const val MODEL_VERSION = 3
 
     fun ensure(context: Context): File {
         val tessdataDir = File(context.filesDir, ASSET_DIR)
