@@ -113,7 +113,7 @@ eSpeak NG. Голоса, требующие сеть, отфильтровыва
   `ProtectedText` (защита чисел/дат/телефонов перед NMT).
 - `translate/` — `Translator`, `NativeTranslator`, `NativeBridge`,
   `JniNativeBridge`, `NativeTranslatorFactory`, `BlockTranslator`,
-  `TranslationCache`, `ModelLocator`, `ModelPackInstaller`.
+  `TextChunker`, `TranslationCache`, `ModelLocator`, `ModelPackInstaller`.
 - `tts/` — `TtsEngine`, `TtsVoice`, `ArmenianVoiceSelector`, `TtsPreferences`,
   `TtsEngineRegistry`, `TtsController`, `SystemTtsEngine` (нижняя панель
   озвучки в `ui/MainActivity`).
@@ -123,7 +123,7 @@ eSpeak NG. Голоса, требующие сеть, отфильтровыва
 
 ## Тесты
 
-128 JVM-тестов (v1 + TTS-слой + OCR/TessdataManager):
+136 JVM-тестов (v1 + TTS-слой + OCR/TessdataManager + чанкинг перевода):
 
 ```bash
 ANDROID_HOME=/home/o/android-sdk ./gradlew :app:testDebugUnitTest
@@ -133,7 +133,8 @@ ANDROID_HOME=/home/o/android-sdk ./gradlew :app:testDebugUnitTest
 телефоны, НДС, скидки, товары), глоссарий, защита/восстановление чисел, рендер
 чека, кэш переводов, поиск model pack, установка model pack из ZIP (включая
 path traversal и замену старой модели), `NativeTranslator`/`NativeBridge`
-(на fake bridge), стратегии `BlockTranslator`, а также TTS-слой:
+(на fake bridge), чанкинг длинных блоков, стратегии `BlockTranslator`,
+а также TTS-слой:
 `ArmenianVoiceSelector`, `TtsEngineRegistry` и `TtsController` (состояния,
 ошибки инициализации/синтеза, отсутствие голоса) на fake-движке и
 fake-`TtsPreferences`.
@@ -142,9 +143,10 @@ fake-`TtsPreferences`.
 
 - Проверено на Sony CQ30015DPE (Android 9, `arm64-v8a`); нужен более
   широкий парк устройств и проверка 16 KB page size.
-- Нативные библиотеки собраны; запуск на устройстве проверен на тестовом
-  model pack, но нужен реальный OPUS-MT `hy-ru`/`hy-en` пакет и проверка
-  качества перевода.
+- Нативные библиотеки собраны; на устройстве проверены реальные OPUS-MT
+  pack `hy-ru`/`hy-en`, оба направления переводят, длинные блоки
+  чанкуются. Качество на шумных исторических страницах остаётся низким;
+  нужен корпус реальных фото и глоссарий/постобработка.
 - OPUS-MT слаб на чековых строках; поэтому суммы/даты/телефоны/валюту
   обрабатывает `ReceiptParser`, а NMT — только свободный текст.
 - Один реальный чек в OCR-бенчмарке; нужен корпус 20–30 фото.
