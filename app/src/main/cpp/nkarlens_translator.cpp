@@ -52,13 +52,14 @@ std::string translateText(Handle& handle, const std::string& text) {
     if (!status.ok()) {
         throw std::runtime_error("SentencePiece source encode failed: " + status.ToString());
     }
+    const size_t sourceTokenCount = tokens.size();
     if (handle.append_source_eos) {
         tokens.emplace_back("</s>");
     }
 
     ctranslate2::TranslationOptions options;
     options.beam_size = 4;
-    options.max_decoding_length = 256;
+    options.max_decoding_length = static_cast<int>(std::min<size_t>(512, sourceTokenCount + 64));
 
     std::vector<std::vector<std::string>> batch;
     batch.emplace_back(std::move(tokens));
