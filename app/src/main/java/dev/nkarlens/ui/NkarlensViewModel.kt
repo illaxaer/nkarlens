@@ -53,7 +53,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     @Volatile private var availableTargets: Set<String> = emptySet()
     @Volatile private var cleared = false
     private var sourceBitmap: Bitmap? = null
+@Volatile
     private var ocrResult: OcrResult? = null
+    @Volatile
     private var currentReceiptContext = false
     private var lastTranslateMs = 0L
     private val parser = ReceiptParser()
@@ -322,6 +324,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             TesseractOcrEngine(dataDir).also { it.initialize() }
         }.also { created ->
             if (created != null && !cleared) ocrEngine = created
+            else if (created != null) runCatching { created.close() }
         }
     }
 
