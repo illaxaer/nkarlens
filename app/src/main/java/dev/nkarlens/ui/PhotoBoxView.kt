@@ -26,6 +26,7 @@ class PhotoBoxView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private val density = resources.displayMetrics.density
+    private val framePadding = 3f * density
 
     private var bitmap: Bitmap? = null
     private var boxes: List<Pair<Int, BoundingBox>> = emptyList()
@@ -86,6 +87,7 @@ class PhotoBoxView @JvmOverloads constructor(
                 imageRect.left + box.right * scale,
                 imageRect.top + box.bottom * scale,
             )
+            boxRect.inset(-framePadding, -framePadding)
             if (pair.first == selectedId) {
                 canvas.drawRect(boxRect, selectedFillPaint)
             }
