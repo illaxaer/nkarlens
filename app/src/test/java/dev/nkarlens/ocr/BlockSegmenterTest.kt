@@ -163,6 +163,34 @@ class BlockSegmenterTest {
     }
 
     @Test
+    fun indentedParagraphStartWithTinyGapSplitsWhenNextLineOutdents() {
+        val blocks = BlockSegmenter.segment(
+            listOf(
+                line("body", 0, 0, height = 32),
+                line("new paragraph", 60, 33, height = 32),
+                line("continuation", 0, 66, height = 32),
+            )
+        )
+
+        assertEquals(2, blocks.size)
+        assertEquals(listOf(1, 2), blocks.map { it.lines.size })
+    }
+
+    @Test
+    fun overlappingIndentedParagraphStartSplitsWhenNextLineOutdents() {
+        val blocks = BlockSegmenter.segment(
+            listOf(
+                line("body", 0, 0, height = 40),
+                line("new paragraph", 61, 36, height = 37),
+                line("continuation", 0, 73, height = 40),
+            )
+        )
+
+        assertEquals(2, blocks.size)
+        assertEquals(listOf(1, 2), blocks.map { it.lines.size })
+    }
+
+    @Test
     fun receiptIndentedLineWithSmallGapStaysConnected() {
         val blocks = BlockSegmenter.segment(
             listOf(
