@@ -20,15 +20,20 @@ class NativeTranslator(
 
     private val lock = Any()
     private val handles = mutableMapOf<String, Long>()
+    private var closed = false
 
     override fun preload(source: String, target: String): Boolean = runCatching {
-        ensureHandle(source, target)
-        true
+        synchronized(lock) {
+            if (closed) throw IllegalStateException("Translator is closed")
+            ensureHandleLocked(source, target)
+            true
+        }
     }.getOrDefault(false)
 
     override fun translate(text: String, source: String, target: String): String {
-        val handle = ensureHandle(source, target)
         synchronized(lock) {
+            if (closed) throw IllegalStateException("Translator is closed")
+            val handle = ensureHandleLocked(source, target)
             return translateChunked(handle, text)
         }
     }
@@ -39,8 +44,9 @@ class NativeTranslator(
         target: String,
     ): List<String> {
         if (lines.isEmpty()) return emptyList()
-        val handle = ensureHandle(source, target)
         synchronized(lock) {
+            if (closed) throw IllegalStateException("Translator is closed")
+            val handle = ensureHandleLocked(source, target)
             if (lines.all { it.length <= TextChunker.MAX_CHARS }) {
                 val batch = bridge.translateBatch(handle, lines.toTypedArray())
                 if (batch.size == lines.size) return batch.toList()
@@ -75,27 +81,28 @@ class NativeTranslator(
 
     override fun close() {
         synchronized(lock) {
+            if (closed) return
+            closed = true
             handles.values.forEach { handle -> runCatching { bridge.close(handle) } }
             handles.clear()
         }
     }
 
-    private fun ensureHandle(source: String, target: String): Long {
+    private fun ensureHandleLocked(source: String, target: String): Long {
+        if (closed) throw IllegalStateException("Translator is closed")
         val key = "$source-$target"
-        synchronized(lock) {
-            handles[key]?.let { return it }
+        handles[key]?.let { return it }
 
-            val dir = ModelLocator.modelDir(modelRoot, source, target)
-            check(ModelLocator.isModelComplete(dir)) {
-                "Model pack is incomplete: ${dir.absolutePath}"
-            }
-            val handle = bridge.create(dir.absolutePath, nThreads, appendSourceEos)
-            check(handle != 0L) {
-                "Native translator could not load ${dir.absolutePath}"
-            }
-            handles[key] = handle
-            return handle
+        val dir = ModelLocator.modelDir(modelRoot, source, target)
+        check(ModelLocator.isModelComplete(dir)) {
+            "Model pack is incomplete: ${dir.absolutePath}"
         }
+        val handle = bridge.create(dir.absolutePath, nThreads, appendSourceEos)
+        check(handle != 0L) {
+            "Native translator could not load ${dir.absolutePath}"
+        }
+        handles[key] = handle
+        return handle
     }
 
     private companion object {
