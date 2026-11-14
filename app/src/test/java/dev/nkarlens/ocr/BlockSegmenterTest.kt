@@ -149,4 +149,82 @@ class BlockSegmenterTest {
 
         assertEquals(60, blocks.single().confidence)
     }
+
+    @Test
+    fun indentedParagraphStartSplitsBlock() {
+        val blocks = BlockSegmenter.segment(
+            listOf(
+                line("body", 0, 0, height = 32),
+                line("new paragraph", 60, 38, height = 32),
+            )
+        )
+
+        assertEquals(2, blocks.size)
+    }
+
+    @Test
+    fun receiptIndentedLineWithSmallGapStaysConnected() {
+        val blocks = BlockSegmenter.segment(
+            listOf(
+                line("item", 0, 0, height = 32),
+                line("price", 60, 37, height = 32),
+            )
+        )
+
+        assertEquals(1, blocks.size)
+    }
+
+    @Test
+    fun dialogueLineWithLeadingDashSplitsBlock() {
+        val blocks = BlockSegmenter.segment(
+            listOf(
+                line("body", 0, 0, height = 32),
+                line("— dialogue", 63, 39, height = 32),
+            )
+        )
+
+        assertEquals(2, blocks.size)
+    }
+
+    @Test
+    fun largeGapWithoutIndentStaysInParagraph() {
+        val blocks = BlockSegmenter.segment(
+            listOf(
+                line("first", 0, 0, height = 32),
+                line("second", 0, 43, height = 32),
+            )
+        )
+
+        assertEquals(1, blocks.size)
+    }
+
+    @Test
+    fun consecutiveParagraphsSplitAtEachIndent() {
+        val blocks = BlockSegmenter.segment(
+            listOf(
+                line("p1 line 1", 0, 0, height = 32),
+                line("p1 line 2", 0, 38, height = 32),
+                line("p2 line 1", 60, 76, height = 32),
+                line("p2 line 2", 0, 114, height = 32),
+                line("p3 line 1", 60, 152, height = 32),
+            )
+        )
+
+        assertEquals(3, blocks.size)
+        assertEquals(listOf(2, 2, 1), blocks.map { it.lines.size })
+    }
+
+    @Test
+    fun twoColumnsWithIndentedParagraphStartsStaySeparate() {
+        val blocks = BlockSegmenter.segment(
+            listOf(
+                line("left p1", 0, 0, width = 300, height = 32),
+                line("left p2", 60, 38, width = 300, height = 32),
+                line("right p1", 500, 0, width = 300, height = 32),
+                line("right p2", 560, 38, width = 300, height = 32),
+            )
+        )
+
+        assertEquals(4, blocks.size)
+    }
 }

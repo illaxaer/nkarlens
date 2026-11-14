@@ -9,8 +9,10 @@ package dev.nkarlens.ocr
  */
 object BlockSegmenter {
 
-    private const val MAX_VERTICAL_GAP_FACTOR = 0.9f
-    private const val MAX_VERTICAL_GAP_PX = 8
+    private const val MAX_VERTICAL_GAP_FACTOR = 0.55f
+    private const val MAX_VERTICAL_GAP_PX = 4
+    private const val PARAGRAPH_GAP_FACTOR = 0.18f
+    private const val PARAGRAPH_INDENT_FACTOR = 0.6f
     private const val MIN_HORIZONTAL_OVERLAP = 0.35f
     private const val CENTER_DISTANCE_FACTOR = 2.0f
     private const val MAX_HEIGHT_RATIO = 1.35f
@@ -69,8 +71,17 @@ object BlockSegmenter {
         val minHeight = minOf(aBox.height, bBox.height)
         if (maxHeight.toFloat() / minHeight > MAX_HEIGHT_RATIO) return false
 
+        val gap = aBox.verticalGap(bBox)
         val maxGap = maxHeight * MAX_VERTICAL_GAP_FACTOR + MAX_VERTICAL_GAP_PX
-        if (aBox.verticalGap(bBox) > maxGap) return false
+        if (gap > maxGap) return false
+
+        val upperLeft = if (aBox.top <= bBox.top) aBox.left else bBox.left
+        val lowerLeft = if (aBox.top <= bBox.top) bBox.left else aBox.left
+        if (gap > maxHeight * PARAGRAPH_GAP_FACTOR &&
+            lowerLeft - upperLeft > maxHeight * PARAGRAPH_INDENT_FACTOR
+        ) {
+            return false
+        }
 
         return aBox.horizontalOverlapRatio(bBox) >= MIN_HORIZONTAL_OVERLAP ||
             aBox.centerDistance(bBox) <= maxHeight * CENTER_DISTANCE_FACTOR
