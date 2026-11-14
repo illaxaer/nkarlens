@@ -20,21 +20,35 @@ class NativeTranslator(
 
     private val lock = Any()
     private val handles = mutableMapOf<String, Long>()
+    private val unhealthyTargets = mutableSetOf<String>()
     private var closed = false
+
+    override fun isHealthy(target: String): Boolean = synchronized(lock) {
+        target !in unhealthyTargets
+    }
 
     override fun preload(source: String, target: String): Boolean = runCatching {
         synchronized(lock) {
             if (closed) throw IllegalStateException("Translator is closed")
             ensureHandleLocked(source, target)
+            unhealthyTargets.remove(target)
             true
         }
-    }.getOrDefault(false)
+    }.getOrElse {
+        synchronized(lock) { unhealthyTargets.add(target) }
+        false
+    }
 
     override fun translate(text: String, source: String, target: String): String {
         synchronized(lock) {
             if (closed) throw IllegalStateException("Translator is closed")
-            val handle = ensureHandleLocked(source, target)
-            return translateChunked(handle, text)
+            return try {
+                val handle = ensureHandleLocked(source, target)
+                translateChunked(handle, text)
+            } catch (error: Throwable) {
+                unhealthyTargets.add(target)
+                throw error
+            }
         }
     }
 
@@ -46,12 +60,17 @@ class NativeTranslator(
         if (lines.isEmpty()) return emptyList()
         synchronized(lock) {
             if (closed) throw IllegalStateException("Translator is closed")
-            val handle = ensureHandleLocked(source, target)
-            if (lines.all { it.length <= TextChunker.MAX_CHARS }) {
-                val batch = bridge.translateBatch(handle, lines.toTypedArray())
-                if (batch.size == lines.size) return batch.toList()
+            return try {
+                val handle = ensureHandleLocked(source, target)
+                if (lines.all { it.length <= TextChunker.MAX_CHARS }) {
+                    val batch = bridge.translateBatch(handle, lines.toTypedArray())
+                    if (batch.size == lines.size) return batch.toList()
+                }
+                lines.map { translateChunked(handle, it) }
+            } catch (error: Throwable) {
+                unhealthyTargets.add(target)
+                throw error
             }
-            return lines.map { translateChunked(handle, it) }
         }
     }
 
@@ -97,9 +116,15 @@ class NativeTranslator(
         check(ModelLocator.isModelComplete(dir)) {
             "Model pack is incomplete: ${dir.absolutePath}"
         }
-        val handle = bridge.create(dir.absolutePath, nThreads, appendSourceEos)
-        check(handle != 0L) {
-            "Native translator could not load ${dir.absolutePath}"
+        val handle = try {
+            bridge.create(dir.absolutePath, nThreads, appendSourceEos)
+        } catch (error: Throwable) {
+            unhealthyTargets.add(target)
+            throw error
+        }
+        if (handle == 0L) {
+            unhealthyTargets.add(target)
+            throw IllegalStateException("Native translator could not load ${dir.absolutePath}")
         }
         handles[key] = handle
         return handle

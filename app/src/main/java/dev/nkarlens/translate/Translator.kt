@@ -12,4 +12,7 @@ interface Translator : Closeable {
     fun translate(text: String, source: String, target: String): String
 
     fun translateLines(lines: List<String>, source: String, target: String): List<String>
+
+    /** Returns false when the translator has recorded a failure for [target]. */
+    fun isHealthy(target: String): Boolean = true
 }

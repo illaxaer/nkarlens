@@ -224,6 +224,31 @@ class NativeTranslatorTest {
         }
     }
 
+    @Test
+    fun unhealthyTranslatorIsNotReportedAvailable() {
+        val root = temporaryFolder.newFolder("nmt")
+        createCompleteModel(root, "hy-ru")
+        val bridge = FakeBridge().apply { createResult = 0L }
+        val translator = NativeTranslator(bridge, root)
+
+        assertFalse(translator.preload("hy", "ru"))
+        assertFalse(translator.isHealthy("ru"))
+    }
+
+    @Test
+    fun translationFailureMarksTranslatorUnhealthy() {
+        val root = temporaryFolder.newFolder("nmt")
+        createCompleteModel(root, "hy-ru")
+        val bridge = FakeBridge().apply { failAbove = 1 }
+        val translator = NativeTranslator(bridge, root)
+        val longText = (1..30).joinToString(" ") { "Բարեւ, ինչպես եք։" }
+
+        assertThrows(IllegalStateException::class.java) {
+            translator.translate(longText, "hy", "ru")
+        }
+        assertFalse(translator.isHealthy("ru"))
+    }
+
     private fun createCompleteModel(root: File, pair: String) {
         val dir = File(root, pair).apply { mkdirs() }
         requiredFiles.forEach { File(dir, it).writeText("stub") }

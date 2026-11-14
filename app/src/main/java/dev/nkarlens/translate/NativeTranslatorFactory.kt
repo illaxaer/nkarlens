@@ -11,6 +11,14 @@ object NativeTranslatorFactory {
     fun create(root: File, nThreads: Int = 4): Translator? {
         if (ModelLocator.availableTargets(root).isEmpty()) return null
         val bridge = JniNativeBridge.createIfAvailable() ?: return null
-        return NativeTranslator(bridge, root, nThreads)
+        val translator = NativeTranslator(bridge, root, nThreads)
+        val healthy = ModelLocator.availableTargets(root).filter { target ->
+            translator.preload(ModelLocator.SOURCE_LANGUAGE, target)
+        }
+        if (healthy.isEmpty()) {
+            translator.close()
+            return null
+        }
+        return translator
     }
 }
