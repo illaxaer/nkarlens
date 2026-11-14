@@ -17,16 +17,20 @@ class TesseractOcrEngine(
 ) : OcrEngine {
 
     private var api: TessBaseAPI? = null
+    private var closed = false
 
     override val name: String = "Tesseract 5 / $language"
 
     /** Loads the traineddata early so configuration errors surface before the first photo. */
+    @Synchronized
     fun initialize() {
+        if (closed) throw IllegalStateException("OCR engine is closed")
         ensureApi()
     }
 
     @Synchronized
     private fun ensureApi(): TessBaseAPI {
+        if (closed) throw IllegalStateException("OCR engine is closed")
         api?.let { return it }
         val created = TessBaseAPI()
         if (!created.init(dataDir.absolutePath, language)) {
@@ -37,7 +41,9 @@ class TesseractOcrEngine(
         return created
     }
 
+    @Synchronized
     override fun recognize(bitmap: Bitmap, config: OcrConfig): OcrResult {
+        if (closed) throw IllegalStateException("OCR engine is closed")
         val started = System.currentTimeMillis()
         val engine = ensureApi()
         engine.pageSegMode = config.pageSegmentation.toTesseract()
@@ -96,7 +102,10 @@ class TesseractOcrEngine(
         )
     }
 
+    @Synchronized
     override fun close() {
+        if (closed) return
+        closed = true
         api?.recycle()
         api = null
     }
