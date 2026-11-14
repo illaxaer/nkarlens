@@ -27,7 +27,10 @@ import dev.nkarlens.translate.Translator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class NkarlensViewModel(application: Application) : AndroidViewModel(application) {
@@ -44,6 +47,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     private var translatorChecked = false
     private var analysisJob: Job? = null
     private var retranslateJob: Job? = null
+    private var installJob: Job? = null
+    private val engineMutex = Mutex()
     private var sourceBitmap: Bitmap? = null
     private var ocrResult: OcrResult? = null
     private var currentReceiptContext = false
@@ -190,7 +195,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         if (_state.value?.busy == true) return
         analysisJob?.cancel()
         retranslateJob?.cancel()
-        viewModelScope.launch {
+        installJob?.cancel()
+        installJob = viewModelScope.launch {
             update {
                 copy(
                     busy = true,
@@ -307,31 +313,35 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     }
 
     private suspend fun ensureTranslator() {
-        if (translatorChecked) return
-        translatorChecked = true
-        val root = ModelLocator.nmtRoot(app)
-        availableTargets = ModelLocator.availableTargets(root)
-        if (availableTargets.isEmpty()) {
-            translator = null
-            blockTranslator = BlockTranslator(translator = null)
-            return
+        engineMutex.withLock {
+            if (translatorChecked) return@withLock
+            translatorChecked = true
+            val root = ModelLocator.nmtRoot(app)
+            availableTargets = ModelLocator.availableTargets(root)
+            if (availableTargets.isEmpty()) {
+                translator = null
+                blockTranslator = BlockTranslator(translator = null)
+                return@withLock
+            }
+            val created = withContext(Dispatchers.Default) {
+                NativeTranslatorFactory.create(root)
+            }
+            translator = created
+            blockTranslator = BlockTranslator(translator = created)
         }
-        val created = withContext(Dispatchers.Default) {
-            NativeTranslatorFactory.create(root)
-        }
-        translator = created
-        blockTranslator = BlockTranslator(translator = created)
     }
 
     private suspend fun resetTranslator() {
-        val old = translator
-        translator = null
-        translatorChecked = false
-        availableTargets = emptySet()
-        blockTranslator = BlockTranslator(translator = null)
-        if (old != null) {
-            withContext(Dispatchers.Default) {
-                runCatching { old.close() }
+        engineMutex.withLock {
+            val old = translator
+            translator = null
+            translatorChecked = false
+            availableTargets = emptySet()
+            blockTranslator = BlockTranslator(translator = null)
+            if (old != null) {
+                withContext(Dispatchers.Default) {
+                    runCatching { old.close() }
+                }
             }
         }
     }
@@ -339,25 +349,28 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     private fun isTranslationAvailable(target: Language): Boolean =
         translator != null && target.code in availableTargets
 
-    private fun translateInputs(target: Language): List<TranslatedBlock> {
+    private suspend fun translateInputs(target: Language): List<TranslatedBlock> {
+        val inputs = synchronized(blockInputs) { blockInputs.toList() }
         val started = System.currentTimeMillis()
-        val active = if (isTranslationAvailable(target)) {
-            blockTranslator
-        } else {
-            BlockTranslator(translator = null)
+        return engineMutex.withLock {
+            val active = if (isTranslationAvailable(target)) {
+                blockTranslator
+            } else {
+                BlockTranslator(translator = null)
+            }
+            val translated = inputs.map { input ->
+                active.translate(
+                    id = input.id,
+                    text = input.text,
+                    confidence = input.confidence,
+                    bbox = input.bbox,
+                    target = target,
+                    receiptContext = currentReceiptContext,
+                )
+            }
+            lastTranslateMs = System.currentTimeMillis() - started
+            translated
         }
-        val translated = blockInputs.map { input ->
-            active.translate(
-                id = input.id,
-                text = input.text,
-                confidence = input.confidence,
-                bbox = input.bbox,
-                target = target,
-                receiptContext = currentReceiptContext,
-            )
-        }
-        lastTranslateMs = System.currentTimeMillis() - started
-        return translated
     }
 
     private fun buildDoneStatus(result: OcrResult?, target: Language): String {
@@ -386,12 +399,22 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     }
 
     override fun onCleared() {
+        val ocr = ocrEngine
+        val currentTranslator = translator
         analysisJob?.cancel()
         retranslateJob?.cancel()
-        runCatching { ocrEngine?.close() }
-        runCatching { translator?.close() }
+        installJob?.cancel()
         ocrEngine = null
         translator = null
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                analysisJob?.join()
+                retranslateJob?.join()
+                installJob?.join()
+                runCatching { ocr?.close() }
+                runCatching { currentTranslator?.close() }
+            }
+        }
         sourceBitmap?.recycle()
         sourceBitmap = null
         super.onCleared()
