@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-
+import kotlin.jvm.Volatile
 class NkarlensViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app: Application get() = getApplication()
@@ -42,27 +42,28 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     )
     val state: LiveData<UiState> = _state
 
-    private var ocrEngine: TesseractOcrEngine? = null
-    private var translator: Translator? = null
-    private var translatorChecked = false
+    @Volatile private var ocrEngine: TesseractOcrEngine? = null
+    @Volatile private var translator: Translator? = null
+    @Volatile private var translatorChecked = false
     private var analysisJob: Job? = null
     private var retranslateJob: Job? = null
     private var installJob: Job? = null
+    // engineMutex is non-reentrant: never acquire it while already holding it.
     private val engineMutex = Mutex()
+    @Volatile private var availableTargets: Set<String> = emptySet()
+    @Volatile private var cleared = false
     private var sourceBitmap: Bitmap? = null
     private var ocrResult: OcrResult? = null
     private var currentReceiptContext = false
     private var lastTranslateMs = 0L
-    private var availableTargets: Set<String> = emptySet()
-
     private val parser = ReceiptParser()
     private val blockInputs = mutableListOf<BlockInput>()
-    private var blockTranslator = BlockTranslator(translator = null)
+    private var blockTranslator: BlockTranslator? = BlockTranslator(translator = null)
 
     fun analyze(uri: Uri) {
         analysisJob?.cancel()
         retranslateJob?.cancel()
-        blockInputs.clear()
+        synchronized(blockInputs) { blockInputs.clear() }
         ocrResult = null
         currentReceiptContext = false
         analysisJob = viewModelScope.launch {
@@ -93,7 +94,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 val prepared = withContext(Dispatchers.Default) {
                     ImagePreprocessor.preprocess(loaded)
                 }
-                val engine = ensureOcrEngine()
+                val engine = ensureOcrEngine() ?: return@launch
                 val result = try {
                     withContext(Dispatchers.Default) { engine.recognize(prepared) }
                 } finally {
@@ -113,14 +114,16 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     return@launch
                 }
 
-                blockInputs.clear()
-                result.blocks.forEachIndexed { index, block ->
-                    blockInputs += BlockInput(
-                        id = index,
-                        text = TextNormalizer.normalize(block.text),
-                        confidence = block.confidence,
-                        bbox = block.bbox,
-                    )
+                synchronized(blockInputs) {
+                    blockInputs.clear()
+                    result.blocks.forEachIndexed { index, block ->
+                        blockInputs += BlockInput(
+                            id = index,
+                            text = TextNormalizer.normalize(block.text),
+                            confidence = block.confidence,
+                            bbox = block.bbox,
+                        )
+                    }
                 }
                 currentReceiptContext = result.blocks.any { parser.looksLikeReceipt(it.text) }
 
@@ -162,7 +165,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         update { copy(language = language) }
         when {
             analysisJob?.isActive == true -> Unit // analyze() reads the language after OCR
-            blockInputs.isNotEmpty() -> retranslate()
+            synchronized(blockInputs) { blockInputs.isNotEmpty() } -> retranslate()
         }
     }
 
@@ -183,11 +186,16 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun updateBlockText(id: Int, text: String) {
-        val index = blockInputs.indexOfFirst { it.id == id }
+        val index = synchronized(blockInputs) { blockInputs.indexOfFirst { it.id == id } }
         if (index < 0) return
         val normalized = TextNormalizer.normalize(text)
         if (normalized.isBlank()) return
-        blockInputs[index] = blockInputs[index].copy(text = normalized)
+        synchronized(blockInputs) {
+            val current = blockInputs.indexOfFirst { it.id == id }
+            if (current >= 0) {
+                blockInputs[current] = blockInputs[current].copy(text = normalized)
+            }
+        }
         retranslate()
     }
 
@@ -213,7 +221,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
                 resetTranslator()
-                if (blockInputs.isNotEmpty()) {
+                val hasInputs = synchronized(blockInputs) { blockInputs.isNotEmpty() }
+                if (hasInputs) {
                     retranslate()
                 } else {
                     val installed = result.installedTargets
@@ -304,16 +313,22 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private suspend fun ensureOcrEngine(): TesseractOcrEngine {
+    private suspend fun ensureOcrEngine(): TesseractOcrEngine? {
+        if (cleared) return null
         ocrEngine?.let { return it }
         return withContext(Dispatchers.IO) {
+            if (cleared) return@withContext null
             val dataDir = TessdataManager.ensure(app)
             TesseractOcrEngine(dataDir).also { it.initialize() }
-        }.also { ocrEngine = it }
+        }.also { created ->
+            if (created != null && !cleared) ocrEngine = created
+        }
     }
 
     private suspend fun ensureTranslator() {
+        if (cleared) return
         engineMutex.withLock {
+            if (cleared) return@withLock
             if (translatorChecked) return@withLock
             translatorChecked = true
             val root = ModelLocator.nmtRoot(app)
@@ -323,8 +338,18 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 blockTranslator = BlockTranslator(translator = null)
                 return@withLock
             }
-            val created = withContext(Dispatchers.Default) {
-                NativeTranslatorFactory.create(root)
+            val created = try {
+                withContext(Dispatchers.Default) {
+                    NativeTranslatorFactory.create(root)
+                }
+            } catch (t: Throwable) {
+                translatorChecked = false
+                throw t
+            }
+            if (cleared) {
+                translatorChecked = false
+                runCatching { created?.close() }
+                return@withLock
             }
             translator = created
             blockTranslator = BlockTranslator(translator = created)
@@ -354,7 +379,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         val started = System.currentTimeMillis()
         return engineMutex.withLock {
             val active = if (isTranslationAvailable(target)) {
-                blockTranslator
+                blockTranslator ?: BlockTranslator(translator = null)
             } else {
                 BlockTranslator(translator = null)
             }
@@ -399,24 +424,29 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     }
 
     override fun onCleared() {
+        cleared = true
         val ocr = ocrEngine
         val currentTranslator = translator
+        val bitmap = sourceBitmap
         analysisJob?.cancel()
         retranslateJob?.cancel()
         installJob?.cancel()
         ocrEngine = null
         translator = null
+        blockTranslator = null
+        sourceBitmap = null
         viewModelScope.launch {
             withContext(NonCancellable) {
                 analysisJob?.join()
                 retranslateJob?.join()
                 installJob?.join()
-                runCatching { ocr?.close() }
-                runCatching { currentTranslator?.close() }
+                withContext(Dispatchers.Default) {
+                    runCatching { ocr?.close() }
+                    runCatching { currentTranslator?.close() }
+                    bitmap?.recycle()
+                }
             }
         }
-        sourceBitmap?.recycle()
-        sourceBitmap = null
         super.onCleared()
     }
 }
