@@ -123,7 +123,8 @@ eSpeak NG. Голоса, требующие сеть, отфильтровыва
 
 ## Тесты
 
-136 JVM-тестов (v1 + TTS-слой + OCR/TessdataManager + чанкинг перевода):
+144 JVM-теста (v1 + TTS-слой + OCR/TessdataManager + чанкинг перевода +
+абзацная сегментация):
 
 ```bash
 ANDROID_HOME=/home/o/android-sdk ./gradlew :app:testDebugUnitTest
