@@ -345,6 +345,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             if (translatorChecked) return@withLock
             translatorChecked = true
             val root = ModelLocator.nmtRoot(app)
+            ModelLocator.cleanupStaleArtifacts(root)
             availableTargets = ModelLocator.availableTargets(root)
             if (availableTargets.isEmpty()) {
                 translator = null

@@ -114,6 +114,15 @@ class ModelPackInstallerTest {
     }
 
     @Test
+    fun checksumMismatchThrows() {
+        val entries = requiredFiles("hy-ru") + file(
+            "manifest.sha256",
+            "${"0".repeat(64)}  hy-ru/model.bin",
+        )
+        assertThrows(ModelPackException::class.java) { install(entries) }
+    }
+
+    @Test
     fun reportsProgress() {
         val progress = mutableListOf<Long>()
 

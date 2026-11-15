@@ -61,6 +61,25 @@ class ModelLocatorTest {
         assertEquals(setOf("ru", "en"), ModelLocator.availableTargets(root))
     }
 
+    @Test
+    fun cleanupRemovesStaleStagingAndRetainsCompleteTarget() {
+        val root = temporaryFolder.newFolder("nmt-cleanup")
+        val parent = root.parentFile
+        createCompleteModel(root, "hy-ru")
+
+        val staging = File(parent, "nmt-staging-stale").apply { mkdirs() }
+        File(staging, "junk.txt").writeText("stale")
+
+        val backup = File(root, "hy-ru.backup-1").apply { mkdirs() }
+        File(backup, "model.bin").writeText("incomplete")
+
+        ModelLocator.cleanupStaleArtifacts(root)
+
+        assertFalse(staging.exists())
+        assertTrue(ModelLocator.isModelComplete(File(root, "hy-ru")))
+        assertFalse(File(root, "hy-ru.backup-1").exists())
+    }
+
     private fun createCompleteModel(root: File, pair: String) {
         val dir = File(root, pair).apply { mkdirs() }
         requiredFiles.forEach { File(dir, it).writeText("stub") }
