@@ -60,7 +60,7 @@ class PhotoBoxView @JvmOverloads constructor(
         boxes: List<Pair<Int, BoundingBox>>,
         selectedId: Int?,
     ) {
-        this.bitmap = image
+        this.bitmap = if (image?.isRecycled == true) null else image
         this.boxes = boxes
         this.selectedId = selectedId
         invalidate()
@@ -69,6 +69,10 @@ class PhotoBoxView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val image = bitmap ?: return
+        if (image.isRecycled) {
+            bitmap = null
+            return
+        }
         if (image.width <= 0 || image.height <= 0 || width <= 0 || height <= 0) return
 
         val scale = min(width / image.width.toFloat(), height / image.height.toFloat())
