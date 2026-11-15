@@ -24,7 +24,6 @@ object ImagePreprocessor {
             val pixels = IntArray(width * height)
             scaled.getPixels(pixels, 0, width, 0, 0, width, height)
 
-            val luminance = IntArray(pixels.size)
             val histogram = IntArray(256)
             for (index in pixels.indices) {
                 val color = pixels[index]
@@ -32,14 +31,13 @@ object ImagePreprocessor {
                 val green = (color shr 8) and 0xFF
                 val blue = color and 0xFF
                 val gray = (red * 299 + green * 587 + blue * 114) / 1000
-                luminance[index] = gray
+                pixels[index] = gray
                 histogram[gray]++
             }
 
-            val threshold = OtsuThreshold.compute(histogram, luminance.size)
-            val output = IntArray(pixels.size)
-            for (index in luminance.indices) {
-                output[index] = if (luminance[index] <= threshold) {
+            val threshold = OtsuThreshold.compute(histogram, pixels.size)
+            for (index in pixels.indices) {
+                pixels[index] = if (pixels[index] <= threshold) {
                     0xFF000000.toInt()
                 } else {
                     0xFFFFFFFF.toInt()
@@ -47,7 +45,7 @@ object ImagePreprocessor {
             }
 
             return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
-                setPixels(output, 0, width, 0, 0, width, height)
+                setPixels(pixels, 0, width, 0, 0, width, height)
             }
         } finally {
             if (scaled !== source) scaled.recycle()
