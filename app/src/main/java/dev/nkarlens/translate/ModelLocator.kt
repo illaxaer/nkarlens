@@ -35,4 +35,54 @@ object ModelLocator {
 
     fun availableTargets(root: File, source: String = SOURCE_LANGUAGE): Set<String> =
         TARGET_LANGUAGES.filter { isModelComplete(modelDir(root, source, it)) }.toSet()
+
+    /**
+     * Removes leftovers from interrupted model pack installs.
+     *
+     * Staging directories (`nmt-staging-*`) in [root]'s parent are always deleted.
+     * For every known target pair:
+     *  - if the target is complete, any `*.backup*` directories are deleted;
+     *  - if the target is missing or incomplete and a backup exists, the newest
+     *    backup is restored in its place and the other backups are removed.
+     */
+    fun cleanupStaleArtifacts(root: File) {
+        val parent = root.parentFile
+        if (parent != null && parent.isDirectory) {
+            parent.listFiles()?.forEach { entry ->
+                if (entry.isDirectory && entry.name.startsWith("nmt-staging-")) {
+                    entry.deleteRecursively()
+                }
+            }
+        }
+
+        for (targetLanguage in TARGET_LANGUAGES) {
+            val target = modelDir(root, SOURCE_LANGUAGE, targetLanguage)
+            val backupPrefix = "${target.name}.backup"
+            val backups = if (root.isDirectory) {
+                root.listFiles()
+                    ?.filter { it.name.startsWith(backupPrefix) }
+                    ?.sortedWith(
+                        compareByDescending<File> { it.lastModified() }
+                            .thenByDescending { it.name },
+                    )
+                    ?: emptyList()
+            } else {
+                emptyList()
+            }
+
+            if (target.exists() && isModelComplete(target)) {
+                backups.forEach { it.deleteRecursively() }
+            } else if (backups.isNotEmpty()) {
+                if (target.exists()) {
+                    target.deleteRecursively()
+                }
+                val newest = backups.first()
+                if (!newest.renameTo(target)) {
+                    newest.copyRecursively(target, overwrite = true)
+                    newest.deleteRecursively()
+                }
+                backups.drop(1).forEach { it.deleteRecursively() }
+            }
+        }
+    }
 }
