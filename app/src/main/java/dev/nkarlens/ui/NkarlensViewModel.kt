@@ -151,11 +151,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                val target = _state.value?.language ?: Language.RU
                 update {
                     copy(
                         busy = false,
                         status = app.getString(R.string.error_load),
                         error = e.message,
+                        translationAvailable = isTranslationAvailable(target),
                     )
                 }
             }
@@ -242,9 +244,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         copy(
                             busy = false,
                             status = status,
-                            translationAvailable = ModelLocator
-                                .availableTargets(ModelLocator.nmtRoot(app))
-                                .isNotEmpty(),
+                            translationAvailable = false,
                         )
                     }
                 }
@@ -304,11 +304,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                val target = _state.value?.language ?: Language.RU
                 update {
                     copy(
                         busy = false,
                         status = app.getString(R.string.error_translate, e.message ?: ""),
                         error = e.message,
+                        translationAvailable = isTranslationAvailable(target),
                     )
                 }
             }
@@ -374,8 +376,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun isTranslationAvailable(target: Language): Boolean =
-        translator != null && target.code in availableTargets
+    private fun isTranslationAvailable(target: Language): Boolean {
+        val currentTranslator = translator ?: return false
+        return target.code in availableTargets && currentTranslator.isHealthy(target.code)
+    }
 
     private suspend fun translateInputs(target: Language): List<TranslatedBlock> {
         val inputs = synchronized(blockInputs) { blockInputs.toList() }
