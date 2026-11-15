@@ -20,6 +20,19 @@ import java.io.InputStream
 class BitmapLoader(private val contentResolver: ContentResolver) {
 
     fun load(uri: Uri, maxDimension: Int = ImagePreprocessor.DEFAULT_MAX_DIMENSION): Bitmap {
+        var bound = maxDimension
+        while (true) {
+            try {
+                return decode(uri, bound)
+            } catch (oom: OutOfMemoryError) {
+                val next = maxOf(512, bound * 2 / 3)
+                if (next >= bound) throw oom
+                bound = next
+            }
+        }
+    }
+
+    private fun decode(uri: Uri, maxDimension: Int): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         openStream(uri).use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
