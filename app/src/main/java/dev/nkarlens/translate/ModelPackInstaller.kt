@@ -2,6 +2,7 @@ package dev.nkarlens.translate
 
 import java.io.File
 import java.io.InputStream
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.zip.ZipInputStream
 
@@ -25,6 +26,7 @@ object ModelPackInstaller {
 
     private const val MAX_ENTRIES = 10_000
     private const val MAX_TOTAL_BYTES = 600L * 1024L * 1024L
+    private const val MAX_ENTRY_BYTES = 200L * 1024L * 1024L
     private const val BUFFER_SIZE = 64 * 1024
     private const val PROGRESS_STEP = 1024L * 1024L
 
@@ -36,6 +38,7 @@ object ModelPackInstaller {
         val pairNames = ModelLocator.TARGET_LANGUAGES
             .map { "${ModelLocator.SOURCE_LANGUAGE}-$it" }
             .toSet()
+        ModelLocator.cleanupStaleArtifacts(root)
         val parent = root.parentFile
             ?: throw ModelPackException("Model root has no parent directory")
         if (!parent.isDirectory && !parent.mkdirs()) {
@@ -49,6 +52,7 @@ object ModelPackInstaller {
 
         var bytesCopied = 0L
         var entries = 0
+        val digests = mutableMapOf<String, String>()
         try {
             ZipInputStream(input.buffered()).use { zip ->
                 while (true) {
@@ -67,40 +71,85 @@ object ModelPackInstaller {
                         throw ModelPackException("Archive contains an unsafe path")
                     }
 
+                    val isManifest = !entry.isDirectory && parts.isNotEmpty() && parts.last() == "manifest.sha256"
+
                     val pairIndex = parts.indexOfFirst { it in pairNames }
-                    if (!entry.isDirectory && pairIndex >= 0) {
-                        val pair = parts[pairIndex]
-                        val relative = parts.drop(pairIndex + 1)
-                        if (relative.isNotEmpty()) {
+                    if (!entry.isDirectory && (pairIndex >= 0 || isManifest)) {
+                        val output = if (isManifest) {
+                            File(staging, "manifest.sha256")
+                        } else {
+                            val pair = parts[pairIndex]
+                            val relative = parts.drop(pairIndex + 1)
+                            if (relative.isEmpty()) {
+                                zip.closeEntry()
+                                continue
+                            }
                             val pairRoot = File(staging, pair)
-                            val output = File(pairRoot, relative.joinToString("/"))
+                            val candidate = File(pairRoot, relative.joinToString("/"))
                             val canonicalPair = pairRoot.canonicalFile
-                            val canonicalOutput = output.canonicalFile
+                            val canonicalOutput = candidate.canonicalFile
                             if (!canonicalOutput.path.startsWith(canonicalPair.path + File.separator)) {
                                 throw ModelPackException("Archive entry escapes the model directory")
                             }
-                            canonicalOutput.parentFile?.mkdirs()
+                            canonicalOutput
+                        }
+                        val canonicalStaging = staging.canonicalFile
+                        val canonicalOutput = output.canonicalFile
+                        if (isManifest) {
+                            if (!canonicalOutput.path.startsWith(canonicalStaging.path + File.separator) &&
+                                canonicalOutput != canonicalStaging) {
+                                throw ModelPackException("Archive entry escapes the model directory")
+                            }
+                        }
+                        canonicalOutput.parentFile?.mkdirs()
 
-                            var lastReported = bytesCopied
-                            canonicalOutput.outputStream().buffered().use { out ->
-                                val buffer = ByteArray(BUFFER_SIZE)
-                                while (true) {
-                                    val read = zip.read(buffer)
-                                    if (read <= 0) break
-                                    out.write(buffer, 0, read)
-                                    bytesCopied += read
-                                    if (bytesCopied > MAX_TOTAL_BYTES) {
-                                        throw ModelPackException("Archive is too large")
-                                    }
-                                    if (bytesCopied - lastReported >= PROGRESS_STEP) {
-                                        lastReported = bytesCopied
-                                        onProgress(bytesCopied)
-                                    }
+                        val digest = MessageDigest.getInstance("SHA-256")
+                        var entryBytes = 0L
+                        var lastReported = bytesCopied
+                        canonicalOutput.outputStream().buffered().use { out ->
+                            val buffer = ByteArray(BUFFER_SIZE)
+                            while (true) {
+                                val read = zip.read(buffer)
+                                if (read <= 0) break
+                                out.write(buffer, 0, read)
+                                digest.update(buffer, 0, read)
+                                bytesCopied += read
+                                entryBytes += read
+                                if (entryBytes > MAX_ENTRY_BYTES) {
+                                    throw ModelPackException("Archive entry is too large")
+                                }
+                                if (bytesCopied > MAX_TOTAL_BYTES) {
+                                    throw ModelPackException("Archive is too large")
+                                }
+                                if (bytesCopied - lastReported >= PROGRESS_STEP) {
+                                    lastReported = bytesCopied
+                                    onProgress(bytesCopied)
                                 }
                             }
                         }
+                        val key = canonicalOutput.relativeTo(canonicalStaging).path.replace('\\', '/')
+                        digests[key] = digest.digest().joinToString("") { "%02x".format(it) }
                     }
                     zip.closeEntry()
+                }
+            }
+
+            val manifestFile = File(staging, "manifest.sha256")
+            if (manifestFile.isFile) {
+                manifestFile.readLines().forEach { rawLine ->
+                    val line = rawLine.trim()
+                    if (line.isEmpty()) return@forEach
+                    val fields = line.split(Regex("\\s+"))
+                    if (fields.size < 2) {
+                        throw ModelPackException("Invalid manifest entry: $line")
+                    }
+                    val expected = fields[0]
+                    val manifestPath = fields[1].removePrefix("./")
+                    val computed = digests[manifestPath]
+                        ?: throw ModelPackException("Manifest lists missing file: $manifestPath")
+                    if (!computed.equals(expected, ignoreCase = true)) {
+                        throw ModelPackException("Checksum mismatch for $manifestPath")
+                    }
                 }
             }
 
