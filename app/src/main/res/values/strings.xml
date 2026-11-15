@@ -37,6 +37,7 @@
     <string name="confidence_format">Уверенность: %1$d%%</string>
     <string name="block_title_format">Блок %1$d</string>
     <string name="error_load">Не удалось открыть изображение.</string>
+    <string name="error_image_too_large">Изображение слишком большое для обработки.</string>
     <string name="error_ocr">Ошибка распознавания: %1$s</string>
     <string name="error_translate">Ошибка перевода: %1$s</string>
     <string name="camera_error">Не удалось открыть камеру.</string>

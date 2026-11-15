@@ -150,6 +150,14 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: OutOfMemoryError) {
+                update {
+                    copy(
+                        busy = false,
+                        error = app.getString(R.string.error_image_too_large),
+                    )
+                }
+                return@launch
             } catch (e: Exception) {
                 val target = _state.value?.language ?: Language.RU
                 update {
