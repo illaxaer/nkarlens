@@ -371,8 +371,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     NativeTranslatorFactory.create(root).also { created = it }
                 }
                 if (!jobs.isCleared) {
-                    translator = created
                     blockTranslator = BlockTranslator(translator = created)
+                    translator = created
                     published = true
                 }
             } finally {

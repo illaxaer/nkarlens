@@ -10,6 +10,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
@@ -117,10 +118,38 @@ class NkarlensViewModelConcurrencyTest {
     }
 
     @Test
+    fun isAnalyzingReflectsLaunchState() = runBlocking {
+        val scope = newScope()
+        val coordinator = JobCoordinator(scope)
+        assertFalse("fresh coordinator must not be analyzing", coordinator.isAnalyzing)
+        val job = coordinator.launchAnalysis { delay(60_000) }
+        assertTrue("launchAnalysis must flip isAnalyzing to true", coordinator.isAnalyzing)
+        job.cancel()
+        job.join()
+        assertFalse("isAnalyzing must return to false after the job completes", coordinator.isAnalyzing)
+        scope.cancel()
+    }
+
+    @Test
     fun clearIsIdempotent() = runBlocking {
-        val coordinator = JobCoordinator(newScope())
+        val scope = newScope()
+        val coordinator = JobCoordinator(scope)
+        val started = CountDownLatch(1)
+        val job = coordinator.launchAnalysis {
+            started.countDown()
+            delay(60_000)
+        }
+        assertTrue("analysis body never started", started.await(5, TimeUnit.SECONDS))
+        coordinator.clear()
+        assertTrue("first clear must cancel the live job", job.isCancelled)
+        assertTrue("first clear must set the cleared flag", coordinator.isCleared)
+        assertFalse("isAnalyzing must be false after the first clear", coordinator.isAnalyzing)
+        // A second clear must not throw, resurrect the job, or flip the flag back.
         coordinator.clear()
         coordinator.clear()
-        assertTrue(coordinator.isCleared)
+        assertTrue("cleared flag must stay set", coordinator.isCleared)
+        assertTrue("the job must stay cancelled after repeated clears", job.isCancelled)
+        assertFalse("isAnalyzing must stay false after repeated clears", coordinator.isAnalyzing)
+        scope.cancel()
     }
 }
