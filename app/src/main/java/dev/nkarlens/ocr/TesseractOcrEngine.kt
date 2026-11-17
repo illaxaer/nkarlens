@@ -19,7 +19,7 @@ class TesseractOcrEngine(
 
     private var api: TessBaseAPI? = null
 
-    // Serializes the non-thread-safe TessBaseAPI; the gate serializes work against close.
+    // TessBaseAPI is not thread-safe: gate = work vs close, lock = work vs work.
     private val lock = Any()
     private val gate = CloseableGate("OCR engine")
 

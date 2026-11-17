@@ -13,8 +13,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * TesseractOcrEngine serializes recognize()/close() through CloseableGate; these tests pin that
- * contract on the gate, which is the part testable on the JVM (TessBaseAPI is JNI).
+ * `CloseableGate` serializes Tesseract work against `close()`; the engine's private `lock`
+ * serializes work against work. These tests pin the gate contract, which is the part testable
+ * on the JVM (TessBaseAPI is JNI).
  */
 class TesseractOcrEngineConcurrencyTest {
 

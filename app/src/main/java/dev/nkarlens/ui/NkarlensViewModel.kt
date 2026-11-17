@@ -323,17 +323,30 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         return engineMutex.withLock {
             if (jobs.isCleared) return@withLock null
             ocrEngine?.let { return@withLock it }
-            val created = withContext(Dispatchers.IO) {
-                val dataDir = TessdataManager.ensure(app)
-                TesseractOcrEngine(dataDir).also { it.initialize() }
+            var created: TesseractOcrEngine? = null
+            var published = false
+            try {
+                created = withContext(Dispatchers.IO) {
+                    val dataDir = TessdataManager.ensure(app)
+                    TesseractOcrEngine(dataDir).also { engine ->
+                        // Publish to the outer var so the finally can close it even if
+                        // cancellation lands before withContext returns.
+                        created = engine
+                        engine.initialize()
+                    }
+                }
+                if (!jobs.isCleared) {
+                    ocrEngine = created
+                    published = true
+                }
+            } finally {
+                // Cancellation/initialize failure after construction: the engine was never
+                // stored, so release the native object here instead of leaking it.
+                if (!published) {
+                    runCatching { created?.close() }
+                }
             }
-            if (jobs.isCleared) {
-                runCatching { created.close() }
-                null
-            } else {
-                ocrEngine = created
-                created
-            }
+            if (published) created else null
         }
     }
 
@@ -351,21 +364,25 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 blockTranslator = BlockTranslator(translator = null)
                 return@withLock
             }
-            val created = try {
-                withContext(Dispatchers.Default) {
-                    NativeTranslatorFactory.create(root)
+            var created: Translator? = null
+            var published = false
+            try {
+                created = withContext(Dispatchers.Default) {
+                    NativeTranslatorFactory.create(root).also { created = it }
                 }
-            } catch (t: Throwable) {
-                translatorChecked = false
-                throw t
+                if (!jobs.isCleared) {
+                    translator = created
+                    blockTranslator = BlockTranslator(translator = created)
+                    published = true
+                }
+            } finally {
+                // Cancellation after the factory returned: the translator was never stored,
+                // so close it here; also restore the check flag as the old catch path did.
+                if (!published) {
+                    translatorChecked = false
+                    runCatching { created?.close() }
+                }
             }
-            if (jobs.isCleared) {
-                translatorChecked = false
-                runCatching { created?.close() }
-                return@withLock
-            }
-            translator = created
-            blockTranslator = BlockTranslator(translator = created)
         }
     }
 

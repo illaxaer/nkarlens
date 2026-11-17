@@ -12,6 +12,11 @@ import kotlin.jvm.Volatile
  * - analyze cancels analysis + retranslate
  * - install cancels analysis + retranslate + install
  * - retranslate cancels retranslate
+ *
+ * Post-clear contract: `launch*` still launches and stores jobs after [clear]; the class does
+ * not refuse post-clear launches. [joinAll] snapshots the three fields at call time and joins
+ * whatever is present then. In production this is safe because `viewModelScope` is already
+ * cancelled before `onCleared()` runs, so no new coordinator job can start.
  */
 class JobCoordinator(private val scope: CoroutineScope) {
 

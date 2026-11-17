@@ -6,6 +6,12 @@ package dev.nkarlens.common
  * [enter] fails fast once the gate is closed; [close] marks the gate closed, waits for every
  * in-flight [enter] block to finish, then runs its block exactly once. Replaces ad-hoc
  * `@Synchronized` + flag pairs.
+ *
+ * Caveats: [close] holds the monitor while running its block, so a concurrent [isClosed]
+ * read blocks for the whole teardown. An interrupt during the drain is swallowed (the
+ * thread's interrupt flag is restored) and the wait loop retries, which can busy-spin under
+ * repeated interrupts. Calling [close] from inside an [enter] block deadlocks: it waits for
+ * that very block's in-flight count to reach zero.
  */
 class CloseableGate(private val name: String) {
 

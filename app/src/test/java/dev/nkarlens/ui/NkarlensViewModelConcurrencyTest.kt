@@ -1,11 +1,15 @@
 package dev.nkarlens.ui
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
@@ -44,32 +48,70 @@ class NkarlensViewModelConcurrencyTest {
     @Test
     fun rapidOnClearedJoinsJobs() = runBlocking {
         val scope = newScope()
-        val coordinator = JobCoordinator(scope)
         repeat(20) {
+            // Fresh coordinator per iteration: clear() must not leak state between rounds.
+            val coordinator = JobCoordinator(scope)
+            // Bodies stay alive in their finally until the test releases them, so a no-op or
+            // partial joinAll() cannot pass. Await() suspends rather than blocking a pool thread.
+            val release = CompletableDeferred<Unit>()
             val bodies = CountDownLatch(3)
+            val inFinally = CountDownLatch(3)
             val analysisStarted = CountDownLatch(1)
             val analysis = coordinator.launchAnalysis {
                 analysisStarted.countDown()
-                try { delay(60_000) } finally { bodies.countDown() }
+                try {
+                    delay(60_000)
+                } finally {
+                    inFinally.countDown()
+                    withContext(NonCancellable) { release.await() }
+                    bodies.countDown()
+                }
             }
             assertTrue("analysis body never started", analysisStarted.await(5, TimeUnit.SECONDS))
             val retranslateStarted = CountDownLatch(1)
             val retranslate = coordinator.launchRetranslate {
                 retranslateStarted.countDown()
-                try { delay(60_000) } finally { bodies.countDown() }
+                try {
+                    delay(60_000)
+                } finally {
+                    inFinally.countDown()
+                    withContext(NonCancellable) { release.await() }
+                    bodies.countDown()
+                }
             }
             assertTrue("retranslate body never started", retranslateStarted.await(5, TimeUnit.SECONDS))
             val installStarted = CountDownLatch(1)
             val install = coordinator.launchInstall {
                 installStarted.countDown()
-                try { delay(60_000) } finally { bodies.countDown() }
+                try {
+                    delay(60_000)
+                } finally {
+                    inFinally.countDown()
+                    withContext(NonCancellable) { release.await() }
+                    bodies.countDown()
+                }
             }
             assertTrue("install body never started", installStarted.await(5, TimeUnit.SECONDS))
             val jobs = listOf(analysis, retranslate, install)
-            coordinator.clear()
-            coordinator.joinAll()
-            assertTrue("joinAll() must leave every launched job cancelled", jobs.all { it.isCancelled })
+
+            // Run clear()+joinAll() off the test thread so it genuinely attempts the join
+            // while the bodies are still held; a no-op joinAll() would finish immediately.
+            val joinStarted = CountDownLatch(1)
+            val clearJob = async(Dispatchers.IO) {
+                coordinator.clear()
+                joinStarted.countDown()
+                coordinator.joinAll()
+            }
+            assertTrue("clear()+joinAll() never started", joinStarted.await(5, TimeUnit.SECONDS))
+            assertTrue("bodies never reached the held finally", inFinally.await(5, TimeUnit.SECONDS))
+            assertTrue("bodies drain before release", bodies.count > 0L)
+            // All bodies are provably alive and held; a correct joinAll() cannot return yet.
+            assertTrue("joinAll() returned before the job bodies finished", !clearJob.isCompleted)
+            release.complete(Unit)
+            clearJob.await()
+            assertTrue("clearJob must finish", clearJob.isCompleted)
             assertTrue("joinAll() must wait for every job body to finish", bodies.count == 0L)
+            assertTrue("joinAll() must leave every launched job cancelled", jobs.all { it.isCancelled })
         }
         scope.cancel()
     }
