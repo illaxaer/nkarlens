@@ -50,4 +50,25 @@ class GlossaryTest {
         assertEquals("Молоко", Glossary.translateTerm("Կաթ", Language.RU))
         assertEquals("Milk", Glossary.translateTerm("Կաթ", Language.EN))
     }
+
+    @Test
+    fun receiptLabelsAreTranslated() {
+        assertEquals("Адрес", Glossary.translateTerm("Հասցե", Language.RU))
+        assertEquals("Address", Glossary.translateTerm("Հասցե", Language.EN))
+        assertEquals("Касса", Glossary.translateTerm("Դրամարկղ", Language.RU))
+        assertEquals("Кассир", Glossary.translateTerm("Գանձապահ", Language.RU))
+        assertEquals("Чек", Glossary.translateTerm("Կտրոն", Language.RU))
+        assertEquals("Фискальный номер", Glossary.translateTerm("ՖԻՍԿԱԼ ՀԱՄԱՐ", Language.RU))
+        assertEquals("Покупатель", Glossary.translateTerm("Գնորդ", Language.RU))
+        assertEquals("Отдел", Glossary.translateTerm("Բաժին", Language.RU))
+        assertEquals("ИНН", Glossary.translateTerm("ՀՎՀՀ", Language.RU))
+    }
+
+    @Test
+    fun receiptLabelsAreTranslatedInPhrase() {
+        assertEquals(
+            "Адрес: Վաղարշյան",
+            Glossary.translatePhrase("Հասցե: Վաղարշյան", Language.RU),
+        )
+    }
 }
