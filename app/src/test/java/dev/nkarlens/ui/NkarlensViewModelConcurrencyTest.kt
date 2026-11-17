@@ -46,12 +46,30 @@ class NkarlensViewModelConcurrencyTest {
         val scope = newScope()
         val coordinator = JobCoordinator(scope)
         repeat(20) {
-            coordinator.launchAnalysis { delay(60_000) }
-            coordinator.launchRetranslate { delay(60_000) }
-            coordinator.launchInstall { delay(60_000) }
+            val bodies = CountDownLatch(3)
+            val analysisStarted = CountDownLatch(1)
+            val analysis = coordinator.launchAnalysis {
+                analysisStarted.countDown()
+                try { delay(60_000) } finally { bodies.countDown() }
+            }
+            assertTrue("analysis body never started", analysisStarted.await(5, TimeUnit.SECONDS))
+            val retranslateStarted = CountDownLatch(1)
+            val retranslate = coordinator.launchRetranslate {
+                retranslateStarted.countDown()
+                try { delay(60_000) } finally { bodies.countDown() }
+            }
+            assertTrue("retranslate body never started", retranslateStarted.await(5, TimeUnit.SECONDS))
+            val installStarted = CountDownLatch(1)
+            val install = coordinator.launchInstall {
+                installStarted.countDown()
+                try { delay(60_000) } finally { bodies.countDown() }
+            }
+            assertTrue("install body never started", installStarted.await(5, TimeUnit.SECONDS))
+            val jobs = listOf(analysis, retranslate, install)
             coordinator.clear()
             coordinator.joinAll()
-            assertTrue(coordinator.isCleared)
+            assertTrue("joinAll() must leave every launched job cancelled", jobs.all { it.isCancelled })
+            assertTrue("joinAll() must wait for every job body to finish", bodies.count == 0L)
         }
         scope.cancel()
     }
