@@ -18,13 +18,16 @@ class TesseractOcrEngine(
 ) : OcrEngine {
 
     private var api: TessBaseAPI? = null
+
+    // Serializes the non-thread-safe TessBaseAPI; the gate serializes work against close.
+    private val lock = Any()
     private val gate = CloseableGate("OCR engine")
 
     override val name: String = "Tesseract 5 / $language"
 
     /** Loads the traineddata early so configuration errors surface before the first photo. */
     fun initialize() {
-        gate.enter { ensureApi() }
+        gate.enter { synchronized(lock) { ensureApi() } }
     }
 
     private fun ensureApi(): TessBaseAPI {
@@ -39,7 +42,7 @@ class TesseractOcrEngine(
     }
 
     override fun recognize(bitmap: Bitmap, config: OcrConfig): OcrResult =
-        gate.enter { recognizeLocked(bitmap, config) }
+        gate.enter { synchronized(lock) { recognizeLocked(bitmap, config) } }
 
     private fun recognizeLocked(bitmap: Bitmap, config: OcrConfig): OcrResult {
         val started = System.currentTimeMillis()
@@ -102,8 +105,10 @@ class TesseractOcrEngine(
 
     override fun close() {
         gate.close {
-            api?.recycle()
-            api = null
+            synchronized(lock) {
+                api?.recycle()
+                api = null
+            }
         }
     }
 
