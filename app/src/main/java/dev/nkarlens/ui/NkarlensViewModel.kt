@@ -25,8 +25,9 @@ import dev.nkarlens.translate.ModelPackInstaller
 import dev.nkarlens.translate.NativeTranslatorFactory
 import dev.nkarlens.translate.Translator
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -47,6 +48,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     // engineMutex is non-reentrant: never acquire it while already holding it.
     private val engineMutex = Mutex()
     private val jobs = JobCoordinator(viewModelScope)
+    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var availableTargets: Set<String> = emptySet()
     private var sourceBitmap: Bitmap? = null
 @Volatile
@@ -317,6 +319,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
 
     private suspend fun ensureOcrEngine(): TesseractOcrEngine? {
         if (jobs.isCleared) return null
+        ocrEngine?.let { return it }
         return engineMutex.withLock {
             if (jobs.isCleared) return@withLock null
             ocrEngine?.let { return@withLock it }
@@ -444,15 +447,14 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         translator = null
         blockTranslator = null
         sourceBitmap = null
-        viewModelScope.launch {
-            withContext(NonCancellable) {
-                jobs.joinAll()
-                withContext(Dispatchers.Default) {
-                    runCatching { ocr?.close() }
-                    runCatching { currentTranslator?.close() }
-                    bitmap?.recycle()
-                }
-            }
+        // viewModelScope is already cancelled by the time onCleared() runs
+        // (ViewModelImpl.clear() closes the scope closeable first), so the cleanup
+        // must run on a scope that outlives the ViewModel.
+        cleanupScope.launch {
+            jobs.joinAll()
+            runCatching { ocr?.close() }
+            runCatching { currentTranslator?.close() }
+            bitmap?.recycle()
         }
         super.onCleared()
     }
