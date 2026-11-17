@@ -41,10 +41,14 @@ class TesseractOcrEngineConcurrencyTest {
         assertTrue("worker never entered the gate", entered.await(5, TimeUnit.SECONDS))
         val closer = Thread { gate.close() }
         closer.start()
-        Thread.sleep(200)
+        // close() sets closed before it starts draining, so isClosed becoming true proves the
+        // closer reached the wait; polling it removes the sleep-scheduling window.
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!gate.isClosed && System.nanoTime() < deadline) Thread.sleep(10)
         assertTrue("close() returned while a block was still in flight", closer.isAlive)
         release.countDown()
         closer.join(5_000)
+        assertFalse("close() never returned", closer.isAlive)
         assertTrue("worker never finished", finished.await(5, TimeUnit.SECONDS))
         assertNull(error.get())
         assertTrue(gate.isClosed)
@@ -83,14 +87,17 @@ class TesseractOcrEngineConcurrencyTest {
         assertTrue(entered.await(5, TimeUnit.SECONDS))
         val closer = Thread { gate.close { runs.incrementAndGet() } }
         closer.start()
-        Thread.sleep(200)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!gate.isClosed && System.nanoTime() < deadline) Thread.sleep(10)
+        assertTrue("closer never reached close()", closer.isAlive)
         assertEquals("block ran before the in-flight work drained", 0, runs.get())
         release.countDown()
         closer.join(5_000)
+        assertFalse("close() never returned", closer.isAlive)
         assertEquals(1, runs.get())
         gate.close { runs.incrementAndGet() }
         assertEquals("second close must not rerun the block", 1, runs.get())
-        assertFalse(gate.isClosed.not())
+        assertTrue(gate.isClosed)
         pool.shutdownNow()
     }
 }
