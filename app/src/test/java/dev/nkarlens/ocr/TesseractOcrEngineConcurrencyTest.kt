@@ -1,0 +1,96 @@
+package dev.nkarlens.ocr
+
+import dev.nkarlens.common.CloseableGate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * TesseractOcrEngine serializes recognize()/close() through CloseableGate; these tests pin that
+ * contract on the gate, which is the part testable on the JVM (TessBaseAPI is JNI).
+ */
+class TesseractOcrEngineConcurrencyTest {
+
+    @Test
+    fun closeDuringRecognizeDoesNotCrash() {
+        val gate = CloseableGate("test")
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        val error = AtomicReference<Throwable?>(null)
+        val pool = Executors.newSingleThreadExecutor()
+        pool.execute {
+            try {
+                gate.enter {
+                    entered.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                }
+            } catch (t: Throwable) {
+                error.set(t)
+            } finally {
+                finished.countDown()
+            }
+        }
+        assertTrue("worker never entered the gate", entered.await(5, TimeUnit.SECONDS))
+        val closer = Thread { gate.close() }
+        closer.start()
+        Thread.sleep(200)
+        assertTrue("close() returned while a block was still in flight", closer.isAlive)
+        release.countDown()
+        closer.join(5_000)
+        assertTrue("worker never finished", finished.await(5, TimeUnit.SECONDS))
+        assertNull(error.get())
+        assertTrue(gate.isClosed)
+        pool.shutdownNow()
+    }
+
+    @Test
+    fun enterAfterCloseFailsControlled() {
+        val gate = CloseableGate("test")
+        gate.close()
+        assertThrows(IllegalStateException::class.java) { gate.enter { } }
+        assertTrue(gate.isClosed)
+    }
+
+    @Test
+    fun closeIsIdempotent() {
+        val gate = CloseableGate("test")
+        gate.close()
+        gate.close()
+        assertTrue(gate.isClosed)
+    }
+
+    @Test
+    fun closeRunsBlockOnceAfterDrain() {
+        val gate = CloseableGate("test")
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val runs = java.util.concurrent.atomic.AtomicInteger(0)
+        val pool = Executors.newSingleThreadExecutor()
+        pool.execute {
+            gate.enter {
+                entered.countDown()
+                release.await(5, TimeUnit.SECONDS)
+            }
+        }
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val closer = Thread { gate.close { runs.incrementAndGet() } }
+        closer.start()
+        Thread.sleep(200)
+        assertEquals("block ran before the in-flight work drained", 0, runs.get())
+        release.countDown()
+        closer.join(5_000)
+        assertEquals(1, runs.get())
+        gate.close { runs.incrementAndGet() }
+        assertEquals("second close must not rerun the block", 1, runs.get())
+        assertFalse(gate.isClosed.not())
+        pool.shutdownNow()
+    }
+}
