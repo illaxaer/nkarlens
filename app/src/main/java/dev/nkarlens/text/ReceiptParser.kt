@@ -184,7 +184,17 @@ class ReceiptParser {
     }
 
     private fun parseDate(value: String): String {
-        val match = DATE_VALUE_REGEX.find(value) ?: return value.trim()
+        val trimmed = value.trim()
+        // Compact Armenian fiscal-receipt timestamps without separators: DDMMYYYYHHMMSS or DDMMYYYY.
+        val compact = trimmed.replace(Regex("\\s+"), "")
+        if (compact.matches(Regex("\\d{14}"))) {
+            return "${compact.substring(0, 2)}/${compact.substring(2, 4)}/${compact.substring(4, 8)} " +
+                "${compact.substring(8, 10)}:${compact.substring(10, 12)}:${compact.substring(12, 14)}"
+        }
+        if (compact.matches(Regex("\\d{8}"))) {
+            return "${compact.substring(0, 2)}/${compact.substring(2, 4)}/${compact.substring(4, 8)}"
+        }
+        val match = DATE_VALUE_REGEX.find(trimmed) ?: return trimmed
         val date = match.groupValues[1]
         val time = match.groupValues[2]
         return if (time.isNotEmpty()) "$date $time" else date

@@ -30,6 +30,24 @@ class ReceiptParserTest {
     }
 
     @Test
+    fun compactDateWithoutSeparatorsIsParserOnly() {
+        val result = parser.parse("Ամսաթիվ 01112026220957")
+        assertEquals(ParseStrategy.PARSER_ONLY, result.strategy)
+        val field = result.fields.single()
+        assertEquals(ReceiptFieldType.DATE, field.type)
+        assertEquals("01/11/2026 22:09:57", field.valueNormalized)
+    }
+
+    @Test
+    fun compactDateWithoutTimeIsParserOnly() {
+        val result = parser.parse("Ամսաթիվ 01112026")
+        assertEquals(ParseStrategy.PARSER_ONLY, result.strategy)
+        val field = result.fields.single()
+        assertEquals(ReceiptFieldType.DATE, field.type)
+        assertEquals("01/11/2026", field.valueNormalized)
+    }
+
+    @Test
     fun phoneIsParserOnly() {
         val result = parser.parse("Հեռ. համար 00000000")
         assertEquals(ParseStrategy.PARSER_ONLY, result.strategy)
