@@ -2,6 +2,7 @@ package dev.nkarlens.ocr
 
 import android.graphics.Bitmap
 import com.googlecode.tesseract.android.TessBaseAPI
+import dev.nkarlens.common.CloseableGate
 import java.io.File
 
 /**
@@ -17,20 +18,16 @@ class TesseractOcrEngine(
 ) : OcrEngine {
 
     private var api: TessBaseAPI? = null
-    private var closed = false
+    private val gate = CloseableGate("OCR engine")
 
     override val name: String = "Tesseract 5 / $language"
 
     /** Loads the traineddata early so configuration errors surface before the first photo. */
-    @Synchronized
     fun initialize() {
-        if (closed) throw IllegalStateException("OCR engine is closed")
-        ensureApi()
+        gate.enter { ensureApi() }
     }
 
-    @Synchronized
     private fun ensureApi(): TessBaseAPI {
-        if (closed) throw IllegalStateException("OCR engine is closed")
         api?.let { return it }
         val created = TessBaseAPI()
         if (!created.init(dataDir.absolutePath, language)) {
@@ -41,9 +38,10 @@ class TesseractOcrEngine(
         return created
     }
 
-    @Synchronized
-    override fun recognize(bitmap: Bitmap, config: OcrConfig): OcrResult {
-        if (closed) throw IllegalStateException("OCR engine is closed")
+    override fun recognize(bitmap: Bitmap, config: OcrConfig): OcrResult =
+        gate.enter { recognizeLocked(bitmap, config) }
+
+    private fun recognizeLocked(bitmap: Bitmap, config: OcrConfig): OcrResult {
         val started = System.currentTimeMillis()
         val engine = ensureApi()
         engine.pageSegMode = config.pageSegmentation.toTesseract()
@@ -102,12 +100,11 @@ class TesseractOcrEngine(
         )
     }
 
-    @Synchronized
     override fun close() {
-        if (closed) return
-        closed = true
-        api?.recycle()
-        api = null
+        gate.close {
+            api?.recycle()
+            api = null
+        }
     }
 
     private fun PageSegmentation.toTesseract(): Int = when (this) {
