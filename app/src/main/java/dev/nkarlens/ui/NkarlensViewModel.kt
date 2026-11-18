@@ -217,6 +217,16 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setLensMode(active: Boolean) {
+        if (_state.value?.lensActive == active) return
+        if (!active) {
+            // Task 7 attaches the frame-processing job to launchLens; deactivating
+            // must tear down whatever is in flight before the UI leaves Lens.
+            jobs.cancelLens()
+        }
+        update { LensMode.apply(this, active) }
+    }
+
     fun updateBlockText(id: Int, text: String) {
         val index = synchronized(blockInputs) { blockInputs.indexOfFirst { it.id == id } }
         if (index < 0) return
@@ -478,7 +488,6 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         val current = _state.value ?: UiState()
         _state.value = current.transform()
     }
-
     override fun onCleared() {
         val ocr = ocrEngine
         val currentTranslator = translator
@@ -499,4 +508,15 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
         super.onCleared()
     }
+}
+
+/**
+ * Pure state transform used by NkarlensViewModel.setLensMode. Kept free of Android
+ * so the setLensMode contract is testable on the JVM (same seam as JobCoordinator):
+ * flips lensActive and clears a stale error, leaving the list state untouched.
+ */
+internal object LensMode {
+    fun apply(state: UiState, active: Boolean): UiState =
+        if (state.lensActive == active) state
+        else state.copy(lensActive = active, error = null)
 }

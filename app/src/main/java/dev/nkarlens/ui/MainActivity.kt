@@ -1,11 +1,15 @@
 package dev.nkarlens.ui
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -40,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     private var cameraUri: android.net.Uri? = null
     private lateinit var ttsController: TtsController
     private var selectedBlockText: String? = null
+    private var toggleModeItem: MenuItem? = null
 
     private val takePicture = registerForActivityResult(
         ActivityResultContracts.TakePicture(),
@@ -59,6 +64,24 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         uri?.let(viewModel::installModelPack)
+    }
+
+    private val requestCameraPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            viewModel.setLensMode(true)
+            syncLensVisibility()
+            try {
+                startCamera()
+            } catch (e: Exception) {
+                onLensCameraError()
+            }
+        } else {
+            // A permanent ("don't ask again") denial lands here too and gets the
+            // same handling: the menu entry disappears for the rest of the session.
+            onLensPermissionDenied()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -121,6 +144,42 @@ class MainActivity : AppCompatActivity() {
         }
 
         viewModel.state.observe(this) { render(it) }
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menuInflater.inflate(R.menu.menu_main, menu)
+        toggleModeItem = menu.findItem(R.id.action_toggle_mode)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        return when (item.itemId) {
+            R.id.action_toggle_mode -> {
+                val currentlyLens = viewModel.state.value?.lensActive == true
+                if (currentlyLens) {
+                    viewModel.setLensMode(false)
+                    syncLensVisibility()
+                } else {
+                    val granted = ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.CAMERA,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        viewModel.setLensMode(true)
+                        syncLensVisibility()
+                        try {
+                            startCamera()
+                        } catch (e: Exception) {
+                            onLensCameraError()
+                        }
+                    } else {
+                        requestCameraPermission.launch(Manifest.permission.CAMERA)
+                    }
+                }
+                true
+            }
+            else -> super.onOptionsItemSelected(item)
+        }
     }
 
     private fun renderTts(state: TtsState) {
@@ -220,6 +279,7 @@ class MainActivity : AppCompatActivity() {
             selectedId = state.blocks.firstOrNull { it.isSelected }?.id,
         )
         adapter.submitList(state.blocks)
+        syncLensVisibility()
         updateLanguageButtons(state.language)
         binding.psmToggle.text = "PSM: ${state.psmMode.name}"
 
@@ -304,8 +364,58 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent.createChooser(intent, getString(R.string.share_chooser)))
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (viewModel.state.value?.lensActive == true) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.CAMERA,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                onLensCameraError()
+                return
+            }
+            try {
+                startCamera()
+            } catch (e: Exception) {
+                onLensCameraError()
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Unbind the camera preview while not in the foreground.
+    }
+
     override fun onDestroy() {
         if (::ttsController.isInitialized) ttsController.release()
+        // Close the camera.
         super.onDestroy()
+    }
+
+    private fun startCamera() {
+        // Task 6 fills this in.
+    }
+
+    private fun syncLensVisibility() {
+        val active = viewModel.state.value?.lensActive == true
+        binding.lensContainer.visibility = if (active) View.VISIBLE else View.GONE
+        binding.blocksList.visibility = if (active) View.GONE else View.VISIBLE
+    }
+
+    private fun onLensPermissionDenied() {
+        toggleModeItem?.isVisible = false
+        if (viewModel.state.value?.lensActive == true) {
+            viewModel.setLensMode(false)
+            syncLensVisibility()
+        }
+        Toast.makeText(this, R.string.lens_permission_denied, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun onLensCameraError() {
+        viewModel.setLensMode(false)
+        syncLensVisibility()
+        Toast.makeText(this, R.string.lens_camera_error, Toast.LENGTH_SHORT).show()
     }
 }

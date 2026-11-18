@@ -13,6 +13,13 @@
         android:name="android.permission.RECORD_AUDIO"
         tools:node="remove" />
 
+    <!-- Lens: live camera preview. Camera hardware is optional; the Lens menu
+         entry degrades gracefully (permission denial / no camera -> error toast). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
     <queries>
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />

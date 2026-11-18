@@ -17,4 +17,6 @@ data class UiState(
     val error: String? = null,
     // Experimental: page segmentation mode for field testing. Persisted in SharedPreferences.
     val psmMode: PageSegmentation = PageSegmentation.AUTO,
+    // Lens camera mode is active; the list UI is hidden and the preview shown.
+    val lensActive: Boolean = false,
 )

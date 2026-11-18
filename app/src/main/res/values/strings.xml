@@ -65,4 +65,8 @@
     <string name="tts_select_voice">Выберите голос</string>
     <string name="tts_voice_item_format">%1$s · %2$s (%3$s)</string>
     <string name="tts_no_voices">Нет доступных голосов</string>
+    <string name="lens_mode_on">Режим Lens</string>
+    <string name="lens_permission_denied">Нет доступа к камере — режим Lens недоступен</string>
+    <string name="lens_camera_error">Камера недоступна</string>
+    <string name="lens_starting">Запуск камеры…</string>
 </resources>

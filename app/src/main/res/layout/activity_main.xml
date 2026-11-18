@@ -91,6 +91,7 @@
     </LinearLayout>
 
     <FrameLayout
+        android:id="@+id/photoFrame"
         android:layout_width="match_parent"
         android:layout_height="260dp"
         android:layout_marginTop="12dp"
@@ -184,6 +185,37 @@
         android:textColor="@color/nkarlens_banner_text"
         android:textSize="12sp"
         android:visibility="gone" />
+
+    <!-- Lens live preview: covers the list UI while lensActive. -->
+    <FrameLayout
+        android:id="@+id/lensContainer"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1"
+        android:visibility="gone">
+
+        <androidx.camera.view.PreviewView
+            android:id="@+id/preview_view"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <dev.nkarlens.ui.OverlayView
+            android:id="@+id/overlay_view"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <TextView
+            android:id="@+id/lens_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_vertical"
+            android:gravity="center"
+            android:padding="16dp"
+            android:text="@string/lens_starting"
+            android:textColor="@color/nkarlens_muted"
+            android:textSize="14sp" />
+    </FrameLayout>
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/blocksList"

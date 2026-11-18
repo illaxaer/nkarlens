@@ -12,6 +12,7 @@ import kotlin.jvm.Volatile
  * - analyze cancels analysis + retranslate
  * - install cancels analysis + retranslate + install
  * - retranslate cancels retranslate
+ * - setLensMode(false) cancels lens (launchLens replaces any previous lens job)
  *
  * Post-clear contract: `launch*` still launches and stores jobs after [clear]; the class does
  * not refuse post-clear launches. [joinAll] snapshots the three fields at call time and joins
@@ -24,6 +25,7 @@ class JobCoordinator(private val scope: CoroutineScope) {
     private var analysis: Job? = null
     private var retranslate: Job? = null
     private var install: Job? = null
+    private var lens: Job? = null
     @Volatile private var cleared = false
 
     val isCleared: Boolean get() = cleared
@@ -52,16 +54,27 @@ class JobCoordinator(private val scope: CoroutineScope) {
             scope.launch { block() }.also { install = it }
         }
 
+    fun launchLens(block: suspend CoroutineScope.() -> Unit): Job =
+        synchronized(lock) {
+            lens?.cancel()
+            scope.launch { block() }.also { lens = it }
+        }
+
+    fun cancelLens() {
+        synchronized(lock) { lens?.cancel() }
+    }
+
     fun cancelAll() {
         synchronized(lock) {
             analysis?.cancel()
             retranslate?.cancel()
             install?.cancel()
+            lens?.cancel()
         }
     }
 
     suspend fun joinAll() {
-        val jobs = synchronized(lock) { listOfNotNull(analysis, retranslate, install) }
+        val jobs = synchronized(lock) { listOfNotNull(analysis, retranslate, install, lens) }
         jobs.forEach { it.join() }
     }
 
