@@ -385,17 +385,64 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        // Unbind the camera preview while not in the foreground.
+        // Unbind the camera while not in the foreground and stop the analyzer executor.
+        try {
+            androidx.camera.lifecycle.ProcessCameraProvider.getInstance(this).get().unbindAll()
+        } catch (_: Exception) {
+        }
+        cameraExecutor?.shutdown()
+        cameraExecutor = null
     }
 
     override fun onDestroy() {
         if (::ttsController.isInitialized) ttsController.release()
-        // Close the camera.
+        try {
+            androidx.camera.lifecycle.ProcessCameraProvider.getInstance(this).get().unbindAll()
+        } catch (_: Exception) {
+        }
+        cameraExecutor?.shutdown()
+        cameraExecutor = null
         super.onDestroy()
     }
 
+    private var cameraExecutor: java.util.concurrent.ExecutorService? = null
+
     private fun startCamera() {
-        // Task 6 fills this in.
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        cameraExecutor?.shutdown()
+        cameraExecutor = executor
+        try {
+            val cameraProvider = androidx.camera.lifecycle.ProcessCameraProvider.getInstance(this).get()
+            val preview = androidx.camera.core.Preview.Builder().build().also {
+                it.surfaceProvider = binding.previewView.surfaceProvider
+            }
+            val resolutionSelector = androidx.camera.core.resolutionselector.ResolutionSelector.Builder()
+                .setResolutionStrategy(
+                    androidx.camera.core.resolutionselector.ResolutionStrategy(
+                        android.util.Size(1280, 720),
+                        androidx.camera.core.resolutionselector.ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                    ),
+                )
+                .build()
+            val imageAnalysis = androidx.camera.core.ImageAnalysis.Builder()
+                .setResolutionSelector(resolutionSelector)
+                .setBackpressureStrategy(androidx.camera.core.ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .setTargetRotation(windowManager.defaultDisplay.rotation)
+                .build()
+            imageAnalysis.setAnalyzer(
+                executor,
+                dev.nkarlens.lens.FrameAnalyzer(
+                    onFrame = { bitmap -> viewModel.processLensFrame(bitmap) },
+                ),
+            )
+            val cameraSelector = androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA
+            cameraProvider.unbindAll()
+            cameraProvider.bindToLifecycle(this, cameraSelector, preview, imageAnalysis)
+        } catch (e: Exception) {
+            executor.shutdown()
+            cameraExecutor = null
+            throw e
+        }
     }
 
     private fun syncLensVisibility() {

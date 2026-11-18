@@ -227,6 +227,11 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         update { LensMode.apply(this, active) }
     }
 
+    // Task 6 wiring target (Task 7 replaces the body with the real pipeline).
+    fun processLensFrame(bitmap: Bitmap) {
+        // no-op stub
+    }
+
     fun updateBlockText(id: Int, text: String) {
         val index = synchronized(blockInputs) { blockInputs.indexOfFirst { it.id == id } }
         if (index < 0) return
