@@ -1,6 +1,7 @@
 package dev.nkarlens.ui
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -16,6 +17,8 @@ import dev.nkarlens.image.BitmapLoader
 import dev.nkarlens.image.ImagePreprocessor
 import dev.nkarlens.ocr.OcrResult
 import dev.nkarlens.ocr.TessdataManager
+import dev.nkarlens.ocr.OcrConfig
+import dev.nkarlens.ocr.PageSegmentation
 import dev.nkarlens.ocr.TesseractOcrEngine
 import dev.nkarlens.text.ReceiptParser
 import dev.nkarlens.text.TextNormalizer
@@ -49,6 +52,25 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     private val engineMutex = Mutex()
     private val jobs = JobCoordinator(viewModelScope)
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val ocrPrefs = getApplication<Application>().getSharedPreferences("ocr", Context.MODE_PRIVATE)
+
+    init {
+        val saved = ocrPrefs.getString("psm", null)
+        val mode = saved?.let { runCatching { PageSegmentation.valueOf(it) }.getOrNull() } ?: PageSegmentation.AUTO
+        update { copy(psmMode = mode) }
+    }
+
+    fun cyclePsm() {
+        val current = _state.value?.psmMode ?: PageSegmentation.AUTO
+        val next = when (current) {
+            PageSegmentation.AUTO -> PageSegmentation.SINGLE_BLOCK
+            PageSegmentation.SINGLE_BLOCK -> PageSegmentation.SPARSE_TEXT
+            PageSegmentation.SINGLE_COLUMN -> PageSegmentation.SPARSE_TEXT
+            PageSegmentation.SPARSE_TEXT -> PageSegmentation.AUTO
+        }
+        ocrPrefs.edit().putString("psm", next.name).apply()
+        update { copy(psmMode = next) }
+    }
     @Volatile private var availableTargets: Set<String> = emptySet()
     private var sourceBitmap: Bitmap? = null
 @Volatile
@@ -94,7 +116,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 }
                 val engine = ensureOcrEngine() ?: return@launchAnalysis
                 val result = try {
-                    withContext(Dispatchers.Default) { engine.recognize(prepared) }
+                    withContext(Dispatchers.Default) {
+                        engine.recognize(prepared, OcrConfig(pageSegmentation = _state.value?.psmMode ?: PageSegmentation.AUTO))
+                    }
                 } finally {
                     prepared.recycle()
                 }

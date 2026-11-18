@@ -95,6 +95,7 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.language_content_desc) + ": " + getString(R.string.language_en)
         binding.languageRu.setOnClickListener { viewModel.setLanguage(Language.RU) }
         binding.languageEn.setOnClickListener { viewModel.setLanguage(Language.EN) }
+        binding.psmToggle.setOnClickListener { viewModel.cyclePsm() }
         binding.copyAll.setOnClickListener { copyText(viewModel.buildShareText()) }
         binding.shareAll.setOnClickListener { shareText(viewModel.buildShareText()) }
 
@@ -220,6 +221,7 @@ class MainActivity : AppCompatActivity() {
         )
         adapter.submitList(state.blocks)
         updateLanguageButtons(state.language)
+        binding.psmToggle.text = "PSM: ${state.psmMode.name}"
 
         selectedBlockText = state.blocks.firstOrNull { it.isSelected }?.originalText
         renderTts(ttsController.state.value)

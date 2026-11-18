@@ -1,6 +1,7 @@
 package dev.nkarlens.domain
 
 import android.graphics.Bitmap
+import dev.nkarlens.ocr.PageSegmentation
 
 data class UiState(
     val image: Bitmap? = null,
@@ -14,4 +15,6 @@ data class UiState(
     val ocrMs: Long = 0,
     val translateMs: Long = 0,
     val error: String? = null,
+    // Experimental: page segmentation mode for field testing. Persisted in SharedPreferences.
+    val psmMode: PageSegmentation = PageSegmentation.AUTO,
 )
