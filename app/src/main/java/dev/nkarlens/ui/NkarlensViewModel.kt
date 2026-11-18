@@ -11,15 +11,18 @@ import androidx.lifecycle.viewModelScope
 import dev.nkarlens.R
 import dev.nkarlens.domain.BlockInput
 import dev.nkarlens.domain.Language
+import dev.nkarlens.domain.LensState
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.domain.UiState
 import dev.nkarlens.image.BitmapLoader
 import dev.nkarlens.image.ImagePreprocessor
+import dev.nkarlens.lens.LensStateBuilder
 import dev.nkarlens.ocr.OcrResult
 import dev.nkarlens.ocr.TessdataManager
 import dev.nkarlens.ocr.OcrConfig
 import dev.nkarlens.ocr.PageSegmentation
 import dev.nkarlens.ocr.TesseractOcrEngine
+import dev.nkarlens.text.ProperNounDetector
 import dev.nkarlens.text.ReceiptParser
 import dev.nkarlens.text.TextNormalizer
 import dev.nkarlens.translate.BlockTranslator
@@ -32,6 +35,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -44,6 +50,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         UiState(status = getApplication<Application>().getString(R.string.status_ready)),
     )
     val state: LiveData<UiState> = _state
+
+    private val _lensState = MutableStateFlow(LensState())
+    val lensState: StateFlow<LensState> = _lensState.asStateFlow()
+    private val properNounDetector = ProperNounDetector()
 
     @Volatile private var ocrEngine: TesseractOcrEngine? = null
     @Volatile private var translator: Translator? = null
@@ -169,6 +179,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
             } catch (e: CancellationException) {
+                _lensState.value = _lensState.value.copy(busy = false)
                 throw e
             } catch (e: OutOfMemoryError) {
                 update {
@@ -227,9 +238,74 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         update { LensMode.apply(this, active) }
     }
 
-    // Task 6 wiring target (Task 7 replaces the body with the real pipeline).
+    // Task 7: serialized OCR -> translate pipeline feeding LensState.
     fun processLensFrame(bitmap: Bitmap) {
-        // no-op stub
+        jobs.launchLens {
+            _lensState.value = _lensState.value.copy(busy = true, error = null)
+            try {
+                val prepared = withContext(Dispatchers.Default) {
+                    ImagePreprocessor.preprocess(bitmap)
+                }
+                val engine = ensureOcrEngine()
+                if (engine == null) {
+                    _lensState.value = _lensState.value.copy(busy = false)
+                    return@launchLens
+                }
+                val result = try {
+                    withContext(Dispatchers.Default) {
+                        engine.recognize(
+                            prepared,
+                            OcrConfig(pageSegmentation = _state.value?.psmMode ?: PageSegmentation.AUTO),
+                        )
+                    }
+                } finally {
+                    prepared.recycle()
+                }
+
+                val properFlags = result.blocks.map { properNounDetector.isProperNoun(it.text) }
+
+                ensureTranslator()
+                val target = _state.value?.language ?: Language.RU
+                val translated = withContext(Dispatchers.Default) {
+                    engineMutex.withLock {
+                        val active = if (isTranslationAvailable(target)) {
+                            blockTranslator ?: BlockTranslator(translator = null)
+                        } else {
+                            BlockTranslator(translator = null)
+                        }
+                        result.blocks.mapIndexed { index, ocrBlock ->
+                            active.translate(
+                                id = index,
+                                text = TextNormalizer.normalize(ocrBlock.text),
+                                confidence = ocrBlock.confidence,
+                                bbox = ocrBlock.bbox,
+                                target = target,
+                                receiptContext = false,
+                                isProperNoun = properFlags[index],
+                            )
+                        }
+                    }
+                }
+
+                val built = LensStateBuilder.build(result, translated)
+                _lensState.value = built.copy(busy = false)
+            } catch (e: CancellationException) {
+                _lensState.value = _lensState.value.copy(busy = false)
+                throw e
+            } catch (e: OutOfMemoryError) {
+                _lensState.value = _lensState.value.copy(
+                    busy = false,
+                    error = app.getString(R.string.error_image_too_large),
+                )
+            } catch (e: Exception) {
+                _lensState.value = _lensState.value.copy(
+                    busy = false,
+                    error = app.getString(R.string.lens_camera_error),
+                )
+            } finally {
+                bitmap.recycle()
+            }
+        }
     }
 
     fun updateBlockText(id: Int, text: String) {

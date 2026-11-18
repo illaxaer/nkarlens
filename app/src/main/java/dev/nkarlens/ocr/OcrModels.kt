@@ -115,7 +115,7 @@ data class OcrConfig(
 )
 
 data class OcrResult(
-    val lines: List<OcrLine>,
+    val lines: List<OcrLine> = emptyList(),
     val blocks: List<OcrBlock> = emptyList(),
     val engineName: String = "",
     val elapsedMs: Long = 0L,
