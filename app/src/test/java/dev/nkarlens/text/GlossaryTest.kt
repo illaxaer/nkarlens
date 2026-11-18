@@ -65,6 +65,15 @@ class GlossaryTest {
     }
 
     @Test
+    fun receiptFoodItemsAreTranslated() {
+        assertEquals("Предоплата", Glossary.translateTerm("Կանխվճ", Language.RU))
+        assertEquals("Пельмени", Glossary.translateTerm("Պելմենի", Language.RU))
+        assertEquals("Мацун", Glossary.translateTerm("Սածուն", Language.RU))
+        assertEquals("Золики", Glossary.translateTerm("Ձողիկներ", Language.RU))
+        assertEquals("Хачапури", Glossary.translateTerm("Խաչապուրի", Language.RU))
+    }
+
+    @Test
     fun receiptLabelsAreTranslatedInPhrase() {
         assertEquals(
             "Адрес: Վաղարշյան",

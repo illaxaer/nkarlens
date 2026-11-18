@@ -68,6 +68,14 @@ object Glossary {
         Entry("Ընդանուր", "Общий", "Total"),
         Entry("ՀՎՀՅ", "ИНН покупателя", "Buyer TIN"),
 
+        // Receipt labels and food items from real Armenian fiscal receipts (DSC_0001)
+        Entry("Կանխվճ", "Предоплата", "Prepayment"),
+        Entry("Պելմենի", "Пельмени", "Pelmeni"),
+        Entry("Սածուն", "Мацун", "Matsun"),
+        Entry("Ձողիկներ", "Золики", "Zoliki"),
+        Entry("Խաչապուրի", "Хачапури", "Khachapuri"),
+        Entry("Հասցե", "Адрес", "Address"),
+
         // Currency and units        Entry("դրամ", "драм", "drams"),
         Entry("֏", "драм", "drams"),
         Entry("AMD", "AMD", "AMD"),
