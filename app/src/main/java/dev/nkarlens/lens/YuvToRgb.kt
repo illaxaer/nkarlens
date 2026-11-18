@@ -20,9 +20,11 @@ object YuvToRgb {
         vBuffer.rewind()
 
         val yRowStride = yPlane.rowStride
-        val uvRowStride = uPlane.rowStride
+        val uvRowStrideU = uPlane.rowStride
+        val uvRowStrideV = vPlane.rowStride
         val yPixelStride = yPlane.pixelStride
-        val uvPixelStride = uPlane.pixelStride
+        val uvPixelStrideU = uPlane.pixelStride
+        val uvPixelStrideV = vPlane.pixelStride
 
         val pixels = IntArray(width * height)
         var offset = 0
@@ -31,11 +33,12 @@ object YuvToRgb {
                 val yIndex = row * yRowStride + col * yPixelStride
                 val uvRow = row / 2
                 val uvCol = col / 2
-                val uvIndex = uvRow * uvRowStride + uvCol * uvPixelStride
+                val uvIndexU = uvRow * uvRowStrideU + uvCol * uvPixelStrideU
+                val uvIndexV = uvRow * uvRowStrideV + uvCol * uvPixelStrideV
 
                 val yVal = yBuffer.get(yIndex).toInt() and 0xFF
-                val uVal = uBuffer.get(uvIndex).toInt() and 0xFF
-                val vVal = vBuffer.get(uvIndex).toInt() and 0xFF
+                val uVal = uBuffer.get(uvIndexU).toInt() and 0xFF
+                val vVal = vBuffer.get(uvIndexV).toInt() and 0xFF
 
                 val yScaled = yVal - 16
                 val uScaled = uVal - 128

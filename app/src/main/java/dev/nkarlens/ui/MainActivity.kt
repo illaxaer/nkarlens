@@ -387,9 +387,10 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         // Unbind the camera while not in the foreground and stop the analyzer executor.
         try {
-            androidx.camera.lifecycle.ProcessCameraProvider.getInstance(this).get().unbindAll()
+            cameraProvider?.unbindAll()
         } catch (_: Exception) {
         }
+        cameraProvider = null
         cameraExecutor?.shutdown()
         cameraExecutor = null
     }
@@ -397,15 +398,17 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         if (::ttsController.isInitialized) ttsController.release()
         try {
-            androidx.camera.lifecycle.ProcessCameraProvider.getInstance(this).get().unbindAll()
+            cameraProvider?.unbindAll()
         } catch (_: Exception) {
         }
+        cameraProvider = null
         cameraExecutor?.shutdown()
         cameraExecutor = null
         super.onDestroy()
     }
 
     private var cameraExecutor: java.util.concurrent.ExecutorService? = null
+    private var cameraProvider: androidx.camera.lifecycle.ProcessCameraProvider? = null
 
     private fun startCamera() {
         val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -413,6 +416,7 @@ class MainActivity : AppCompatActivity() {
         cameraExecutor = executor
         try {
             val cameraProvider = androidx.camera.lifecycle.ProcessCameraProvider.getInstance(this).get()
+            this.cameraProvider = cameraProvider
             val preview = androidx.camera.core.Preview.Builder().build().also {
                 it.surfaceProvider = binding.previewView.surfaceProvider
             }
@@ -441,6 +445,7 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             executor.shutdown()
             cameraExecutor = null
+            cameraProvider = null
             throw e
         }
     }
