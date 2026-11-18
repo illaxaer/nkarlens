@@ -42,6 +42,19 @@ class ProperNounDetectorTest {
     }
 
     @Test
+    fun lineInitialTokenNeverTriggersHeuristic() {
+        // OcrBlock.text joins lines with "\n", so "Այսօր" is sentence-initial
+        // (first word of its line) and must not trigger the heuristic.
+        assertFalse(detector.isProperNoun("Բարի լույս\nԱյսօր արևոտ է"))
+    }
+
+    @Test
+    fun lineInitialKnownNameStillMatches() {
+        // Line-initial proper nouns are still caught by rule 1 list matching.
+        assertTrue(detector.isProperNoun("Բարի լույս\nՀայաստան"))
+    }
+
+    @Test
     fun customNameListIsUsed() {
         val custom = ProperNounDetector(setOf("Տոկիո"))
         assertTrue(custom.isProperNoun("Տոկիո"))
