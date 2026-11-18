@@ -27,7 +27,9 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import dev.nkarlens.R
 import dev.nkarlens.databinding.ActivityMainBinding
 import dev.nkarlens.domain.Language
+import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.TranslatedBlock
+import dev.nkarlens.ocr.OcrWord
 import dev.nkarlens.tts.SharedPreferencesTtsPreferences
 import dev.nkarlens.tts.SystemTtsEngine
 import dev.nkarlens.tts.TtsController
@@ -140,6 +142,28 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 ttsController.state.collect { renderTts(it) }
+            }
+        }
+
+        binding.overlayView.callbacks = object : OverlayView.Callbacks {
+            override fun onWordTap(item: LensOverlayItem, word: OcrWord) {
+                lifecycleScope.launch { ttsController.speak(word.text) }
+            }
+
+            override fun onBlockTap(item: LensOverlayItem) {
+                lifecycleScope.launch { ttsController.speak(item.translatedText) }
+            }
+
+            override fun onSpeakBlock(item: LensOverlayItem) {
+                lifecycleScope.launch { ttsController.speak(item.originalText) }
+            }
+        }
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.lensState.collect { state ->
+                    binding.overlayView.setItems(state.items, state.frameWidth, state.frameHeight)
+                }
             }
         }
 

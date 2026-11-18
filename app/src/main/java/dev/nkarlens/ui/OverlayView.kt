@@ -1,12 +1,20 @@
 package dev.nkarlens.ui
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
+import dev.nkarlens.R
+import dev.nkarlens.domain.LensOverlayItem
+import dev.nkarlens.ocr.OcrWord
 
 /**
- * Placeholder so the Lens layout compiles; Task 8 replaces this with the real
- * block-overlay rendering (setItems is a no-op stub until then).
+ * Renders translated blocks over the live camera preview and dispatches tap
+ * callbacks. Geometry stays pure in [findTapped] so it can be unit-tested.
  */
 class OverlayView @JvmOverloads constructor(
     context: Context,
@@ -14,7 +22,169 @@ class OverlayView @JvmOverloads constructor(
     defStyleAttr: Int = 0,
 ) : View(context, attrs, defStyleAttr) {
 
-    fun setItems(items: List<*>?) {
-        // Task 8 fills this in.
+    var callbacks: Callbacks? = null
+
+    private var items: List<LensOverlayItem> = emptyList()
+    private var frameWidth: Int = 0
+    private var frameHeight: Int = 0
+
+    private val density = resources.displayMetrics.density
+    private val cornerRadius = 8f * density
+    private val buttonSize = 32f * density
+    private val textPadding = 4f * density
+
+    private val rectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0x66000000
+    }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+        color = 0x99FFFFFF.toInt()
+    }
+    private val buttonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xCC2F6FED.toInt()
+    }
+    private val buttonTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 14f * density
+        textAlign = Paint.Align.CENTER
+    }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 13f * density
+    }
+
+    fun setItems(items: List<LensOverlayItem>, frameWidth: Int, frameHeight: Int) {
+        this.items = items
+        this.frameWidth = frameWidth
+        this.frameHeight = frameHeight
+        invalidate()
+    }
+
+    interface Callbacks {
+        fun onWordTap(item: LensOverlayItem, word: OcrWord)
+        fun onBlockTap(item: LensOverlayItem)
+        fun onSpeakBlock(item: LensOverlayItem)
+    }
+
+    sealed class TapTarget {
+        data class Word(val item: LensOverlayItem, val word: OcrWord) : TapTarget()
+        data class Block(val item: LensOverlayItem) : TapTarget()
+        data class Button(val item: LensOverlayItem) : TapTarget()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (width <= 0 || height <= 0 || frameWidth <= 0 || frameHeight <= 0) return
+        val transform = CoordinateMapper.fillTransform(frameWidth, frameHeight, width, height)
+        for (item in items) {
+            val mapped = transform.mapBox(item.bbox)
+            val rect = RectF(mapped.left, mapped.top, mapped.right, mapped.bottom)
+            canvas.drawRoundRect(rect, cornerRadius, cornerRadius, rectPaint)
+            canvas.drawRoundRect(rect, cornerRadius, cornerRadius, borderPaint)
+
+            // translated text clipped inside the block
+            canvas.save()
+            canvas.clipRect(rect)
+            val baseline = mapped.top + textPaint.textSize + textPadding
+            canvas.drawText(item.translatedText, mapped.left + textPadding, baseline, textPaint)
+            canvas.restore()
+
+            // small "speak" circle button at top-right corner
+            val cx = mapped.right - buttonSize / 2f
+            val cy = mapped.top + buttonSize / 2f
+            canvas.drawCircle(cx, cy, buttonSize / 2f, buttonPaint)
+            val textBaseline = cy - (buttonTextPaint.descent() + buttonTextPaint.ascent()) / 2f
+            canvas.drawText("\uD83D\uDD0A", cx, textBaseline, buttonTextPaint)
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.action != MotionEvent.ACTION_DOWN) return super.onTouchEvent(event)
+        if (width <= 0 || height <= 0 || frameWidth <= 0 || frameHeight <= 0) return false
+        val transform = CoordinateMapper.fillTransform(frameWidth, frameHeight, width, height)
+        val target = findTapped(event.x, event.y, width, height, items, transform)
+        when (target) {
+            is TapTarget.Word -> callbacks?.onWordTap(target.item, target.word)
+            is TapTarget.Block -> callbacks?.onBlockTap(target.item)
+            is TapTarget.Button -> callbacks?.onSpeakBlock(target.item)
+            null -> {}
+        }
+        if (target != null) {
+            performClick()
+            return true
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        return super.performClick()
+    }
+
+    companion object {
+        // Keep hit-test thresholds in view pixels (density-independent for unit tests).
+        private const val BUTTON_SIZE_PX = 32f
+        private const val WORD_TOLERANCE_PX = 8f
+
+        fun findTapped(
+            x: Float,
+            y: Float,
+            viewW: Int,
+            viewH: Int,
+            items: List<LensOverlayItem>,
+            transform: Transform,
+        ): TapTarget? {
+            if (viewW <= 0 || viewH <= 0) return null
+
+            // 1. button areas first (drawn as a 32 px circle at top-right)
+            for (item in items.asReversed()) {
+                val mapped = transform.mapBox(item.bbox)
+                val cx = mapped.right - BUTTON_SIZE_PX / 2f
+                val cy = mapped.top + BUTTON_SIZE_PX / 2f
+                val r = BUTTON_SIZE_PX / 2f
+                val ddx = x - cx
+                val ddy = y - cy
+                if (ddx * ddx + ddy * ddy <= r * r) {
+                    return TapTarget.Button(item)
+                }
+            }
+
+            // 2. word hit-test via unmapPoint
+            val (ix, iy) = transform.unmapPoint(x, y)
+            var best: Pair<LensOverlayItem, OcrWord>? = null
+            var bestDist = Float.MAX_VALUE
+            for (item in items) {
+                for (word in item.words) {
+                    val b = word.bbox
+                    val dx = when {
+                        ix < b.left -> (b.left - ix).toFloat()
+                        ix > b.right -> (ix - b.right).toFloat()
+                        else -> 0f
+                    }
+                    val dy = when {
+                        iy < b.top -> (b.top - iy).toFloat()
+                        iy > b.bottom -> (iy - b.bottom).toFloat()
+                        else -> 0f
+                    }
+                    val dist = dx * dx + dy * dy
+                    if (dist <= WORD_TOLERANCE_PX * WORD_TOLERANCE_PX && dist < bestDist) {
+                        bestDist = dist
+                        best = item to word
+                    }
+                }
+            }
+            if (best != null) return TapTarget.Word(best.first, best.second)
+
+            // 3. block bbox
+            for (item in items.asReversed()) {
+                val mapped = transform.mapBox(item.bbox)
+                if (x >= mapped.left && x <= mapped.right && y >= mapped.top && y <= mapped.bottom) {
+                    return TapTarget.Block(item)
+                }
+            }
+            return null
+        }
     }
 }
