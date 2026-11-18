@@ -29,6 +29,8 @@ import dev.nkarlens.databinding.ActivityMainBinding
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.TranslatedBlock
+import dev.nkarlens.text.ArmenianTransliterator
+import dev.nkarlens.text.TransliterationTarget
 import dev.nkarlens.ocr.OcrWord
 import dev.nkarlens.tts.SharedPreferencesTtsPreferences
 import dev.nkarlens.tts.SystemTtsEngine
@@ -46,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     private var cameraUri: android.net.Uri? = null
     private lateinit var ttsController: TtsController
     private var selectedBlockText: String? = null
+    private var selectionTarget: TransliterationTarget = TransliterationTarget.ISO_9985
     private var toggleModeItem: MenuItem? = null
 
     private val takePicture = registerForActivityResult(
@@ -124,6 +127,8 @@ class MainActivity : AppCompatActivity() {
         binding.copyAll.setOnClickListener { copyText(viewModel.buildShareText()) }
         binding.shareAll.setOnClickListener { shareText(viewModel.buildShareText()) }
 
+        binding.photoBox.onWordTap = { word -> viewModel.selectWord(word) }
+
         val prefs = SharedPreferencesTtsPreferences(getSharedPreferences("tts", MODE_PRIVATE))
         val registry = TtsEngineRegistry(listOf(SystemTtsEngine(applicationContext)), prefs)
         ttsController = TtsController(registry)
@@ -165,6 +170,23 @@ class MainActivity : AppCompatActivity() {
                     binding.overlayView.setItems(state.items, state.frameWidth, state.frameHeight)
                 }
             }
+        }
+
+        binding.selectionToggleLat.setOnClickListener {
+            selectionTarget = if (selectionTarget == TransliterationTarget.ISO_9985) {
+                TransliterationTarget.RU_PRACTICAL
+            } else {
+                TransliterationTarget.ISO_9985
+            }
+            viewModel.state.value?.let { render(it) }
+        }
+        binding.selectionSpeak.setOnClickListener {
+            val word = viewModel.state.value?.selectedWord ?: return@setOnClickListener
+            lifecycleScope.launch { ttsController.speak(word.text) }
+        }
+        binding.selectionCopy.setOnClickListener {
+            val word = viewModel.state.value?.selectedWord ?: return@setOnClickListener
+            copyText(ArmenianTransliterator.transliterate(word.text, selectionTarget))
         }
 
         viewModel.state.observe(this) { render(it) }
@@ -302,6 +324,8 @@ class MainActivity : AppCompatActivity() {
             boxes = state.blocks.map { it.id to it.bbox },
             selectedId = state.blocks.firstOrNull { it.isSelected }?.id,
         )
+        binding.photoBox.setLines(state.ocrLines)
+        binding.photoBox.selectedWord = state.selectedWord
         adapter.submitList(state.blocks)
         syncLensVisibility()
         updateLanguageButtons(state.language)
@@ -309,6 +333,21 @@ class MainActivity : AppCompatActivity() {
 
         selectedBlockText = state.blocks.firstOrNull { it.isSelected }?.originalText
         renderTts(ttsController.state.value)
+
+        val word = state.selectedWord
+        if (word == null) {
+            binding.selectionPanel.visibility = View.GONE
+        } else {
+            binding.selectionPanel.visibility = View.VISIBLE
+            binding.selectionOriginal.text = word.text
+            binding.selectionTranslit.text =
+                ArmenianTransliterator.transliterate(word.text, selectionTarget)
+            binding.selectionToggleLat.text = if (selectionTarget == TransliterationTarget.ISO_9985) {
+                getString(R.string.selection_toggle_lat)
+            } else {
+                "русский"
+            }
+        }
     }
 
     private fun updateLanguageButtons(language: Language) {

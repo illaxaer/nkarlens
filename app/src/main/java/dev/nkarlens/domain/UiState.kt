@@ -1,6 +1,8 @@
 package dev.nkarlens.domain
 
 import android.graphics.Bitmap
+import dev.nkarlens.ocr.OcrLine
+import dev.nkarlens.ocr.OcrWord
 import dev.nkarlens.ocr.PageSegmentation
 
 data class UiState(
@@ -19,4 +21,8 @@ data class UiState(
     val psmMode: PageSegmentation = PageSegmentation.AUTO,
     // Lens camera mode is active; the list UI is hidden and the preview shown.
     val lensActive: Boolean = false,
+    // v1.1 list mode: currently selected word (drives bottom panel).
+    val selectedWord: OcrWord? = null,
+    // v1.1 list mode: last OCR lines, used for word hit-testing in PhotoBoxView.
+    val ocrLines: List<OcrLine> = emptyList(),
 )

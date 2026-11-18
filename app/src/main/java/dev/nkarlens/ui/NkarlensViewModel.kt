@@ -18,6 +18,7 @@ import dev.nkarlens.image.BitmapLoader
 import dev.nkarlens.image.ImagePreprocessor
 import dev.nkarlens.lens.LensStateBuilder
 import dev.nkarlens.ocr.OcrResult
+import dev.nkarlens.ocr.OcrWord
 import dev.nkarlens.ocr.TessdataManager
 import dev.nkarlens.ocr.OcrConfig
 import dev.nkarlens.ocr.PageSegmentation
@@ -117,6 +118,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         blocks = emptyList(),
                         lowConfidence = false,
                         translationAvailable = true,
+                        ocrLines = emptyList(),
+                        selectedWord = null,
                     )
                 }
 
@@ -141,6 +144,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                             status = app.getString(R.string.status_no_text),
                             ocrEngine = result.engineName,
                             ocrMs = result.elapsedMs,
+                            ocrLines = result.lines,
                         )
                     }
                     return@launchAnalysis
@@ -176,6 +180,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         ocrMs = result.elapsedMs,
                         translateMs = lastTranslateMs,
                         translationAvailable = isTranslationAvailable(target),
+                        ocrLines = result.lines,
                     )
                 }
             } catch (e: CancellationException) {
@@ -226,6 +231,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 block.copy(isSelected = block.id == id)
             })
         }
+    }
+
+    fun selectWord(word: OcrWord?) {
+        update { copy(selectedWord = word) }
     }
 
     fun setLensMode(active: Boolean) {

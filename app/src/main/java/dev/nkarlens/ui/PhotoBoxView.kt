@@ -8,10 +8,14 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
 import androidx.core.content.ContextCompat
 import dev.nkarlens.R
 import dev.nkarlens.ocr.BoundingBox
+import dev.nkarlens.ocr.OcrLine
+import dev.nkarlens.ocr.OcrWord
+import dev.nkarlens.selection.SelectionController
 import kotlin.math.max
 import kotlin.math.min
 
@@ -33,6 +37,14 @@ class PhotoBoxView @JvmOverloads constructor(
     private var selectedId: Int? = null
     private val imageRect = RectF()
     private val boxRect = RectF()
+
+    private var lines: List<OcrLine> = emptyList()
+    private val selectionController = SelectionController()
+    var selectedWord: OcrWord? = null
+        set(value) { field = value; invalidate() }
+    var onWordTap: ((OcrWord) -> Unit)? = null
+
+    private var transform: Transform? = null
 
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -66,6 +78,24 @@ class PhotoBoxView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setLines(lines: List<OcrLine>) {
+        this.lines = lines
+        selectionController.setLines(lines)
+        invalidate()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.action == MotionEvent.ACTION_UP) {
+            val t = transform
+            val image = bitmap
+            if (t != null && image != null && !image.isRecycled) {
+                val word = selectionController.wordAt(event.x, event.y, t)
+                if (word != null) onWordTap?.invoke(word)
+            }
+        }
+        return true
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val image = bitmap ?: return
@@ -75,11 +105,13 @@ class PhotoBoxView @JvmOverloads constructor(
         }
         if (image.width <= 0 || image.height <= 0 || width <= 0 || height <= 0) return
 
-        val scale = min(width / image.width.toFloat(), height / image.height.toFloat())
+        val t = CoordinateMapper.fitTransform(image.width, image.height, width, height)
+        transform = t
+        val scale = t.scale
+        val left = t.dx
+        val top = t.dy
         val drawWidth = image.width * scale
         val drawHeight = image.height * scale
-        val left = (width - drawWidth) / 2f
-        val top = (height - drawHeight) / 2f
         imageRect.set(left, top, left + drawWidth, top + drawHeight)
         canvas.drawBitmap(image, null, imageRect, bitmapPaint)
 
@@ -97,6 +129,14 @@ class PhotoBoxView @JvmOverloads constructor(
             }
             canvas.drawRect(boxRect, boxPaint)
             drawIndex(canvas, index + 1, boxRect)
+        }
+
+        selectedWord?.let { word ->
+            val mapped = t.mapBox(word.bbox)
+            boxRect.set(mapped.left, mapped.top, mapped.right, mapped.bottom)
+            boxRect.inset(-framePadding, -framePadding)
+            canvas.drawRect(boxRect, selectedFillPaint)
+            canvas.drawRect(boxRect, boxPaint)
         }
     }
 
