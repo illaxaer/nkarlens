@@ -18,8 +18,6 @@ enum class TransliterationTarget {
  * - The digraph ու is treated as a single letter (`ow` / `у`), and և maps to `ev` / `ев`.
  * - Word-initial Ե/Օ become `Ye`/`Yo` (ISO) or `Е`/`О` (RU); the first character of any
  *   uppercase letter's mapping is uppercased (Թ → `T‘`, Ձ → `Dz`, ժ → `Ž`).
- * - After a consonant, ISO renders և as `ew` per the golden corpus (`Երևան` → `Yerewan`);
- *   elsewhere և is `ev` / `ев`.
  * - Ejective consonants (թ, ծ, ց, փ, ք, չ) append U+2018 LEFT SINGLE QUOTATION MARK
  *   in the ISO target, e.g. `t‘`.
  * - Non-Armenian characters (digits, punctuation, Latin, `֏`) pass through unchanged.
@@ -115,12 +113,6 @@ object ArmenianTransliterator {
     /** Word-initial mappings that differ from the in-word form. */
     private val ISO_WORD_INITIAL = mapOf('ե' to "ye", 'օ' to "yo")
 
-    /** Armenian consonant letters (lowercase), used for the և context rule below. */
-    private val CONSONANTS = setOf(
-        'բ', 'գ', 'դ', 'զ', 'թ', 'ժ', 'լ', 'խ', 'ծ', 'կ', 'հ',
-        'ձ', 'ղ', 'ճ', 'մ', 'ն', 'պ', 'ջ', 'ռ', 'ս', 'վ', 'տ', 'ր', 'փ', 'ք', 'ֆ',
-    )
-
     fun transliterate(text: String, target: TransliterationTarget = TransliterationTarget.ISO_9985): String {
         if (text.isEmpty()) return text
         val table = when (target) {
@@ -156,8 +148,6 @@ object ArmenianTransliterator {
                 isWordInitial(text, i) && target == TransliterationTarget.ISO_9985 ->
                     ISO_WORD_INITIAL[lower] ?: mapping
                 lower == 'ը' && isWordFinal(text, i) && target == TransliterationTarget.RU_PRACTICAL -> ""
-                lower == 'և' && target == TransliterationTarget.ISO_9985 && prevIsConsonant(text, i) ->
-                    "ew" // Երևան → Yerewan; standalone/word-initial և stays "ev"
                 else -> mapping
             }
 
@@ -174,9 +164,6 @@ object ArmenianTransliterator {
     /** Word-final: at the end of the text or followed by a non-letter. */
     private fun isWordFinal(text: String, index: Int): Boolean =
         index == text.length - 1 || !text[index + 1].isLetter()
-
-    private fun prevIsConsonant(text: String, index: Int): Boolean =
-        index > 0 && Character.toLowerCase(text[index - 1]) in CONSONANTS
 
     /**
      * Uppercase source letter → first character of its mapping uppercased

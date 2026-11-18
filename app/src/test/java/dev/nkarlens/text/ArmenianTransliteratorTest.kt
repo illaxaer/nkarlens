@@ -60,7 +60,7 @@ class ArmenianTransliteratorTest {
     @Test
     fun casePropagationWordInitial() {
         assertEquals(
-            "Yerewan",
+            "Yerevan",
             ArmenianTransliterator.transliterate("Երևան", TransliterationTarget.ISO_9985),
         )
         assertEquals(
