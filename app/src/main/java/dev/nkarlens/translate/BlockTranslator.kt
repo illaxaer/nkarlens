@@ -4,20 +4,23 @@ import dev.nkarlens.domain.BlockStrategy
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.ocr.BoundingBox
+import dev.nkarlens.text.ArmenianTransliterator
 import dev.nkarlens.text.ParseStrategy
 import dev.nkarlens.text.ProtectedText
 import dev.nkarlens.text.ReceiptParser
 import dev.nkarlens.text.ReceiptRenderer
 import dev.nkarlens.text.TextNormalizer
+import dev.nkarlens.text.TransliterationTarget
 
 /**
  * Turns one OCR block into a translated block.
  *
  * Strategy:
- * 1. fully parsed receipt field -> render without NMT;
- * 2. partial receipt/item -> protect numbers/dates/phones/currency, NMT the rest, restore;
- * 3. free text -> NMT;
- * 4. no translator -> keep the original and explain why.
+ * 1. proper-noun block -> ISO 9985 transliteration without NMT;
+ * 2. fully parsed receipt field -> render without NMT;
+ * 3. partial receipt/item -> protect numbers/dates/phones/currency, NMT the rest, restore;
+ * 4. free text -> NMT;
+ * 5. no translator -> keep the original and explain why.
  */
 class BlockTranslator(
     private val translator: Translator?,
@@ -38,6 +41,7 @@ class BlockTranslator(
         bbox: BoundingBox,
         target: Language,
         receiptContext: Boolean = false,
+        isProperNoun: Boolean = false,
     ): TranslatedBlock {
         val normalized = TextNormalizer.normalize(text)
         if (normalized.isBlank()) {
@@ -49,6 +53,21 @@ class BlockTranslator(
                 bbox = bbox,
                 strategy = BlockStrategy.NO_TRANSLATION,
                 note = NOTE_EMPTY,
+            )
+        }
+
+        if (isProperNoun) {
+            return TranslatedBlock(
+                id = id,
+                originalText = normalized,
+                translation = ArmenianTransliterator.transliterate(
+                    normalized,
+                    TransliterationTarget.ISO_9985,
+                ),
+                confidence = confidence,
+                bbox = bbox,
+                strategy = BlockStrategy.TRANSLITERATED,
+                isProperNoun = true,
             )
         }
 
@@ -79,6 +98,7 @@ class BlockTranslator(
             bbox = bbox,
             strategy = outcome.strategy,
             note = note,
+            isProperNoun = isProperNoun,
         )
     }
 

@@ -12,6 +12,9 @@ enum class BlockStrategy {
     /** Plain free text translated by NMT. */
     NMT_ONLY,
 
+    /** Proper-noun block: shown as the ISO 9985 transliteration of the original. */
+    TRANSLITERATED,
+
     /** No translator was available or translation failed; the original is shown. */
     NO_TRANSLATION,
 }
@@ -26,6 +29,7 @@ data class TranslatedBlock(
     val note: String? = null,
     val isExpanded: Boolean = false,
     val isSelected: Boolean = false,
+    val isProperNoun: Boolean = false,
 ) {
     val lowConfidence: Boolean get() = confidence < LOW_CONFIDENCE
 

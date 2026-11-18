@@ -86,6 +86,8 @@ data class OcrBlock(
     val lines: List<OcrLine>,
     val bbox: BoundingBox,
     val type: BlockType,
+    /** Set before translation when the block contains a detected proper noun. */
+    val isProperNoun: Boolean = false,
 ) {
     val text: String get() = lines.joinToString("\n") { it.text }
     val confidence: Int

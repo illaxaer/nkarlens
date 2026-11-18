@@ -2,8 +2,15 @@ package dev.nkarlens.translate
 
 import dev.nkarlens.domain.BlockStrategy
 import dev.nkarlens.domain.Language
+import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.ocr.BoundingBox
+import dev.nkarlens.ocr.BlockType
+import dev.nkarlens.ocr.OcrBlock
+import dev.nkarlens.ocr.OcrLine
+import dev.nkarlens.text.ArmenianTransliterator
+import dev.nkarlens.text.TransliterationTarget
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -211,5 +218,59 @@ class BlockTranslatorTest {
         )
         assertEquals(BlockStrategy.PROTECT_AND_NMT, block.strategy)
         assertTrue(block.translation.contains("12 500"))
+    }
+
+    @Test
+    fun properNounBlockIsTransliteratedWithoutNmt() {
+        val translator = FakeTranslator()
+        val block = BlockTranslator(translator).translate(
+            0,
+            "Ես Գագիկի հետ եմ",
+            90,
+            bbox,
+            Language.RU,
+            isProperNoun = true,
+        )
+        assertEquals(BlockStrategy.TRANSLITERATED, block.strategy)
+        assertEquals(
+            ArmenianTransliterator.transliterate("Ես Գագիկի հետ եմ", TransliterationTarget.ISO_9985),
+            block.translation,
+        )
+        assertTrue(block.isProperNoun)
+        assertEquals(0, translator.calls)
+    }
+
+    @Test
+    fun mixedBatchOnlyPlainGoesToNmt() {
+        val translator = FakeTranslator()
+        val blockTranslator = BlockTranslator(translator)
+        val proper = blockTranslator.translate(
+            0,
+            "Ես Գագիկի հետ եմ",
+            90,
+            bbox,
+            Language.RU,
+            isProperNoun = true,
+        )
+        val plain = blockTranslator.translate(1, "Բարեւ", 90, bbox, Language.RU)
+        assertEquals(BlockStrategy.TRANSLITERATED, proper.strategy)
+        assertEquals(BlockStrategy.NMT_ONLY, plain.strategy)
+        assertFalse(plain.isProperNoun)
+        assertEquals(1, translator.calls)
+    }
+
+    @Test
+    fun newFieldsDefaultToFalse() {
+        val block = OcrBlock.fromLines(listOf(OcrLine("Տեքստ", 90, bbox)), BlockType.LINE)
+        assertFalse(block.isProperNoun)
+        val translated = TranslatedBlock(
+            id = 0,
+            originalText = "Տեքստ",
+            translation = "Текст",
+            confidence = 90,
+            bbox = bbox,
+            strategy = BlockStrategy.NMT_ONLY,
+        )
+        assertFalse(translated.isProperNoun)
     }
 }
