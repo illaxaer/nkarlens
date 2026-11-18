@@ -24,6 +24,7 @@ import dev.nkarlens.ocr.OcrConfig
 import dev.nkarlens.ocr.PageSegmentation
 import dev.nkarlens.ocr.TesseractOcrEngine
 import dev.nkarlens.text.ProperNounDetector
+import dev.nkarlens.text.TransliterationTarget
 import dev.nkarlens.text.ReceiptParser
 import dev.nkarlens.text.TextNormalizer
 import dev.nkarlens.translate.BlockTranslator
@@ -235,6 +236,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
 
     fun selectWord(word: OcrWord?) {
         update { copy(selectedWord = word) }
+    }
+
+    fun setSelectionTarget(target: TransliterationTarget) {
+        update { copy(selectionTarget = target) }
     }
 
     fun setLensMode(active: Boolean) {

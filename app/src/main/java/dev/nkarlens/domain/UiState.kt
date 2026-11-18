@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import dev.nkarlens.ocr.OcrLine
 import dev.nkarlens.ocr.OcrWord
 import dev.nkarlens.ocr.PageSegmentation
+import dev.nkarlens.text.TransliterationTarget
 
 data class UiState(
     val image: Bitmap? = null,
@@ -25,4 +26,6 @@ data class UiState(
     val selectedWord: OcrWord? = null,
     // v1.1 list mode: last OCR lines, used for word hit-testing in PhotoBoxView.
     val ocrLines: List<OcrLine> = emptyList(),
+    // v1.1 selection panel: transliteration target (ISO ↔ RU). Persisted via ViewModel.
+    val selectionTarget: TransliterationTarget = TransliterationTarget.ISO_9985,
 )

@@ -48,7 +48,6 @@ class MainActivity : AppCompatActivity() {
     private var cameraUri: android.net.Uri? = null
     private lateinit var ttsController: TtsController
     private var selectedBlockText: String? = null
-    private var selectionTarget: TransliterationTarget = TransliterationTarget.ISO_9985
     private var toggleModeItem: MenuItem? = null
 
     private val takePicture = registerForActivityResult(
@@ -173,20 +172,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.selectionToggleLat.setOnClickListener {
-            selectionTarget = if (selectionTarget == TransliterationTarget.ISO_9985) {
+            val current = viewModel.state.value?.selectionTarget ?: TransliterationTarget.ISO_9985
+            val next = if (current == TransliterationTarget.ISO_9985) {
                 TransliterationTarget.RU_PRACTICAL
             } else {
                 TransliterationTarget.ISO_9985
             }
-            viewModel.state.value?.let { render(it) }
+            viewModel.setSelectionTarget(next)
         }
         binding.selectionSpeak.setOnClickListener {
             val word = viewModel.state.value?.selectedWord ?: return@setOnClickListener
             lifecycleScope.launch { ttsController.speak(word.text) }
         }
         binding.selectionCopy.setOnClickListener {
-            val word = viewModel.state.value?.selectedWord ?: return@setOnClickListener
-            copyText(ArmenianTransliterator.transliterate(word.text, selectionTarget))
+            val state = viewModel.state.value ?: return@setOnClickListener
+            val word = state.selectedWord ?: return@setOnClickListener
+            copyText(ArmenianTransliterator.transliterate(word.text, state.selectionTarget))
         }
 
         viewModel.state.observe(this) { render(it) }
@@ -341,11 +342,11 @@ class MainActivity : AppCompatActivity() {
             binding.selectionPanel.visibility = View.VISIBLE
             binding.selectionOriginal.text = word.text
             binding.selectionTranslit.text =
-                ArmenianTransliterator.transliterate(word.text, selectionTarget)
-            binding.selectionToggleLat.text = if (selectionTarget == TransliterationTarget.ISO_9985) {
+                ArmenianTransliterator.transliterate(word.text, state.selectionTarget)
+            binding.selectionToggleLat.text = if (state.selectionTarget == TransliterationTarget.ISO_9985) {
                 getString(R.string.selection_toggle_lat)
             } else {
-                "русский"
+                getString(R.string.selection_toggle_ru)
             }
         }
     }
