@@ -253,7 +253,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     }
 
     // Task 7: serialized OCR -> translate pipeline feeding LensState.
-    fun processLensFrame(bitmap: Bitmap) {
+    // Returns false when a previous lens job is still running; the frame is
+    // dropped (and recycled) so slow translation is never cancelled mid-flight.
+    fun processLensFrame(bitmap: Bitmap): Boolean {
+        if (jobs.isLensActive) {
+            bitmap.recycle()
+            return false
+        }
         jobs.launchLens {
             _lensState.value = _lensState.value.copy(busy = true, error = null)
             try {
@@ -274,6 +280,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     }
                 } finally {
                     prepared.recycle()
+                }
+
+                if (result.blocks.isEmpty()) {
+                    // Blurred/black start-up frames yield no text; keep the previous overlay
+                    // instead of blanking it.
+                    _lensState.value = _lensState.value.copy(busy = false)
+                    return@launchLens
                 }
 
                 val properFlags = result.blocks.map { properNounDetector.isProperNoun(it.text) }
@@ -320,6 +333,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 bitmap.recycle()
             }
         }
+        return true
     }
 
     fun updateBlockText(id: Int, text: String) {

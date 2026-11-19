@@ -22,4 +22,9 @@ class OcrThrottle(
         lastAcquiredMs = now
         return true
     }
+
+    /** Records an acquisition now, so a manual capture restarts the interval. */
+    fun forceAcquire() {
+        lastAcquiredMs = nowMs()
+    }
 }

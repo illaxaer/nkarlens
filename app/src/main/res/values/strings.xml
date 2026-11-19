@@ -70,6 +70,10 @@
     <string name="lens_camera_error">Камера недоступна</string>
     <string name="lens_starting">Запуск камеры…</string>
     <string name="lens_exit">Список</string>
+    <string name="lens_torch">Вспышка</string>
+    <string name="lens_torch_on">Вспышка вкл.</string>
+    <string name="lens_torch_off">Вспышка выключена</string>
+    <string name="lens_shutter">Снимок</string>
     <string name="selection_toggle_lat">латиница</string>
     <string name="selection_toggle_ru">русский</string>
     <string name="selection_speak">Прослушать</string>

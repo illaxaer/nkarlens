@@ -124,7 +124,8 @@ class MainActivity : AppCompatActivity() {
         binding.photoBox.onEmptyTap = { viewModel.selectWord(null) }
         binding.lensToggle.setOnClickListener { enterLens() }
         binding.lensExit.setOnClickListener { exitLens() }
-        binding.photoBox.onEmptyTap = { viewModel.selectWord(null) }
+        binding.lensTorch.setOnClickListener { toggleTorch() }
+        binding.lensShutter.setOnClickListener { captureNow() }
 
         val prefs = SharedPreferencesTtsPreferences(getSharedPreferences("tts", MODE_PRIVATE))
         val registry = TtsEngineRegistry(listOf(SystemTtsEngine(applicationContext)), prefs)
@@ -459,13 +460,49 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopCamera() {
         try { cameraProvider?.unbindAll() } catch (_: Exception) {}
+        camera = null
+        frameAnalyzer = null
         cameraProvider = null
         cameraExecutor?.shutdown()
         cameraExecutor = null
+        torchOn = false
+        if (::binding.isInitialized) {
+            binding.lensTorch.text = getString(R.string.lens_torch)
+        }
     }
 
     private var cameraExecutor: java.util.concurrent.ExecutorService? = null
     private var cameraProvider: androidx.camera.lifecycle.ProcessCameraProvider? = null
+    private var camera: androidx.camera.core.Camera? = null
+    private var frameAnalyzer: dev.nkarlens.lens.FrameAnalyzer? = null
+    private var torchOn = false
+
+    private fun toggleTorch() {
+        val cam = camera ?: return
+        if (cam.cameraInfo.hasFlashUnit() != true) return
+        torchOn = !torchOn
+        cam.cameraControl.enableTorch(torchOn)
+        binding.lensTorch.text = if (torchOn) {
+            getString(R.string.lens_torch_on)
+        } else {
+            getString(R.string.lens_torch)
+        }
+    }
+
+    private fun captureNow() {
+        val closed = camera?.cameraInfo?.cameraState?.value?.type ==
+            androidx.camera.core.CameraState.Type.CLOSED
+        if (camera == null || cameraProvider == null || closed) {
+            try {
+                startCamera()
+            } catch (e: Exception) {
+                onLensCameraError()
+                return
+            }
+        }
+        binding.lensStatus.visibility = View.GONE
+        frameAnalyzer?.requestCapture()
+    }
 
     private fun startCamera() {
         val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -490,19 +527,26 @@ class MainActivity : AppCompatActivity() {
                 .setBackpressureStrategy(androidx.camera.core.ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .setTargetRotation(windowManager.defaultDisplay.rotation)
                 .build()
-            imageAnalysis.setAnalyzer(
-                executor,
-                dev.nkarlens.lens.FrameAnalyzer(
-                    onFrame = { bitmap -> viewModel.processLensFrame(bitmap) },
-                ),
+            val analyzer = dev.nkarlens.lens.FrameAnalyzer(
+                onFrame = { bitmap -> viewModel.processLensFrame(bitmap) },
             )
+            frameAnalyzer = analyzer
+            imageAnalysis.setAnalyzer(executor, analyzer)
             val cameraSelector = androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA
             cameraProvider.unbindAll()
-            cameraProvider.bindToLifecycle(this, cameraSelector, preview, imageAnalysis)
+            val bound = cameraProvider.bindToLifecycle(this, cameraSelector, preview, imageAnalysis)
+            camera = bound
+            val hasFlash = bound.cameraInfo.hasFlashUnit()
+            binding.lensTorch.visibility = if (hasFlash) View.VISIBLE else View.GONE
+            binding.lensTorch.isEnabled = hasFlash
+            binding.lensTorch.text = getString(R.string.lens_torch)
+            torchOn = false
             binding.lensStatus.visibility = View.GONE
         } catch (e: Exception) {
             executor.shutdown()
             cameraExecutor = null
+            camera = null
+            frameAnalyzer = null
             cameraProvider = null
             throw e
         }

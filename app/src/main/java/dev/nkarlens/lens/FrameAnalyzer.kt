@@ -6,10 +6,18 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 
 class FrameAnalyzer(
-    private val onFrame: (Bitmap) -> Unit,
+    private val onFrame: (Bitmap) -> Boolean,
     private val throttle: OcrThrottle = OcrThrottle(),
     private val changeDetector: FrameChangeDetector = FrameChangeDetector(),
 ) : ImageAnalysis.Analyzer {
+
+    @Volatile
+    private var captureRequested = false
+
+    /** Forces the next delivered frame through the gates (manual shutter). */
+    fun requestCapture() {
+        captureRequested = true
+    }
 
     override fun analyze(image: ImageProxy) {
         try {
@@ -21,9 +29,10 @@ class FrameAnalyzer(
                 yPlane.rowStride,
                 yPlane.pixelStride,
             )
-            if (!changeDetector.hasChanged(grid)) return
-            if (!throttle.tryAcquire()) return
-            changeDetector.commit(grid)
+            val manual = captureRequested
+            if (manual) captureRequested = false
+            if (!manual && !changeDetector.hasChanged(grid)) return
+            if (!manual && !throttle.tryAcquire()) return
 
             val bitmap = YuvToRgb.toBitmap(image)
             val rotation = image.imageInfo.rotationDegrees
@@ -37,7 +46,11 @@ class FrameAnalyzer(
                 if (result !== bitmap) bitmap.recycle()
                 result
             }
-            onFrame(rotated)
+            val accepted = onFrame(rotated)
+            if (accepted) {
+                changeDetector.commit(grid)
+                if (manual) throttle.forceAcquire()
+            }
         } finally {
             image.close()
         }

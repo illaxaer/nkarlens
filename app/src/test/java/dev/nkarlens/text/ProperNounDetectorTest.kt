@@ -62,6 +62,30 @@ class ProperNounDetectorTest {
     }
 
     @Test
+    fun allCapsSignageIsNotProperNoun() {
+        assertFalse(detector.isProperNoun("ԿԱՇԱ ԱՎԵԼ"))
+    }
+
+    @Test
+    fun titleCasePhraseIsNotProperNoun() {
+        // A menu/receipt line with every word capitalized is not a name.
+        assertFalse(detector.isProperNoun("Խինկալի Խաշած"))
+    }
+
+    @Test
+    fun politeCapitalizedPronounIsNotProperNoun() {
+        assertFalse(detector.isProperNoun("Կրկին սպասում ենք Ձեզ"))
+    }
+
+    @Test
+    fun blockWithDigitsIsNotProperNoun() {
+        // A noisy receipt line mixes a capitalized word with prices and codes.
+        assertFalse(
+            detector.isProperNoun("Պատվեր Խ 052 2 ԱԱՀ ԱՐՈ ԱՅԵՆ հինկալի Խաշած 3"),
+        )
+    }
+
+    @Test
     fun emptyTextIsRejected() {
         assertFalse(detector.isProperNoun("   "))
     }

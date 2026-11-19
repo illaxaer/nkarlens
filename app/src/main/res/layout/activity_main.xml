@@ -250,6 +250,38 @@
             android:textColor="@color/nkarlens_blue"
             android:textSize="14sp"
             android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/lensControls"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:background="@drawable/bg_photo"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="8dp">
+
+            <Button
+                android:id="@+id/lensTorch"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:text="@string/lens_torch"
+                android:textAllCaps="false" />
+
+            <Button
+                android:id="@+id/lensShutter"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="@string/lens_shutter"
+                android:textAllCaps="false" />
+        </LinearLayout>
     </FrameLayout>
 
     <androidx.recyclerview.widget.RecyclerView

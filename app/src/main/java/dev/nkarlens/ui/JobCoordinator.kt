@@ -33,6 +33,9 @@ class JobCoordinator(private val scope: CoroutineScope) {
     val isAnalyzing: Boolean
         get() = synchronized(lock) { analysis?.isActive == true }
 
+    val isLensActive: Boolean
+        get() = synchronized(lock) { lens?.isActive == true }
+
     fun launchAnalysis(block: suspend CoroutineScope.() -> Unit): Job =
         synchronized(lock) {
             analysis?.cancel()

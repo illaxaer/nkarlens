@@ -85,7 +85,7 @@ class OverlayHitTestTest {
     fun pointOnTranscribeCircleReturnsTranscribe() {
         val it = item(BoundingBox(0, 0, 100, 100))
         val transform = Transform(1f, 0f, 0f)
-        val target = OverlayView.findTapped(48f, 16f, 100, 100, listOf(it), transform)
+        val target = OverlayView.findTapped(60f, 12f, 100, 100, listOf(it), transform)
         assertTrue(target is OverlayView.TapTarget.Transcribe)
     }
 }
