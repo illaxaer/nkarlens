@@ -74,15 +74,7 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            viewModel.setLensMode(true)
-            syncLensVisibility()
-            binding.lensStatus.text = getString(R.string.lens_starting)
-            binding.lensStatus.visibility = View.VISIBLE
-            try {
-                startCamera()
-            } catch (e: Exception) {
-                onLensCameraError()
-            }
+            enterLens()
         } else {
             // A permanent ("don't ask again") denial lands here too and gets the
             // same handling: the menu entry disappears for the rest of the session.
@@ -129,6 +121,9 @@ class MainActivity : AppCompatActivity() {
         binding.shareAll.setOnClickListener { shareText(viewModel.buildShareText()) }
 
         binding.photoBox.onWordTap = { word -> viewModel.selectWord(word) }
+        binding.photoBox.onEmptyTap = { viewModel.selectWord(null) }
+        binding.lensToggle.setOnClickListener { enterLens() }
+        binding.lensExit.setOnClickListener { exitLens() }
         binding.photoBox.onEmptyTap = { viewModel.selectWord(null) }
 
         val prefs = SharedPreferencesTtsPreferences(getSharedPreferences("tts", MODE_PRIVATE))
@@ -212,31 +207,7 @@ class MainActivity : AppCompatActivity() {
         return when (item.itemId) {
             R.id.action_toggle_mode -> {
                 val currentlyLens = viewModel.state.value?.lensActive == true
-                if (currentlyLens) {
-                    viewModel.setLensMode(false)
-                    stopCamera()
-                    syncLensVisibility()
-                    binding.lensStatus.text = getString(R.string.lens_starting)
-                    binding.lensStatus.visibility = View.VISIBLE
-                } else {
-                    val granted = ContextCompat.checkSelfPermission(
-                        this,
-                        Manifest.permission.CAMERA,
-                    ) == PackageManager.PERMISSION_GRANTED
-                    if (granted) {
-                        viewModel.setLensMode(true)
-                        syncLensVisibility()
-                        binding.lensStatus.text = getString(R.string.lens_starting)
-                        binding.lensStatus.visibility = View.VISIBLE
-                        try {
-                            startCamera()
-                        } catch (e: Exception) {
-                            onLensCameraError()
-                        }
-                    } else {
-                        requestCameraPermission.launch(Manifest.permission.CAMERA)
-                    }
-                }
+                if (currentlyLens) exitLens() else enterLens()
                 true
             }
             else -> super.onOptionsItemSelected(item)
@@ -537,6 +508,34 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun enterLens() {
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.CAMERA,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            requestCameraPermission.launch(Manifest.permission.CAMERA)
+            return
+        }
+        viewModel.setLensMode(true)
+        binding.lensStatus.text = getString(R.string.lens_starting)
+        binding.lensStatus.visibility = View.VISIBLE
+        syncLensVisibility()
+        try {
+            startCamera()
+        } catch (e: Exception) {
+            onLensCameraError()
+        }
+    }
+
+    private fun exitLens() {
+        viewModel.setLensMode(false)
+        stopCamera()
+        binding.lensStatus.text = getString(R.string.lens_starting)
+        binding.lensStatus.visibility = View.VISIBLE
+        syncLensVisibility()
+    }
+
     private fun syncLensVisibility() {
         val state = viewModel.state.value
         val active = state?.lensActive == true
@@ -549,6 +548,7 @@ class MainActivity : AppCompatActivity() {
             binding.actionRow,
             binding.installModel,
             binding.copyShareRow,
+            binding.lensToggle,
             binding.blocksList,
             binding.lowConfidenceBanner,
             binding.ttsPanel,
@@ -563,6 +563,7 @@ class MainActivity : AppCompatActivity() {
             binding.actionRow.visibility = View.VISIBLE
             binding.installModel.visibility = View.VISIBLE
             binding.copyShareRow.visibility = View.VISIBLE
+            binding.lensToggle.visibility = View.VISIBLE
             binding.blocksList.visibility = View.VISIBLE
             binding.lowConfidenceBanner.visibility =
                 if (state?.lowConfidence == true) View.VISIBLE else View.GONE
@@ -575,22 +576,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun onLensPermissionDenied() {
         toggleModeItem?.isVisible = false
-        stopCamera()
-        if (viewModel.state.value?.lensActive == true) {
-            viewModel.setLensMode(false)
-            syncLensVisibility()
-        }
-        binding.lensStatus.text = getString(R.string.lens_starting)
-        binding.lensStatus.visibility = View.VISIBLE
+        exitLens()
+        // The entry point disappears for the rest of the session (spec §2.2).
+        binding.lensToggle.visibility = View.GONE
         Toast.makeText(this, R.string.lens_permission_denied, Toast.LENGTH_SHORT).show()
     }
 
     private fun onLensCameraError() {
-        stopCamera()
-        viewModel.setLensMode(false)
-        syncLensVisibility()
-        binding.lensStatus.text = getString(R.string.lens_starting)
-        binding.lensStatus.visibility = View.VISIBLE
+        exitLens()
         Toast.makeText(this, R.string.lens_camera_error, Toast.LENGTH_SHORT).show()
     }
 }

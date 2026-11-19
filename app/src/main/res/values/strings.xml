@@ -69,6 +69,7 @@
     <string name="lens_permission_denied">Нет доступа к камере — режим Lens недоступен</string>
     <string name="lens_camera_error">Камера недоступна</string>
     <string name="lens_starting">Запуск камеры…</string>
+    <string name="lens_exit">Список</string>
     <string name="selection_toggle_lat">латиница</string>
     <string name="selection_toggle_ru">русский</string>
     <string name="selection_speak">Прослушать</string>
