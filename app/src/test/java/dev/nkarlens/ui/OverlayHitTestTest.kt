@@ -72,4 +72,20 @@ class OverlayHitTestTest {
         val target = OverlayView.findTapped(320f, 66.6667f, 320, 320, listOf(it), transform)
         assertTrue(target is OverlayView.TapTarget.Word)
     }
+
+    @Test
+    fun pointOnDrawnButtonCircleReturnsButton() {
+        val it = item(BoundingBox(0, 0, 100, 100))
+        val transform = Transform(1f, 0f, 0f)
+        val target = OverlayView.findTapped(84f, 16f, 100, 100, listOf(it), transform)
+        assertTrue(target is OverlayView.TapTarget.Button)
+    }
+
+    @Test
+    fun pointOnTranscribeCircleReturnsTranscribe() {
+        val it = item(BoundingBox(0, 0, 100, 100))
+        val transform = Transform(1f, 0f, 0f)
+        val target = OverlayView.findTapped(48f, 16f, 100, 100, listOf(it), transform)
+        assertTrue(target is OverlayView.TapTarget.Transcribe)
+    }
 }

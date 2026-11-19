@@ -125,10 +125,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 }
 
                 update { copy(status = app.getString(R.string.status_ocr)) }
+                val engine = ensureOcrEngine() ?: return@launchAnalysis
                 val prepared = withContext(Dispatchers.Default) {
                     ImagePreprocessor.preprocess(loaded)
                 }
-                val engine = ensureOcrEngine() ?: return@launchAnalysis
                 val result = try {
                     withContext(Dispatchers.Default) {
                         engine.recognize(prepared, OcrConfig(pageSegmentation = _state.value?.psmMode ?: PageSegmentation.AUTO))
@@ -257,13 +257,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         jobs.launchLens {
             _lensState.value = _lensState.value.copy(busy = true, error = null)
             try {
-                val prepared = withContext(Dispatchers.Default) {
-                    ImagePreprocessor.preprocess(bitmap)
-                }
                 val engine = ensureOcrEngine()
                 if (engine == null) {
                     _lensState.value = _lensState.value.copy(busy = false)
                     return@launchLens
+                }
+                val prepared = withContext(Dispatchers.Default) {
+                    ImagePreprocessor.preprocess(bitmap)
                 }
                 val result = try {
                     withContext(Dispatchers.Default) {

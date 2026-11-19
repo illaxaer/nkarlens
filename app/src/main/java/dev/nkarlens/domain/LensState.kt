@@ -1,6 +1,5 @@
 package dev.nkarlens.domain
 
-import dev.nkarlens.domain.BlockStrategy
 import dev.nkarlens.ocr.BoundingBox
 import dev.nkarlens.ocr.OcrWord
 

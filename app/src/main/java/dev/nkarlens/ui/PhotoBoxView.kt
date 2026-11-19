@@ -43,6 +43,7 @@ class PhotoBoxView @JvmOverloads constructor(
     var selectedWord: OcrWord? = null
         set(value) { field = value; invalidate() }
     var onWordTap: ((OcrWord) -> Unit)? = null
+    var onEmptyTap: (() -> Unit)? = null
 
     private var transform: Transform? = null
 
@@ -90,7 +91,18 @@ class PhotoBoxView @JvmOverloads constructor(
             val image = bitmap
             if (t != null && image != null && !image.isRecycled) {
                 val word = selectionController.wordAt(event.x, event.y, t)
-                if (word != null) onWordTap?.invoke(word)
+                if (word == null) {
+                    onEmptyTap?.invoke()
+                } else {
+                    val current = selectedWord
+                    if (current != null && current.text == word.text && current.bbox == word.bbox) {
+                        selectionController.lineAt(event.x, event.y, t)?.let { line ->
+                            onWordTap?.invoke(OcrWord(line.text, line.confidence, line.bbox))
+                        }
+                    } else {
+                        onWordTap?.invoke(word)
+                    }
+                }
             }
         }
         return true

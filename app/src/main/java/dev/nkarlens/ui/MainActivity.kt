@@ -76,6 +76,8 @@ class MainActivity : AppCompatActivity() {
         if (granted) {
             viewModel.setLensMode(true)
             syncLensVisibility()
+            binding.lensStatus.text = getString(R.string.lens_starting)
+            binding.lensStatus.visibility = View.VISIBLE
             try {
                 startCamera()
             } catch (e: Exception) {
@@ -127,6 +129,7 @@ class MainActivity : AppCompatActivity() {
         binding.shareAll.setOnClickListener { shareText(viewModel.buildShareText()) }
 
         binding.photoBox.onWordTap = { word -> viewModel.selectWord(word) }
+        binding.photoBox.onEmptyTap = { viewModel.selectWord(null) }
 
         val prefs = SharedPreferencesTtsPreferences(getSharedPreferences("tts", MODE_PRIVATE))
         val registry = TtsEngineRegistry(listOf(SystemTtsEngine(applicationContext)), prefs)
@@ -151,15 +154,15 @@ class MainActivity : AppCompatActivity() {
 
         binding.overlayView.callbacks = object : OverlayView.Callbacks {
             override fun onWordTap(item: LensOverlayItem, word: OcrWord) {
-                lifecycleScope.launch { ttsController.speak(word.text) }
+                speak(word.text)
             }
 
             override fun onBlockTap(item: LensOverlayItem) {
-                lifecycleScope.launch { ttsController.speak(item.translatedText) }
+                speak(item.translatedText)
             }
 
             override fun onSpeakBlock(item: LensOverlayItem) {
-                lifecycleScope.launch { ttsController.speak(item.originalText) }
+                speak(item.originalText)
             }
         }
 
@@ -167,6 +170,12 @@ class MainActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.lensState.collect { state ->
                     binding.overlayView.setItems(state.items, state.frameWidth, state.frameHeight)
+                    if (state.error != null) {
+                        binding.lensStatus.text = state.error
+                        binding.lensStatus.visibility = View.VISIBLE
+                    } else {
+                        binding.lensStatus.visibility = View.GONE
+                    }
                 }
             }
         }
@@ -182,7 +191,7 @@ class MainActivity : AppCompatActivity() {
         }
         binding.selectionSpeak.setOnClickListener {
             val word = viewModel.state.value?.selectedWord ?: return@setOnClickListener
-            lifecycleScope.launch { ttsController.speak(word.text) }
+            speak(word.text)
         }
         binding.selectionCopy.setOnClickListener {
             val state = viewModel.state.value ?: return@setOnClickListener
@@ -205,7 +214,10 @@ class MainActivity : AppCompatActivity() {
                 val currentlyLens = viewModel.state.value?.lensActive == true
                 if (currentlyLens) {
                     viewModel.setLensMode(false)
+                    stopCamera()
                     syncLensVisibility()
+                    binding.lensStatus.text = getString(R.string.lens_starting)
+                    binding.lensStatus.visibility = View.VISIBLE
                 } else {
                     val granted = ContextCompat.checkSelfPermission(
                         this,
@@ -214,6 +226,8 @@ class MainActivity : AppCompatActivity() {
                     if (granted) {
                         viewModel.setLensMode(true)
                         syncLensVisibility()
+                        binding.lensStatus.text = getString(R.string.lens_starting)
+                        binding.lensStatus.visibility = View.VISIBLE
                         try {
                             startCamera()
                         } catch (e: Exception) {
@@ -300,6 +314,18 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun speak(text: String) {
+        if (ttsController.state.value is TtsState.MissingVoice) {
+            AlertDialog.Builder(this)
+                .setMessage(R.string.tts_missing_voice)
+                .setPositiveButton(R.string.tts_settings) { _, _ -> openTtsSettings() }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+            return
+        }
+        lifecycleScope.launch { ttsController.speak(text) }
+    }
+
     private fun openTtsSettings() {
         val intent = Intent("com.android.settings.TTS_SETTINGS")
         try {
@@ -328,7 +354,6 @@ class MainActivity : AppCompatActivity() {
         binding.photoBox.setLines(state.ocrLines)
         binding.photoBox.selectedWord = state.selectedWord
         adapter.submitList(state.blocks)
-        syncLensVisibility()
         updateLanguageButtons(state.language)
         binding.psmToggle.text = "PSM: ${state.psmMode.name}"
 
@@ -349,6 +374,7 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.selection_toggle_ru)
             }
         }
+        syncLensVisibility()
     }
 
     private fun updateLanguageButtons(language: Language) {
@@ -439,6 +465,8 @@ class MainActivity : AppCompatActivity() {
                 onLensCameraError()
                 return
             }
+            binding.lensStatus.text = getString(R.string.lens_starting)
+            binding.lensStatus.visibility = View.VISIBLE
             try {
                 startCamera()
             } catch (e: Exception) {
@@ -449,26 +477,20 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        // Unbind the camera while not in the foreground and stop the analyzer executor.
-        try {
-            cameraProvider?.unbindAll()
-        } catch (_: Exception) {
-        }
-        cameraProvider = null
-        cameraExecutor?.shutdown()
-        cameraExecutor = null
+        stopCamera()
     }
 
     override fun onDestroy() {
         if (::ttsController.isInitialized) ttsController.release()
-        try {
-            cameraProvider?.unbindAll()
-        } catch (_: Exception) {
-        }
+        stopCamera()
+        super.onDestroy()
+    }
+
+    private fun stopCamera() {
+        try { cameraProvider?.unbindAll() } catch (_: Exception) {}
         cameraProvider = null
         cameraExecutor?.shutdown()
         cameraExecutor = null
-        super.onDestroy()
     }
 
     private var cameraExecutor: java.util.concurrent.ExecutorService? = null
@@ -506,6 +528,7 @@ class MainActivity : AppCompatActivity() {
             val cameraSelector = androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA
             cameraProvider.unbindAll()
             cameraProvider.bindToLifecycle(this, cameraSelector, preview, imageAnalysis)
+            binding.lensStatus.visibility = View.GONE
         } catch (e: Exception) {
             executor.shutdown()
             cameraExecutor = null
@@ -515,23 +538,59 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun syncLensVisibility() {
-        val active = viewModel.state.value?.lensActive == true
+        val state = viewModel.state.value
+        val active = state?.lensActive == true
         binding.lensContainer.visibility = if (active) View.VISIBLE else View.GONE
-        binding.blocksList.visibility = if (active) View.GONE else View.VISIBLE
+
+        val listViews = listOf(
+            binding.headerRow,
+            binding.photoFrame,
+            binding.statusRow,
+            binding.actionRow,
+            binding.installModel,
+            binding.copyShareRow,
+            binding.blocksList,
+            binding.lowConfidenceBanner,
+            binding.ttsPanel,
+            binding.selectionPanel,
+        )
+        if (active) {
+            listViews.forEach { it.visibility = View.GONE }
+        } else {
+            binding.headerRow.visibility = View.VISIBLE
+            binding.photoFrame.visibility = View.VISIBLE
+            binding.statusRow.visibility = View.VISIBLE
+            binding.actionRow.visibility = View.VISIBLE
+            binding.installModel.visibility = View.VISIBLE
+            binding.copyShareRow.visibility = View.VISIBLE
+            binding.blocksList.visibility = View.VISIBLE
+            binding.lowConfidenceBanner.visibility =
+                if (state?.lowConfidence == true) View.VISIBLE else View.GONE
+            binding.ttsPanel.visibility =
+                if (state?.blocks?.any { it.isSelected } == true) View.VISIBLE else View.GONE
+            binding.selectionPanel.visibility =
+                if (state?.selectedWord != null) View.VISIBLE else View.GONE
+        }
     }
 
     private fun onLensPermissionDenied() {
         toggleModeItem?.isVisible = false
+        stopCamera()
         if (viewModel.state.value?.lensActive == true) {
             viewModel.setLensMode(false)
             syncLensVisibility()
         }
+        binding.lensStatus.text = getString(R.string.lens_starting)
+        binding.lensStatus.visibility = View.VISIBLE
         Toast.makeText(this, R.string.lens_permission_denied, Toast.LENGTH_SHORT).show()
     }
 
     private fun onLensCameraError() {
+        stopCamera()
         viewModel.setLensMode(false)
         syncLensVisibility()
+        binding.lensStatus.text = getString(R.string.lens_starting)
+        binding.lensStatus.visibility = View.VISIBLE
         Toast.makeText(this, R.string.lens_camera_error, Toast.LENGTH_SHORT).show()
     }
 }

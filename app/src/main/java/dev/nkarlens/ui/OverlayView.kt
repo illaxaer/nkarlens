@@ -8,9 +8,10 @@ import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
-import dev.nkarlens.R
 import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.ocr.OcrWord
+import dev.nkarlens.text.ArmenianTransliterator
+import dev.nkarlens.text.TransliterationTarget
 
 /**
  * Renders translated blocks over the live camera preview and dispatches tap
@@ -32,6 +33,8 @@ class OverlayView @JvmOverloads constructor(
     private val cornerRadius = 8f * density
     private val buttonSize = 32f * density
     private val textPadding = 4f * density
+
+    private val transliteratedIds = mutableSetOf<Int>()
 
     private val rectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -60,6 +63,7 @@ class OverlayView @JvmOverloads constructor(
         this.items = items
         this.frameWidth = frameWidth
         this.frameHeight = frameHeight
+        transliteratedIds.retainAll(items.map { it.id }.toSet())
         invalidate()
     }
 
@@ -73,6 +77,7 @@ class OverlayView @JvmOverloads constructor(
         data class Word(val item: LensOverlayItem, val word: OcrWord) : TapTarget()
         data class Block(val item: LensOverlayItem) : TapTarget()
         data class Button(val item: LensOverlayItem) : TapTarget()
+        data class Transcribe(val item: LensOverlayItem) : TapTarget()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -89,15 +94,27 @@ class OverlayView @JvmOverloads constructor(
             canvas.save()
             canvas.clipRect(rect)
             val baseline = mapped.top + textPaint.textSize + textPadding
-            canvas.drawText(item.translatedText, mapped.left + textPadding, baseline, textPaint)
+            val displayText = if (item.id in transliteratedIds) {
+                ArmenianTransliterator.transliterate(item.originalText, TransliterationTarget.ISO_9985)
+            } else {
+                item.translatedText
+            }
+            canvas.drawText(displayText, mapped.left + textPadding, baseline, textPaint)
             canvas.restore()
 
-            // small "speak" circle button at top-right corner
-            val cx = mapped.right - buttonSize / 2f
-            val cy = mapped.top + buttonSize / 2f
-            canvas.drawCircle(cx, cy, buttonSize / 2f, buttonPaint)
-            val textBaseline = cy - (buttonTextPaint.descent() + buttonTextPaint.ascent()) / 2f
-            canvas.drawText("\uD83D\uDD0A", cx, textBaseline, buttonTextPaint)
+            // transcribe circle button immediately left of speak button
+            val transcribeCx = mapped.right - 16f * density - (32f + 4f) * density
+            val transcribeCy = mapped.top + 16f * density
+            canvas.drawCircle(transcribeCx, transcribeCy, buttonSize / 2f, buttonPaint)
+            val transcribeTextBaseline = transcribeCy - (buttonTextPaint.descent() + buttonTextPaint.ascent()) / 2f
+            canvas.drawText("T", transcribeCx, transcribeTextBaseline, buttonTextPaint)
+
+            // speak circle button at top-right corner
+            val speakCx = mapped.right - buttonSize / 2f
+            val speakCy = mapped.top + buttonSize / 2f
+            canvas.drawCircle(speakCx, speakCy, buttonSize / 2f, buttonPaint)
+            val speakTextBaseline = speakCy - (buttonTextPaint.descent() + buttonTextPaint.ascent()) / 2f
+            canvas.drawText("\uD83D\uDD0A", speakCx, speakTextBaseline, buttonTextPaint)
         }
     }
 
@@ -105,11 +122,19 @@ class OverlayView @JvmOverloads constructor(
         if (event.action != MotionEvent.ACTION_DOWN) return super.onTouchEvent(event)
         if (width <= 0 || height <= 0 || frameWidth <= 0 || frameHeight <= 0) return false
         val transform = CoordinateMapper.fillTransform(frameWidth, frameHeight, width, height)
-        val target = findTapped(event.x, event.y, width, height, items, transform)
+        val target = findTapped(event.x, event.y, width, height, items, transform, density)
         when (target) {
             is TapTarget.Word -> callbacks?.onWordTap(target.item, target.word)
             is TapTarget.Block -> callbacks?.onBlockTap(target.item)
             is TapTarget.Button -> callbacks?.onSpeakBlock(target.item)
+            is TapTarget.Transcribe -> {
+                if (target.item.id in transliteratedIds) {
+                    transliteratedIds.remove(target.item.id)
+                } else {
+                    transliteratedIds.add(target.item.id)
+                }
+                invalidate()
+            }
             null -> {}
         }
         if (target != null) {
@@ -124,10 +149,6 @@ class OverlayView @JvmOverloads constructor(
     }
 
     companion object {
-        // Keep hit-test thresholds in view pixels (density-independent for unit tests).
-        private const val BUTTON_SIZE_PX = 32f
-        private const val WORD_TOLERANCE_PX = 8f
-
         fun findTapped(
             x: Float,
             y: Float,
@@ -135,23 +156,36 @@ class OverlayView @JvmOverloads constructor(
             viewH: Int,
             items: List<LensOverlayItem>,
             transform: Transform,
+            density: Float = 1f,
         ): TapTarget? {
             if (viewW <= 0 || viewH <= 0) return null
 
-            // 1. button areas first (drawn as a 32 px circle at top-right)
+            val buttonDiameter = 32f * density
+            val buttonRadius = buttonDiameter / 2f
+            val wordTolerance = 8f * density
+
+            // 1. button areas first
             for (item in items.asReversed()) {
                 val mapped = transform.mapBox(item.bbox)
-                val cx = mapped.right - BUTTON_SIZE_PX / 2f
-                val cy = mapped.top + BUTTON_SIZE_PX / 2f
-                val r = BUTTON_SIZE_PX / 2f
-                val ddx = x - cx
-                val ddy = y - cy
-                if (ddx * ddx + ddy * ddy <= r * r) {
+                // speak button
+                val speakCx = mapped.right - 16f * density
+                val speakCy = mapped.top + 16f * density
+                val sdx = x - speakCx
+                val sdy = y - speakCy
+                if (sdx * sdx + sdy * sdy <= buttonRadius * buttonRadius) {
                     return TapTarget.Button(item)
+                }
+                // transcribe button
+                val transcribeCx = mapped.right - 16f * density - (32f + 4f) * density
+                val transcribeCy = mapped.top + 16f * density
+                val tdx = x - transcribeCx
+                val tdy = y - transcribeCy
+                if (tdx * tdx + tdy * tdy <= buttonRadius * buttonRadius) {
+                    return TapTarget.Transcribe(item)
                 }
             }
 
-            // 2. word hit-test via unmapPoint
+            // 2. word hit-test
             val (ix, iy) = transform.unmapPoint(x, y)
             var best: Pair<LensOverlayItem, OcrWord>? = null
             var bestDist = Float.MAX_VALUE
@@ -169,7 +203,7 @@ class OverlayView @JvmOverloads constructor(
                         else -> 0f
                     }
                     val dist = dx * dx + dy * dy
-                    if (dist <= WORD_TOLERANCE_PX * WORD_TOLERANCE_PX && dist < bestDist) {
+                    if (dist <= wordTolerance * wordTolerance && dist < bestDist) {
                         bestDist = dist
                         best = item to word
                     }

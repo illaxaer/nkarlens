@@ -12,6 +12,7 @@
     android:paddingBottom="12dp">
 
     <LinearLayout
+        android:id="@+id/headerRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:baselineAligned="false"
@@ -115,6 +116,7 @@
     </FrameLayout>
 
     <LinearLayout
+        android:id="@+id/actionRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
@@ -152,6 +154,7 @@
         android:textSize="13sp" />
 
     <LinearLayout
+        android:id="@+id/statusRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
@@ -419,6 +422,7 @@
     </LinearLayout>
 
     <LinearLayout
+        android:id="@+id/copyShareRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal">
