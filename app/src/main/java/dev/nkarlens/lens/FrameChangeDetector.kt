@@ -16,11 +16,16 @@ class FrameChangeDetector(private val threshold: Double = 0.04) {
 
     private var lastAccepted: DoubleArray? = null
 
-    fun isSignificantlyChanged(grid: DoubleArray): Boolean {
+    fun hasChanged(grid: DoubleArray): Boolean {
         val last = lastAccepted
-        val changed = last == null || grid.size != last.size ||
+        return last == null || grid.size != last.size ||
             grid.indices.any { abs(grid[it] - last[it]) > threshold }
-        if (changed) lastAccepted = grid.copyOf()
-        return changed
     }
+
+    fun commit(grid: DoubleArray) {
+        lastAccepted = grid.copyOf()
+    }
+
+    fun isSignificantlyChanged(grid: DoubleArray): Boolean =
+        hasChanged(grid).also { if (it) commit(grid) }
 }
