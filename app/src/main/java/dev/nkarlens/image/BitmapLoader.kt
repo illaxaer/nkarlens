@@ -13,13 +13,24 @@ import java.io.InputStream
 /**
  * Decodes a gallery/camera URI with EXIF orientation applied and a bounded resolution.
  *
- * The bitmap is decoded at no less than [maxDimension] on the long side; [ImagePreprocessor]
- * performs the final exact downscale. This avoids the harsh power-of-two sampling that would
- * turn a 4096 px photo into 1024 px before OCR.
+ * Sampled decode (powers of two) followed by an exact bilinear downscale so the long side
+ * is at most [maxDimension]. Replaces the old two-step (sampled + ImagePreprocessor) path.
  */
 class BitmapLoader(private val contentResolver: ContentResolver) {
 
-    fun load(uri: Uri, maxDimension: Int = ImagePreprocessor.DEFAULT_MAX_DIMENSION): Bitmap {
+    companion object {
+        const val DEFAULT_MAX_DIMENSION = 4096
+
+        fun targetDimensions(width: Int, height: Int, maxDimension: Int): Pair<Int, Int> {
+            val longSide = maxOf(width, height)
+            if (longSide <= maxDimension) return Pair(width, height)
+            val newWidth = maxOf(1, width * maxDimension / longSide)
+            val newHeight = maxOf(1, height * maxDimension / longSide)
+            return Pair(newWidth, newHeight)
+        }
+    }
+
+    fun load(uri: Uri, maxDimension: Int = DEFAULT_MAX_DIMENSION): Bitmap {
         var bound = maxDimension
         while (true) {
             try {
@@ -60,7 +71,12 @@ class BitmapLoader(private val contentResolver: ContentResolver) {
             }
         }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
 
-        return applyOrientation(decoded, orientation)
+        val oriented = applyOrientation(decoded, orientation)
+        val (tw, th) = targetDimensions(oriented.width, oriented.height, maxDimension)
+        if (tw == oriented.width && th == oriented.height) return oriented
+        val scaled = Bitmap.createScaledBitmap(oriented, tw, th, true)
+        if (scaled !== oriented) oriented.recycle()
+        return scaled
     }
 
     private fun openStream(uri: Uri): InputStream =
