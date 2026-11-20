@@ -76,6 +76,33 @@ class RecPreprocessTest {
     }
 
     @Test
+    fun rotateCwSwapsDimensions() {
+        // 2 wide x 3 high
+        val px = intArrayOf(0, 1, 2, 3, 4, 5)
+        val (rot, dims) = RecPreprocess.rotateCw(px, 2, 3)
+        assertEquals(3, dims.first)
+        assertEquals(2, dims.second)
+        assertEquals(6, rot.size)
+        // 90 CW of [[0,1],[2,3],[4,5]] = [[4,2,0],[5,3,1]]
+        assertEquals(4, rot[0])
+        assertEquals(2, rot[1])
+        assertEquals(0, rot[2])
+        assertEquals(5, rot[3])
+        assertEquals(3, rot[4])
+        assertEquals(1, rot[5])
+    }
+
+    @Test
+    fun tallCropIsRotatedInPreprocess() {
+        // 4 wide x 8 high -> tall (8 > 4*1.5) -> rotated to 8 wide x 4 high -> targetWidth = ceil(48*8/4)=96
+        val px = IntArray(4 * 8) { 0xFF808080.toInt() }
+        val t = RecPreprocess.preprocessLine(px, 4, 8)
+        assertNotNull(t)
+        assertEquals(96, t!!.width)
+        assertEquals(48, t.height)
+    }
+
+    @Test
     fun emptyInputReturnsNull() {
         assertNull(RecPreprocess.preprocessLine(IntArray(0), 0, 0))
     }

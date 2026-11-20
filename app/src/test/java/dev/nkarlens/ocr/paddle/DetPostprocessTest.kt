@@ -72,6 +72,22 @@ class DetPostprocessTest {
     }
 
     @Test
+    fun unclipClampsToImageBounds() {
+        val w = 8; val h = 8
+        // blob at the corner so unclip extends outside
+        val map = makeMap(w, h) { x, y ->
+            if (x in 0..1 && y in 0..1) 1.0f else 0.0f
+        }
+        val boxes = DetPostprocess.process(map, w, h, 80, 80)
+        assertEquals(1, boxes.size)
+        val b = boxes[0]
+        assertTrue(b.left >= 0)
+        assertTrue(b.top >= 0)
+        assertTrue(b.right <= 80)
+        assertTrue(b.bottom <= 80)
+    }
+
+    @Test
     fun emptyMapReturnsEmpty() {
         val map = FloatArray(16 * 16) { 0.0f }
         val boxes = DetPostprocess.process(map, 16, 16, 160, 160)
