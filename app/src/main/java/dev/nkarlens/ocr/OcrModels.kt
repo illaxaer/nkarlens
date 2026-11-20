@@ -102,16 +102,10 @@ data class OcrBlock(
     }
 }
 
-enum class PageSegmentation {
-    AUTO,
-    SINGLE_COLUMN,
-    SINGLE_BLOCK,
-    SPARSE_TEXT,
-}
-
+/**
+ * Growth point: only detLongSide today; future toggles (thresholds, etc.) land here.
+ */
 data class OcrConfig(
-    val pageSegmentation: PageSegmentation = PageSegmentation.AUTO,
-    val userDefinedDpi: Int = 300,
     val detLongSide: Int = 960,
 )
 

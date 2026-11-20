@@ -6,7 +6,7 @@ import java.text.Normalizer
  * Normalizes Armenian OCR output before parsing or translating.
  *
  * The normalization is deliberately conservative: it only unifies Unicode forms and the
- * Armenian punctuation marks that Tesseract commonly confuses with ASCII ones. It does not
+ * Armenian punctuation marks that OCR commonly confuses with ASCII ones. It does not
  * remove digits or change word order.
  */
 object TextNormalizer {

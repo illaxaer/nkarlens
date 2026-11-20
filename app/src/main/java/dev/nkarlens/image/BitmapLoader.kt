@@ -14,7 +14,7 @@ import java.io.InputStream
  * Decodes a gallery/camera URI with EXIF orientation applied and a bounded resolution.
  *
  * Sampled decode (powers of two) followed by an exact bilinear downscale so the long side
- * is at most [maxDimension]. Replaces the old two-step (sampled + ImagePreprocessor) path.
+ * is at most [maxDimension].
  */
 class BitmapLoader(private val contentResolver: ContentResolver) {
 

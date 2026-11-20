@@ -20,7 +20,6 @@ import dev.nkarlens.ocr.OcrResult
 import dev.nkarlens.ocr.OcrWord
 import dev.nkarlens.ocr.OcrConfig
 import dev.nkarlens.ocr.OcrEngine
-import dev.nkarlens.ocr.PageSegmentation
 import dev.nkarlens.ocr.paddle.PaddleOcrEngine
 import dev.nkarlens.text.ProperNounDetector
 import dev.nkarlens.text.TransliterationTarget
@@ -67,25 +66,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     private val engineMutex = Mutex()
     private val jobs = JobCoordinator(viewModelScope)
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val ocrPrefs = getApplication<Application>().getSharedPreferences("ocr", Context.MODE_PRIVATE)
 
-    init {
-        val saved = ocrPrefs.getString("psm", null)
-        val mode = saved?.let { runCatching { PageSegmentation.valueOf(it) }.getOrNull() } ?: PageSegmentation.AUTO
-        update { copy(psmMode = mode) }
-    }
-
-    fun cyclePsm() {
-        val current = _state.value?.psmMode ?: PageSegmentation.AUTO
-        val next = when (current) {
-            PageSegmentation.AUTO -> PageSegmentation.SINGLE_BLOCK
-            PageSegmentation.SINGLE_BLOCK -> PageSegmentation.SPARSE_TEXT
-            PageSegmentation.SINGLE_COLUMN -> PageSegmentation.SPARSE_TEXT
-            PageSegmentation.SPARSE_TEXT -> PageSegmentation.AUTO
-        }
-        ocrPrefs.edit().putString("psm", next.name).apply()
-        update { copy(psmMode = next) }
-    }
     @Volatile private var availableTargets: Set<String> = emptySet()
     private var sourceBitmap: Bitmap? = null
 @Volatile

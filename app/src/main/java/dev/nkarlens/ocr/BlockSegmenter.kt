@@ -3,7 +3,7 @@ package dev.nkarlens.ocr
 /**
  * Groups OCR lines into visual blocks using geometry only.
  *
- * Tesseract's own block/paragraph ids are not reliable for receipts: on the reference photo it
+ * Engine-provided block ids are not reliable for receipts: on the reference photo they
  * put lines 1-5 into one block and lines 6-9 into another. The rules below are deliberately
  * simple and explainable; they work well for single-column documents and keep columns apart.
  */
