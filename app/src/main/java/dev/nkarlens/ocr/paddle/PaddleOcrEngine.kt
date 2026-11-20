@@ -151,9 +151,10 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
             }
         }
 
-        val blocks = BlockSegmenter.segment(lines, w.coerceAtLeast(1), h.coerceAtLeast(1))
+        val processed = LinePostprocessor.postprocess(lines, w.coerceAtLeast(1), h.coerceAtLeast(1))
+        val blocks = BlockSegmenter.segment(processed, w.coerceAtLeast(1), h.coerceAtLeast(1))
         return OcrResult(
-            lines = lines,
+            lines = processed,
             blocks = blocks,
             engineName = name,
             elapsedMs = System.currentTimeMillis() - started,
