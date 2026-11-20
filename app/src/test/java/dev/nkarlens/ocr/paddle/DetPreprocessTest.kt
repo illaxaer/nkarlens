@@ -88,6 +88,37 @@ class DetPreprocessTest {
     }
 
     @Test
+    fun packedResizeIsBitExactWithChannelResize() {
+        // Deterministic 7x5 ARGB pattern with every channel varied; the packed
+        // resize must produce exactly the bytes three independent
+        // bilinearResizeChannel calls produce, for upscale, downscale and
+        // identity geometries alike.
+        val srcW = 7; val srcH = 5
+        val src = IntArray(srcW * srcH) { i ->
+            val x = i % srcW
+            val y = i / srcW
+            (0xFF shl 24) or
+                ((x * 37 % 256) shl 16) or
+                ((y * 53 % 256) shl 8) or
+                ((x + y) * 11 % 256)
+        }
+        val r = IntArray(srcW * srcH) { (src[it] shr 16) and 0xFF }
+        val g = IntArray(srcW * srcH) { (src[it] shr 8) and 0xFF }
+        val b = IntArray(srcW * srcH) { src[it] and 0xFF }
+        for ((dstW, dstH) in listOf(23 to 11, 3 to 2, 7 to 5)) {
+            val packed = DetPreprocess.bilinearResizePacked(src, srcW, srcH, dstW, dstH)
+            val er = DetPreprocess.bilinearResizeChannel(r, srcW, srcH, dstW, dstH)
+            val eg = DetPreprocess.bilinearResizeChannel(g, srcW, srcH, dstW, dstH)
+            val eb = DetPreprocess.bilinearResizeChannel(b, srcW, srcH, dstW, dstH)
+            for (i in 0 until dstW * dstH) {
+                assertEquals("r $dstW x $dstH px $i", er[i], (packed[i] shr 16) and 0xFF)
+                assertEquals("g $dstW x $dstH px $i", eg[i], (packed[i] shr 8) and 0xFF)
+                assertEquals("b $dstW x $dstH px $i", eb[i], packed[i] and 0xFF)
+            }
+        }
+    }
+
+    @Test
     fun minSideLenUpscaleAndLetterbox() {
         val px = solid(24, 12, 0xFF808080.toInt())
         val t = DetPreprocess.preprocess(px, 24, 12, 960)
