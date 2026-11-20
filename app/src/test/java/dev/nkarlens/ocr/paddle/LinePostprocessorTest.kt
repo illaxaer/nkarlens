@@ -19,6 +19,9 @@ class LinePostprocessorTest {
     private fun process(vararg lines: OcrLine): List<OcrLine> =
         LinePostprocessor.postprocess(lines.toList(), 1000, 1000)
 
+    private fun processOn(imageWidth: Int, imageHeight: Int, vararg lines: OcrLine): List<OcrLine> =
+        LinePostprocessor.postprocess(lines.toList(), imageWidth, imageHeight)
+
     @Test
     fun dropsQuantityFragments() {
         val result = process(
@@ -46,6 +49,83 @@ class LinePostprocessorTest {
     fun keepsWideBoxQuantityLookalike() {
         val result = process(line("1x", 300, 400, 500, 450))
         assertEquals(listOf("1x"), result.map { it.text })
+    }
+
+    @Test
+    fun dropsEdgeGarbageLine() {
+        val result = process(line("4 YАОF384 7КАИXՏZxN", 50, 400, 550, 450))
+        assertTrue(result.isEmpty())
+    }
+
+    @Test
+    fun dropsIsolatedGarbageLine() {
+        val result = process(
+            line("эоэz14в9 оввв0633", 400, 400, 900, 450),
+            line("Սուրճ Լատե", 400, 100, 900, 150),
+            line("Սուրճ Լատե", 400, 800, 900, 850),
+        )
+        assertEquals(listOf("Սուրճ Լատե", "Սուրճ Լատե"), result.map { it.text })
+    }
+
+    @Test
+    fun dropsInteriorSingleTokenGarbage() {
+        val result = process(
+            line("эоэz14в9", 400, 400, 900, 450),
+            line("Սուրճ Լատե", 400, 460, 900, 490),
+        )
+        assertEquals(listOf("Սուրճ Լատե"), result.map { it.text })
+    }
+
+    @Test
+    fun contentLineAtEdgeSurvives() {
+        val result = process(line("SAՏ KOМMITAI 2 \"ԻԼԵՆԻՍ\" ՍՊԸ", 50, 400, 900, 450))
+        assertEquals(1, result.size)
+    }
+
+    @Test
+    fun keepsQuantityLikeWordWithNeighbors() {
+        val result = process(
+            line("Կոլա 1լ", 300, 500, 700, 550),
+            line("Սուրճ Լատե", 300, 450, 700, 490),
+            line("Սուրճ Լատե", 300, 560, 700, 600),
+        )
+        assertEquals(listOf("Կոլա 1լ", "Սուրճ Լատե", "Սուրճ Լատե"), result.map { it.text })
+    }
+
+    @Test
+    fun serialTokensExemptGarbageLikeLines() {
+        val result = process(line("эоэz14в9 794В1642", 50, 400, 900, 450))
+        assertEquals(1, result.size)
+    }
+
+    @Test
+    fun serialAndArmenianWordsAtEdgeSurvive() {
+        val result = process(line("0оо01151 Շրջան", 50, 400, 900, 450))
+        assertEquals(1, result.size)
+    }
+
+    @Test
+    fun garbageInMiddleWithNeighborsSurvives() {
+        val result = process(
+            line("4 YАОF384 7КАИXՏZxN", 300, 500, 700, 550),
+            line("Սուրճ Լատե", 300, 460, 700, 500),
+            line("Սուրճ Լատե", 300, 550, 700, 590),
+        )
+        assertEquals(3, result.size)
+    }
+
+    @Test
+    fun geometryIsScaleIndependent() {
+        val large = processOn(
+            4096, 2310,
+            line("4 YАОF384 7КАИXՏZxN", 50, 900, 2000, 1000),
+        )
+        val small = processOn(
+            960, 544,
+            line("4 YАОF384 7КАИXՏZxN", 12, 212, 469, 235),
+        )
+        assertTrue(large.isEmpty())
+        assertTrue(small.isEmpty())
     }
 
     @Test
