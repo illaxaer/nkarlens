@@ -15,14 +15,13 @@ import dev.nkarlens.domain.LensState
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.domain.UiState
 import dev.nkarlens.image.BitmapLoader
-import dev.nkarlens.image.ImagePreprocessor
 import dev.nkarlens.lens.LensStateBuilder
 import dev.nkarlens.ocr.OcrResult
 import dev.nkarlens.ocr.OcrWord
-import dev.nkarlens.ocr.TessdataManager
 import dev.nkarlens.ocr.OcrConfig
+import dev.nkarlens.ocr.OcrEngine
 import dev.nkarlens.ocr.PageSegmentation
-import dev.nkarlens.ocr.TesseractOcrEngine
+import dev.nkarlens.ocr.paddle.PaddleOcrEngine
 import dev.nkarlens.text.ProperNounDetector
 import dev.nkarlens.text.TransliterationTarget
 import dev.nkarlens.text.ReceiptParser
@@ -46,6 +45,10 @@ import kotlinx.coroutines.withContext
 import kotlin.jvm.Volatile
 class NkarlensViewModel(application: Application) : AndroidViewModel(application) {
 
+    private companion object {
+        const val PHOTO_DET_LONG_SIDE = 2000
+    }
+
     private val app: Application get() = getApplication()
 
     private val _state = MutableLiveData(
@@ -57,7 +60,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     val lensState: StateFlow<LensState> = _lensState.asStateFlow()
     private val properNounDetector = ProperNounDetector()
 
-    @Volatile private var ocrEngine: TesseractOcrEngine? = null
+    @Volatile private var ocrEngine: OcrEngine? = null
     @Volatile private var translator: Translator? = null
     @Volatile private var translatorChecked = false
     // engineMutex is non-reentrant: never acquire it while already holding it.
@@ -126,21 +129,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
 
                 update { copy(status = app.getString(R.string.status_ocr)) }
                 val engine = ensureOcrEngine() ?: return@launchAnalysis
-                val prepared = withContext(Dispatchers.Default) {
-                    ImagePreprocessor.preprocess(loaded)
+                val result = withContext(Dispatchers.Default) {
+                    engine.recognize(loaded, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE))
                 }
-                // Try AUTO and SINGLE_BLOCK, keep the richer/higher-confidence result.
-                val candidates = listOf(PageSegmentation.AUTO, PageSegmentation.SINGLE_BLOCK)
-                val results = candidates.map { psm ->
-                    withContext(Dispatchers.Default) {
-                        engine.recognize(prepared, OcrConfig(pageSegmentation = psm))
-                    }
-                }
-                val result = results.maxByOrNull { r ->
-                    r.blocks.size * 1000 + r.blocks.sumOf { it.confidence }
-                } ?: results.first()
-                val chosenPsm = candidates[results.indexOf(result)]
-                prepared.recycle()
                 ocrResult = result
 
                 if (result.lines.isEmpty()) {
@@ -187,7 +178,6 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         translateMs = lastTranslateMs,
                         translationAvailable = isTranslationAvailable(target),
                         ocrLines = result.lines,
-                        psmMode = chosenPsm,
                     )
                 }
             } catch (e: CancellationException) {
@@ -274,18 +264,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     _lensState.value = _lensState.value.copy(busy = false)
                     return@launchLens
                 }
-                val prepared = withContext(Dispatchers.Default) {
-                    ImagePreprocessor.preprocess(bitmap)
-                }
-                val result = try {
-                    withContext(Dispatchers.Default) {
-                        engine.recognize(
-                            prepared,
-                            OcrConfig(pageSegmentation = _state.value?.psmMode ?: PageSegmentation.AUTO),
-                        )
-                    }
-                } finally {
-                    prepared.recycle()
+                val result = withContext(Dispatchers.Default) {
+                    engine.recognize(bitmap)
                 }
 
                 if (result.blocks.isEmpty()) {
@@ -466,20 +446,17 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private suspend fun ensureOcrEngine(): TesseractOcrEngine? {
+    private suspend fun ensureOcrEngine(): OcrEngine? {
         if (jobs.isCleared) return null
         ocrEngine?.let { return it }
         return engineMutex.withLock {
             if (jobs.isCleared) return@withLock null
             ocrEngine?.let { return@withLock it }
-            var created: TesseractOcrEngine? = null
+            var created: OcrEngine? = null
             var published = false
             try {
                 created = withContext(Dispatchers.IO) {
-                    val dataDir = TessdataManager.ensure(app)
-                    TesseractOcrEngine(dataDir).also { engine ->
-                        // Publish to the outer var so the finally can close it even if
-                        // cancellation lands before withContext returns.
+                    PaddleOcrEngine(app).also { engine ->
                         created = engine
                         engine.initialize()
                     }
@@ -489,8 +466,6 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     published = true
                 }
             } finally {
-                // Cancellation/initialize failure after construction: the engine was never
-                // stored, so release the native object here instead of leaking it.
                 if (!published) {
                     runCatching { created?.close() }
                 }
