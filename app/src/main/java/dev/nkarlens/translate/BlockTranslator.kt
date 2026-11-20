@@ -56,6 +56,17 @@ class BlockTranslator(
             )
         }
 
+        if (isLatinOnly(normalized)) {
+            return TranslatedBlock(
+                id = id,
+                originalText = normalized,
+                translation = TextNormalizer.toSingleLine(normalized),
+                confidence = confidence,
+                bbox = bbox,
+                strategy = BlockStrategy.PASS_THROUGH,
+            )
+        }
+
         if (isProperNoun) {
             return TranslatedBlock(
                 id = id,
@@ -148,6 +159,24 @@ class BlockTranslator(
         }
     }
 
+    /**
+     * True when the block has Latin letters and no Armenian letters. Such text is already in
+     * the target alphabet, so it is shown as-is instead of being fed to the Armenian model.
+     */
+    private fun isLatinOnly(text: String): Boolean {
+        // Latin letters and digits count, but isolated single characters are ignored so
+        // an Armenian word carrying one stray Latin-looking glyph is not swallowed.
+        var latinOrDigit = 0
+        for (ch in text) {
+            if (ch in ARMENIAN_LETTERS) return false
+            if (ch.isLatinLetter() || ch.isDigit()) latinOrDigit++
+        }
+        return latinOrDigit >= 2
+    }
+
+    private fun Char.isLatinLetter(): Boolean =
+        isLetter() && code in LATIN_LETTER_START..LATIN_LETTER_END
+
     private fun translateCached(text: String, target: Language): TranslationResult {
         cache.get(text, target)?.let { return TranslationResult.Success(it) }
         val active = translator ?: return TranslationResult.Unavailable
@@ -172,5 +201,12 @@ class BlockTranslator(
         const val NOTE_TRANSLATION_UNAVAILABLE = "Модель перевода не найдена."
         const val NOTE_TRANSLATION_FAILED = "Не удалось перевести текст."
         const val NOTE_RESTORE_FAILED = "Не удалось сохранить числа; показан оригинал и перевод."
+
+        /** Uppercase and lowercase Armenian letters (U+0531..U+0586). */
+        private val ARMENIAN_LETTERS = 'Ա'..'ֆ'
+
+        /** Basic Latin plus Latin-1/Extended-A/Extended-B letters. */
+        private const val LATIN_LETTER_START = 0x0041
+        private const val LATIN_LETTER_END = 0x024F
     }
 }

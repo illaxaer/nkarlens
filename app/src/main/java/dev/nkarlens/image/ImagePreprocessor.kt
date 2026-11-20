@@ -10,7 +10,7 @@ import android.graphics.Bitmap
  */
 object ImagePreprocessor {
 
-    const val DEFAULT_MAX_DIMENSION = 1536
+    const val DEFAULT_MAX_DIMENSION = 2048
 
     fun preprocess(source: Bitmap, maxDimension: Int = DEFAULT_MAX_DIMENSION): Bitmap {
         val scaled = downscale(source, maxDimension)

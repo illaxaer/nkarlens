@@ -46,12 +46,12 @@ class OverlayHitTestTest {
     }
 
     @Test
-    fun pointOnButtonRectReturnsButtonEvenOverlappingWord() {
+    fun pointOnTopRightCircleReturnsTranscribeEvenOverlappingWord() {
         val word = OcrWord("hello", 90, BoundingBox(70, 0, 95, 20))
         val it = item(BoundingBox(0, 0, 100, 100), listOf(word))
         val transform = Transform(1f, 0f, 0f)
-        val target = OverlayView.findTapped(80f, 10f, 100, 100, listOf(it), transform)
-        assertTrue(target is OverlayView.TapTarget.Button)
+        val target = OverlayView.findTapped(84f, 16f, 100, 100, listOf(it), transform)
+        assertTrue(target is OverlayView.TapTarget.Transcribe)
     }
 
     @Test
@@ -74,18 +74,18 @@ class OverlayHitTestTest {
     }
 
     @Test
-    fun pointOnDrawnButtonCircleReturnsButton() {
+    fun pointOnDrawnTranscribeCircleReturnsTranscribe() {
         val it = item(BoundingBox(0, 0, 100, 100))
         val transform = Transform(1f, 0f, 0f)
         val target = OverlayView.findTapped(84f, 16f, 100, 100, listOf(it), transform)
-        assertTrue(target is OverlayView.TapTarget.Button)
+        assertTrue(target is OverlayView.TapTarget.Transcribe)
     }
 
     @Test
     fun pointOnTranscribeCircleReturnsTranscribe() {
         val it = item(BoundingBox(0, 0, 100, 100))
         val transform = Transform(1f, 0f, 0f)
-        val target = OverlayView.findTapped(60f, 12f, 100, 100, listOf(it), transform)
+        val target = OverlayView.findTapped(88f, 12f, 100, 100, listOf(it), transform)
         assertTrue(target is OverlayView.TapTarget.Transcribe)
     }
 }

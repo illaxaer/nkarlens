@@ -129,13 +129,18 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 val prepared = withContext(Dispatchers.Default) {
                     ImagePreprocessor.preprocess(loaded)
                 }
-                val result = try {
+                // Try AUTO and SINGLE_BLOCK, keep the richer/higher-confidence result.
+                val candidates = listOf(PageSegmentation.AUTO, PageSegmentation.SINGLE_BLOCK)
+                val results = candidates.map { psm ->
                     withContext(Dispatchers.Default) {
-                        engine.recognize(prepared, OcrConfig(pageSegmentation = _state.value?.psmMode ?: PageSegmentation.AUTO))
+                        engine.recognize(prepared, OcrConfig(pageSegmentation = psm))
                     }
-                } finally {
-                    prepared.recycle()
                 }
+                val result = results.maxByOrNull { r ->
+                    r.blocks.size * 1000 + r.blocks.sumOf { it.confidence }
+                } ?: results.first()
+                val chosenPsm = candidates[results.indexOf(result)]
+                prepared.recycle()
                 ocrResult = result
 
                 if (result.lines.isEmpty()) {
@@ -182,6 +187,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         translateMs = lastTranslateMs,
                         translationAvailable = isTranslationAvailable(target),
                         ocrLines = result.lines,
+                        psmMode = chosenPsm,
                     )
                 }
             } catch (e: CancellationException) {

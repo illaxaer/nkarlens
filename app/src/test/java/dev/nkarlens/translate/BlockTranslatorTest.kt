@@ -260,6 +260,41 @@ class BlockTranslatorTest {
     }
 
     @Test
+    fun englishBlockIsShownWithoutNmt() {
+        val translator = FakeTranslator()
+        val blockTranslator = BlockTranslator(translator)
+        val block = blockTranslator.translate(
+            0,
+            "Thank you for your visit",
+            90,
+            bbox,
+            Language.RU,
+        )
+        assertEquals(BlockStrategy.PASS_THROUGH, block.strategy)
+        assertEquals("Thank you for your visit", block.translation)
+        assertEquals(0, translator.calls)
+    }
+
+    @Test
+    fun latinReceiptLineIsShownWithoutNmt() {
+        val translator = FakeTranslator()
+        val blockTranslator = BlockTranslator(translator)
+        val block = blockTranslator.translate(0, "SAS KOMITAS 1250 AMD", 80, bbox, Language.RU)
+        assertEquals(BlockStrategy.PASS_THROUGH, block.strategy)
+        assertEquals("SAS KOMITAS 1250 AMD", block.translation)
+        assertEquals(0, translator.calls)
+    }
+
+    @Test
+    fun armenianBlockWithLatinDigitsIsStillTranslated() {
+        val translator = FakeTranslator()
+        val blockTranslator = BlockTranslator(translator)
+        val block = blockTranslator.translate(0, "Գինը 1250 AMD է", 80, bbox, Language.RU)
+        assertTrue(block.strategy != BlockStrategy.PASS_THROUGH)
+        assertEquals(1, translator.calls)
+    }
+
+    @Test
     fun newFieldsDefaultToFalse() {
         val block = OcrBlock.fromLines(listOf(OcrLine("Տեքստ", 90, bbox)), BlockType.LINE)
         assertFalse(block.isProperNoun)

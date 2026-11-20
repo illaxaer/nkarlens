@@ -106,14 +106,11 @@ class OverlayView @JvmOverloads constructor(
             }
             drawLabel(canvas, rect, displayText)
 
-            // speak and transcribe buttons sit on the top-right corner of the block
-            val speakCx = mapped.right - buttonSize / 2f
-            val speakCy = mapped.top + buttonSize / 2f
-            val transcribeCx = speakCx - buttonSize - buttonGap
-            canvas.drawCircle(transcribeCx, speakCy, buttonSize / 2f, buttonPaint)
-            canvas.drawText("T", transcribeCx, buttonBaseline(speakCy), buttonTextPaint)
-            canvas.drawCircle(speakCx, speakCy, buttonSize / 2f, buttonPaint)
-            canvas.drawText("\uD83D\uDD0A", speakCx, buttonBaseline(speakCy), buttonTextPaint)
+            // transcribe button sits on the top-right corner of the block (speak hidden for now)
+            val transcribeCx = mapped.right - buttonSize / 2f
+            val transcribeCy = mapped.top + buttonSize / 2f
+            canvas.drawCircle(transcribeCx, transcribeCy, buttonSize / 2f, buttonPaint)
+            canvas.drawText("T", transcribeCx, buttonBaseline(transcribeCy), buttonTextPaint)
         }
     }
 
@@ -125,6 +122,8 @@ class OverlayView @JvmOverloads constructor(
         if (text.isBlank()) return
         val availableWidth = (maxOf(rect.width(), minLabelWidth) - 2 * textPadding).toInt()
         if (availableWidth <= 0) return
+        // Match the original block's apparent text size so the translation fits the block.
+        textPaint.textSize = (rect.height() * 0.55f).coerceIn(8f * density, 13f * density)
         val layout = StaticLayout.Builder
             .obtain(text, 0, text.length, textPaint, availableWidth)
             .setMaxLines(MAX_LABEL_LINES)
@@ -194,20 +193,11 @@ class OverlayView @JvmOverloads constructor(
             val buttonGap = BUTTON_GAP_DP * density
             val buttonRadius = buttonSize / 2f
             val wordTolerance = 8f * density
-            // 1. button areas first
+            // 1. transcribe button area (speak hidden for now)
             for (item in items.asReversed()) {
                 val mapped = transform.mapBox(item.bbox)
-                // speak button
-                val speakCx = mapped.right - buttonRadius
-                val speakCy = mapped.top + buttonRadius
-                val sdx = x - speakCx
-                val sdy = y - speakCy
-                if (sdx * sdx + sdy * sdy <= buttonRadius * buttonRadius) {
-                    return TapTarget.Button(item)
-                }
-                // transcribe button immediately left of the speak button
-                val transcribeCx = speakCx - buttonSize - buttonGap
-                val transcribeCy = speakCy
+                val transcribeCx = mapped.right - buttonRadius
+                val transcribeCy = mapped.top + buttonRadius
                 val tdx = x - transcribeCx
                 val tdy = y - transcribeCy
                 if (tdx * tdx + tdy * tdy <= buttonRadius * buttonRadius) {

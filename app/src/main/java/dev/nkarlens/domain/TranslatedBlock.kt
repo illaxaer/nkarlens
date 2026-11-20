@@ -15,6 +15,9 @@ enum class BlockStrategy {
     /** Proper-noun block: shown as the ISO 9985 transliteration of the original. */
     TRANSLITERATED,
 
+    /** Block is already Latin script (English, digits with Latin letters); shown as-is. */
+    PASS_THROUGH,
+
     /** No translator was available or translation failed; the original is shown. */
     NO_TRANSLATION,
 }

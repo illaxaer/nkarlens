@@ -14,7 +14,7 @@ import java.io.File
  */
 class TesseractOcrEngine(
     private val dataDir: File,
-    private val language: String = "hye",
+    private val language: String = TessdataManager.OCR_LANGUAGES,
 ) : OcrEngine {
 
     private var api: TessBaseAPI? = null

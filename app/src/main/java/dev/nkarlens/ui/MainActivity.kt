@@ -511,9 +511,6 @@ class MainActivity : AppCompatActivity() {
         try {
             val cameraProvider = androidx.camera.lifecycle.ProcessCameraProvider.getInstance(this).get()
             this.cameraProvider = cameraProvider
-            val preview = androidx.camera.core.Preview.Builder().build().also {
-                it.surfaceProvider = binding.previewView.surfaceProvider
-            }
             val resolutionSelector = androidx.camera.core.resolutionselector.ResolutionSelector.Builder()
                 .setResolutionStrategy(
                     androidx.camera.core.resolutionselector.ResolutionStrategy(
@@ -522,6 +519,13 @@ class MainActivity : AppCompatActivity() {
                     ),
                 )
                 .build()
+            val preview = androidx.camera.core.Preview.Builder()
+                .setResolutionSelector(resolutionSelector)
+                .setTargetRotation(windowManager.defaultDisplay.rotation)
+                .build().also {
+                it.surfaceProvider = binding.previewView.surfaceProvider
+            }
+            binding.previewView.scaleType = androidx.camera.view.PreviewView.ScaleType.FILL_CENTER
             val imageAnalysis = androidx.camera.core.ImageAnalysis.Builder()
                 .setResolutionSelector(resolutionSelector)
                 .setBackpressureStrategy(androidx.camera.core.ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
