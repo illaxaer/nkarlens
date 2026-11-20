@@ -35,15 +35,28 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
     private fun ensureSessions() {
         if (detSession != null) return
         val e = OrtEnvironment.getEnvironment()
-        env = e
         val opts = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(2)
             setInterOpNumThreads(1)
         }
-        detSession = e.createSession(assets.detModel(), opts)
-        recSession = e.createSession(assets.recModel(), opts)
-        decoder = CtcDecoder(assets.dict())
-        opts.close()
+        // Create everything into locals first; publish the fields only after all
+        // three resources succeed. On any failure the partially created session is
+        // closed here and the fields stay null, so a retry starts from scratch
+        // instead of tripping over the detSession != null guard with a null rec.
+        var det: OrtSession? = null
+        try {
+            det = e.createSession(assets.detModel(), opts)
+            val rec = e.createSession(assets.recModel(), opts)
+            val dict = CtcDecoder(assets.dict())
+            env = e
+            detSession = det
+            recSession = rec
+            decoder = dict
+            det = null // ownership transferred to the field
+        } finally {
+            det?.close()
+            opts.close()
+        }
     }
 
     override fun recognize(bitmap: Bitmap, config: OcrConfig): OcrResult =
@@ -64,25 +77,38 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
             FloatBuffer.wrap(detInput.data),
             longArrayOf(1, 3, detInput.height.toLong(), detInput.width.toLong()),
         )
-        val detResult = detSession!!.run(mapOf("x" to detTensor))
-        val detOut = detResult.get(0) as OnnxTensor
-        val probMap = FloatArray(detInput.width * detInput.height)
-        val detBuf = detOut.floatBuffer
-        detBuf.rewind()
-        detBuf.get(probMap)
-        detTensor.close()
-        detOut.close()
-        detResult.close()
+        val probMap: FloatArray
+        try {
+            val detResult = detSession!!.run(mapOf("x" to detTensor))
+            try {
+                val detOut = detResult.get(0) as OnnxTensor
+                try {
+                    val shape = detOut.info.shape
+                    check(shape.size == 4 &&
+                        shape[0] == 1L && shape[1] == 1L &&
+                        shape[2] == detInput.height.toLong() &&
+                        shape[3] == detInput.width.toLong()
+                    ) {
+                        "det output shape ${shape.joinToString()} does not match the " +
+                            "${detInput.width}x${detInput.height} input; wrong or incompatible model?"
+                    }
+                    probMap = FloatArray(detInput.width * detInput.height)
+                    val detBuf = detOut.floatBuffer
+                    detBuf.rewind()
+                    detBuf.get(probMap)
+                } finally {
+                    detOut.close()
+                }
+            } finally {
+                detResult.close()
+            }
+        } finally {
+            detTensor.close()
+        }
 
         val boxesMap = DetPostprocess.process(probMap, detInput.width, detInput.height, w, h)
 
-        fun iround(v: Double): Int =
-            if (v >= 0) kotlin.math.floor(v + 0.5).toInt() else -kotlin.math.floor(-v + 0.5).toInt()
-
-        val sorted = boxesMap.sortedWith(compareBy(
-            { iround(it.centerY.toDouble() / BAND_HEIGHT) },
-            { it.centerX },
-        ))
+        val sorted = boxesMap.sortedWith(readingOrderComparator())
 
         val lines = mutableListOf<OcrLine>()
         for (box in sorted) {
@@ -96,26 +122,33 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
                 FloatBuffer.wrap(recInput.data),
                 longArrayOf(1, 3, recInput.height.toLong(), recInput.width.toLong()),
             )
-            val recResult = recSession!!.run(mapOf("x" to recTensor))
-            val recOut = recResult.get(0) as OnnxTensor
-            val recBuf = recOut.floatBuffer
-            recBuf.rewind()
-            val shape = recOut.info.shape
-            val timesteps = if (shape.size >= 2) shape[1].toInt() else 0
-            val classes = if (shape.size >= 3) shape[2].toInt() else 0
-            if (timesteps <= 0 || classes <= 0) {
-                recTensor.close(); recOut.close(); recResult.close(); continue
+            try {
+                val recResult = recSession!!.run(mapOf("x" to recTensor))
+                try {
+                    val recOut = recResult.get(0) as OnnxTensor
+                    try {
+                        val recBuf = recOut.floatBuffer
+                        recBuf.rewind()
+                        val shape = recOut.info.shape
+                        val timesteps = if (shape.size >= 2) shape[1].toInt() else 0
+                        val classes = if (shape.size >= 3) shape[2].toInt() else 0
+                        if (timesteps <= 0 || classes <= 0) continue
+                        val logits = FloatArray(timesteps * classes)
+                        recBuf.get(logits)
+                        val decoded = (decoder!!).decode(logits, timesteps)
+                        if (decoded.text.isEmpty()) continue
+                        if (decoded.confidence < 50) continue
+                        val words = synthesizeWords(decoded.text, box, decoded.confidence)
+                        lines += OcrLine(decoded.text, decoded.confidence, box, words)
+                    } finally {
+                        recOut.close()
+                    }
+                } finally {
+                    recResult.close()
+                }
+            } finally {
+                recTensor.close()
             }
-            val logits = FloatArray(timesteps * classes)
-            recBuf.get(logits)
-            val decoded = (decoder!!).decode(logits, timesteps)
-            recTensor.close()
-            recOut.close()
-            recResult.close()
-            if (decoded.text.isEmpty()) continue
-            if (decoded.confidence < 50) continue
-            val words = synthesizeWords(decoded.text, box, decoded.confidence)
-            lines += OcrLine(decoded.text, decoded.confidence, box, words)
         }
 
         val blocks = BlockSegmenter.segment(lines, w.coerceAtLeast(1), h.coerceAtLeast(1))
@@ -143,10 +176,24 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
     companion object {
         const val BAND_HEIGHT = 40
 
+        /** Half-up rounding, matching the desktop reference's `round`-based banding. */
+        fun iround(v: Double): Int =
+            if (v >= 0) kotlin.math.floor(v + 0.5).toInt() else -kotlin.math.floor(-v + 0.5).toInt()
+
+        /**
+         * Reading order for recognized lines: band of the vertical center
+         * ([BAND_HEIGHT]-px bands), then left-to-right within a band.
+         */
+        fun readingOrderComparator(): Comparator<BoundingBox> = compareBy(
+            { iround(it.centerY.toDouble() / BAND_HEIGHT) },
+            { it.centerX },
+        )
+
         fun synthesizeWords(text: String, bbox: BoundingBox, confidence: Int): List<OcrWord> {
             val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
             if (words.isEmpty()) return emptyList()
             if (words.size == 1) return listOf(OcrWord(words[0], confidence, bbox))
+            if (bbox.width <= 0) return words.map { OcrWord(it, confidence, bbox) }
             val totalChars = words.sumOf { it.length }
             if (totalChars <= 0) return words.map { OcrWord(it, confidence, bbox) }
             val gap = 1
@@ -161,8 +208,12 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
             val result = mutableListOf<OcrWord>()
             var cursor = bbox.left
             for (i in words.indices) {
-                val box = BoundingBox(cursor, bbox.top, cursor + widths[i], bbox.bottom)
-                result.add(OcrWord(words[i], confidence, box))
+                // Contain every word inside the line box even when the proportional
+                // widths overflow it (many words in a narrow bbox): clamp the cursor
+                // to the last usable column and never emit a zero-width box.
+                val left = cursor.coerceAtMost(bbox.right - 1).coerceAtLeast(bbox.left)
+                val right = (left + widths[i]).coerceAtMost(bbox.right).coerceAtLeast(left + 1)
+                result.add(OcrWord(words[i], confidence, BoundingBox(left, bbox.top, right, bbox.bottom)))
                 cursor += widths[i] + if (i < words.size - 1) gap else 0
             }
             return result
