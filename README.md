@@ -1,7 +1,8 @@
-# Nkarlens v1 — приложение
+# Nkarlens — приложение
 
-Финальная v1: офлайн-приложение для распознавания армянского текста и перевода на
-русский или английский. Название — Nkarlens; пакет `dev.nkarlens`,
+Nkarlens: офлайн-приложение для распознавания армянского текста и перевода на
+русский или английский; режимы «Список» (фото → блоки) и «Lens» (живое превью
+с оверлеем). Название — Nkarlens; пакет `dev.nkarlens`,
 `minSdk 28`, `targetSdk 36`, только
 `arm64-v8a`, JDK 17. В APK **нет** разрешения `INTERNET`.
 
@@ -22,11 +23,11 @@ ANDROID_HOME=/home/o/android-sdk ./gradlew :app:lintDebug
 
 ## Модели
 
-- OCR-модель `tessdata_best` (Apache 2.0) лежит в
-  `app/src/main/assets/tessdata/hye.traineddata` и копируется в
-  `filesDir/tessdata/` при первом запуске. Calfa `hye-calfa-n` (CC BY-NC 4.0)
-  оставлена только для ручных тестов в `tools/ocr-models/hye-calfa.traineddata`
-  и в APK не входит.
+- OCR-модели — PP-OCRv5 mobile det (Apache 2.0) + Calfa tiny rec (CC BY-NC 4.0,
+  https://creativecommons.org/licenses/by-nc/4.0/) через ONNX Runtime 1.25.1
+  (intraOp=2/interOp=1); лежат в `app/src/main/assets/ocr/` (`det.onnx`,
+  `rec.onnx`, `calfa_dict.txt`), зафиксированы в git, md5 проверяются релизным
+  гейтом. Фото — 2000 px по длинной стороне, Lens — 960 px.
 - OPUS-MT `hy-ru` и `hy-en` — отдельные model packs, не в APK.
 - Установка с телефона: нажмите «Установить модель» и выберите ZIP-архив.
   В архиве должны быть каталоги `hy-ru/` и/или `hy-en/` (можно внутри одной
@@ -79,8 +80,8 @@ PROTOC=/path/to/protoc FLATC=/path/to/flatc \
 
 Озвучка выделенного блока работает через системный TTS Android. Nkarlens сам
 не содержит ни движка, ни голосовой модели, не запрашивает разрешение
-`INTERNET`, и в manifest нет новых разрешений (в APK только внутреннее
-`dev.nkarlens.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`).
+`INTERNET`; разрешения в APK — `CAMERA` (режим Lens) и внутреннее
+`dev.nkarlens.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`.
 
 Как включить озвучку:
 
@@ -99,18 +100,28 @@ eSpeak NG. Голоса, требующие сеть, отфильтровыва
 
 Слой озвучки — пакет `tts/` (`TtsEngine`, `TtsVoice`,
 `ArmenianVoiceSelector`, `TtsPreferences`, `TtsEngineRegistry`,
-`TtsController`, `SystemTtsEngine`). Выделение отдельных слов/строк на фото и
-транскрипция (латиница/русская подпись) в этот слой ещё не входят — они
-запланированы в v1.1 отдельно. Проверка на реальном устройстве с RHVoice (Arpi)
-и eSpeak NG пока не выполнялась.
+`TtsController`, `SystemTtsEngine`). Выделение слов/строк и транскрипция
+(латиница/русская) реализованы в режиме Lens v1.2 и панели выделения.
+Проверка на реальном устройстве с RHVoice (Arpi) и eSpeak NG пока не
+выполнялась.
 
 ## Архитектура
 
-- `image/` — загрузка bitmap с EXIF, downscale до 1536, grayscale + Otsu.
-- `ocr/` — `OcrEngine`, `TesseractOcrEngine` (bbox/confidence через
-  `ResultIterator`), `BlockSegmenter`, `TessdataManager`.
+- `image/` — `BitmapLoader`: загрузка bitmap с EXIF, точный downscale
+  (кап 4096 по длинной стороне).
+- `ocr/` — `OcrEngine`, `BlockSegmenter`, `OcrModels`; `ocr/paddle/` —
+  `PaddleOcrEngine` (ONNX Runtime: det + rec, закрытие тензоров, откат
+  частичной инициализации), `DetPreprocess`/`DetPostprocess` (порог 0.3,
+  box_thresh 0.6 по компоненте, unclip 1.5, packed-ресайзы),
+  `RecPreprocess` (h=48, поворот высоких строк), `CtcDecoder`,
+  `OcrModelAssets`.
+- `lens/` — анализ кадров CameraX (YUV→RGB, детектор изменения кадра,
+  троттлинг ~5 с), сборка `LensState`.
+- `selection/` — `SelectionController` (hit-testing слов/строк).
 - `text/` — `TextNormalizer`, `ReceiptParser`, `Glossary`, `ReceiptRenderer`,
-  `ProtectedText` (защита чисел/дат/телефонов перед NMT).
+  `ProtectedText` (защита чисел/дат/телефонов перед NMT),
+  `ArmenianTransliterator` (ISO 9985 + практическая русская),
+  `ProperNounDetector`.
 - `translate/` — `Translator`, `NativeTranslator`, `NativeBridge`,
   `JniNativeBridge`, `NativeTranslatorFactory`, `BlockTranslator`,
   `TextChunker`, `TranslationCache`, `ModelLocator`, `ModelPackInstaller`.
@@ -118,41 +129,53 @@ eSpeak NG. Голоса, требующие сеть, отфильтровыва
   `TtsEngineRegistry`, `TtsController`, `SystemTtsEngine` (нижняя панель
   озвучки в `ui/MainActivity`).
 - `app/src/main/cpp/` — JNI-обёртка CTranslate2 + SentencePiece.
-- `ui/` — `MainActivity`, `NkarlensViewModel`, `BlockAdapter`, `PhotoBoxView`.
-- `domain/` — `Language`, `BlockInput`, `TranslatedBlock`, `UiState`.
+- `ui/` — `MainActivity`, `NkarlensViewModel`, `BlockAdapter`, `PhotoBoxView`,
+  `OverlayView` (Lens), `CoordinateMapper`, `JobCoordinator`.
+- `domain/` — `Language`, `BlockInput`, `TranslatedBlock`, `LensState`,
+  `UiState`.
+- `common/` — `CloseableGate` (сериализация работы против `close()`).
 
 ## Тесты
 
-144 JVM-теста (v1 + TTS-слой + OCR/TessdataManager + чанкинг перевода +
-абзацная сегментация):
+272 JVM-теста (v1 + TTS-слой + Lens + OCR/Paddle + чанкинг перевода +
+абзацная сегментация + concurrency seams + golden-кроссчек
+дет-постпроцесса):
 
 ```bash
 ANDROID_HOME=/home/o/android-sdk ./gradlew :app:testDebugUnitTest
 ```
 
-Покрыты: OCR-геометрия и Otsu, нормализация текста, парсер чеков (суммы, даты,
+Покрыты: препроцессинг/постпроцессинг Paddle (точные границы unclip, кап
+кандидатов, идентичность пикселей, компонентное среднее, бит-в-бит
+packed-ресайзы), CTC-декодер, golden-кроссчек дет-постпроцесса против
+десктопного reference (≤2 px), нормализация текста, парсер чеков (суммы, даты,
 телефоны, НДС, скидки, товары), глоссарий, защита/восстановление чисел, рендер
-чека, кэш переводов, поиск model pack, установка model pack из ZIP (включая
-path traversal и замену старой модели), `NativeTranslator`/`NativeBridge`
-(на fake bridge), чанкинг длинных блоков, стратегии `BlockTranslator`,
-а также TTS-слой:
-`ArmenianVoiceSelector`, `TtsEngineRegistry` и `TtsController` (состояния,
-ошибки инициализации/синтеза, отсутствие голоса) на fake-движке и
-fake-`TtsPreferences`.
+чека, транслитерация, кэш переводов, поиск model pack, установка model pack
+из ZIP (включая path traversal и замену старой модели),
+`NativeTranslator`/`NativeBridge` (на fake bridge), чанкинг длинных блоков,
+стратегии `BlockTranslator`, Lens (гейтинг кадров, hit-testing) и TTS-слой
+(`ArmenianVoiceSelector`, `TtsEngineRegistry`, `TtsController` на
+fake-движке), concurrency (`CloseableGate`, `JobCoordinator`).
 
 ## Ограничения
 
 - Проверено на Sony CQ30015DPE (Android 9, `arm64-v8a`); нужен более
   широкий парк устройств и проверка 16 KB page size.
-- Нативные библиотеки собраны; на устройстве проверены реальные OPUS-MT
-  pack `hy-ru`/`hy-en`, оба направления переводят, длинные блоки
-  чанкуются. Качество на шумных исторических страницах остаётся низким;
-  нужен корпус реальных фото и глоссарий/постобработка.
+- Нативные библиотеки собраны; на устройстве (Tesseract-эпоха) проверены
+  реальные OPUS-MT pack `hy-ru`/`hy-en`, оба направления переводят, длинные
+  блоки чанкуются. После замены OCR на Paddle перевод на устройстве не
+  перепроверялся — в планах manual-чеклист. Качество на шумных
+  исторических страницах остаётся низким.
 - OPUS-MT слаб на чековых строках; поэтому суммы/даты/телефоны/валюту
   обрабатывает `ReceiptParser`, а NMT — только свободный текст.
-- Один реальный чек в OCR-бенчмарке; нужен корпус 20–30 фото.
-- Встроенная `tessdata_best` — Apache 2.0. Calfa `hye-calfa-n` — CC BY-NC 4.0,
-  только для ручных тестов, не входит в APK.
+- OCR сверен с десктопным reference на контрольных фото и корпусе 25 фото
+  (`docs/testing/e2e-matched-reference.md`); систематической метрики
+  CER/WER по корпусу нет.
+- Фото-OCR на устройстве: ~9–12 с на фото (Sony Android 9) — отложенный
+  вопрос производительности.
+- Calfa tiny rec (CC BY-NC 4.0) поставляется в APK с атрибуцией;
+  дистрибуция приложения некоммерческая, для коммерческой сборки нужна
+  отдельная лицензия Calfa.
 - Лицензионный аудит всех компонентов и model packs ещё не завершён; см.
   `THIRD_PARTY_NOTICES.md`.
 - Название — Nkarlens, `applicationId` — `dev.nkarlens`; лицензия кода ещё не утверждена.
