@@ -27,12 +27,45 @@ object LinePostprocessor {
     private val tokenSeparator = Regex("\\s+")
     private val armenianRun4 = Regex("[\\u0530-\\u058F]{4,}")
 
+    private val r4AmountBeforeSeparator = Regex("(\\d\\s{0,2})Հ(\\s{0,2}[,.])")
+    private val r4AmountBeforeDigit = Regex("(\\d\\s{0,2})Հ(\\s{0,2}\\d)")
+    private val r4LeadingOh = Regex("[ՕОO](?=\\d{4,})")
+    private val r4TimeZero = Regex("(\\d{1,2}:)([оoO])(?=\\d)")
+    private val r3JoinAmount = Regex("([,.])\\s+(\\d{1,3}\\b)")
+
     fun postprocess(lines: List<OcrLine>, imageWidth: Int, imageHeight: Int): List<OcrLine> {
         if (lines.isEmpty()) return lines
-        return lines.filterIndexed { index, line ->
-            !isGarbageLine(line, lines, index, imageWidth, imageHeight) &&
-                !isQuantityFragment(line)
+        return lines
+            .filterIndexed { index, line ->
+                !isGarbageLine(line, lines, index, imageWidth, imageHeight) &&
+                    !isQuantityFragment(line)
+            }
+            .map(::normalizeText)
+    }
+
+    /** R4 (numeric homoglyphs) then R3 (spaces inside numbers), rebuilding words. */
+    private fun normalizeText(line: OcrLine): OcrLine {
+        var text = line.text
+        text = r4AmountBeforeSeparator.replace(text) { m ->
+            m.groupValues[1] + "2" + m.groupValues[2]
         }
+        text = r4AmountBeforeDigit.replace(text) { m ->
+            m.groupValues[1] + "2" + m.groupValues[2]
+        }
+        text = r4LeadingOh.replace(text, "0")
+        text = r4TimeZero.replace(text) { m ->
+            m.groupValues[1] + "0"
+        }
+        text = r3JoinAmount.replace(text) { m ->
+            m.groupValues[1] + m.groupValues[2]
+        }
+        if (text == line.text) return line
+        return OcrLine(
+            text = text,
+            confidence = line.confidence,
+            bbox = line.bbox,
+            words = PaddleOcrEngine.synthesizeWords(text, line.bbox, line.confidence),
+        )
     }
 
     /** R1: text looks like OCR garbage and sits at the edge or in isolation. */

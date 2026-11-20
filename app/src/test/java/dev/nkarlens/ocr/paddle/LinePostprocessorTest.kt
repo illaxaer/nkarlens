@@ -129,6 +129,49 @@ class LinePostprocessorTest {
     }
 
     @Test
+    fun fixesHomoglyphThenJoinsAmountAndRebuildsWords() {
+        val result = process(line("250 Հ, 400", 300, 400, 800, 450))
+        assertEquals(listOf("250 2,400"), result.map { it.text })
+        assertEquals("250 2,400", result.single().words.joinToString(" ") { it.text })
+    }
+
+    @Test
+    fun fixesTimeLetterZero() {
+        val result = process(line("21:о9"))
+        assertEquals(listOf("21:09"), result.map { it.text })
+    }
+
+    @Test
+    fun fixesLeadingOhBeforeLongDigits() {
+        val result = process(line("Օ3547155"))
+        assertEquals(listOf("03547155"), result.map { it.text })
+    }
+
+    @Test
+    fun joinsAmountAfterSeparator() {
+        val result = process(line("1, 350"))
+        assertEquals(listOf("1,350"), result.map { it.text })
+    }
+
+    @Test
+    fun armenianWordsOutsideNumbersUntouched() {
+        val result = process(line("Հուշիր"), line("Օրհերգ"))
+        assertEquals(listOf("Հուշիր", "Օրհերգ"), result.map { it.text })
+    }
+
+    @Test
+    fun r3JoinsAmountsNotDates() {
+        val result = process(line("08.11. 2026 14:49"), line("18.11. 2026"))
+        assertEquals(listOf("08.11. 2026 14:49", "18.11. 2026"), result.map { it.text })
+    }
+
+    @Test
+    fun reverseHomoglyphsOutsideNumbersUntouched() {
+        val result = process(line("Հ4ՀՀ"))
+        assertEquals(listOf("Հ4ՀՀ"), result.map { it.text })
+    }
+
+    @Test
     fun emptyInputStaysEmpty() {
         assertTrue(process().isEmpty())
     }
