@@ -211,6 +211,14 @@ class MainActivity : AppCompatActivity() {
                 if (currentlyLens) exitLens() else enterLens()
                 true
             }
+            R.id.action_about -> {
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.about_title)
+                    .setMessage(R.string.about_message)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+                true
+            }
             else -> super.onOptionsItemSelected(item)
         }
     }
