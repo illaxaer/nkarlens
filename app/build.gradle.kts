@@ -11,8 +11,9 @@ android {
         applicationId = "dev.nkarlens"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0-alpha01"
+        // versionCode 1 = 1.0.0-alpha01 (spike/v1/v1.2 era); 2 = v1.3 (Paddle OCR)
+        versionCode = 2
+        versionName = "1.3.0"
 
         ndk {
             abiFilters += "arm64-v8a"
