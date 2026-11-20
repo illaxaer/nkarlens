@@ -72,6 +72,12 @@ class LinePostprocessorGoldenTest {
 
     /** Postprocessed texts that must be present. */
     private val keyFields = mapOf(
+        "DSC_0002" to listOf(
+            "Հ43Հ 00471352",
+        ),
+        "DSC_0003" to listOf(
+            "Հ3Հ 00-71352",
+        ),
         "DSC_0004" to listOf(
             "Անկանխիկ",
             "Շնորհակալություն",

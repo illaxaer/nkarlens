@@ -172,6 +172,18 @@ class LinePostprocessorTest {
     }
 
     @Test
+    fun taxpayerIdAcronymBeforeNumberUntouched() {
+        val result = process(
+            line("Հ43Հ 00471352"),
+            line("Հ3Հ 00-71352"),
+        )
+        assertEquals(
+            listOf("Հ43Հ 00471352", "Հ3Հ 00-71352"),
+            result.map { it.text },
+        )
+    }
+
+    @Test
     fun emptyInputStaysEmpty() {
         assertTrue(process().isEmpty())
     }
