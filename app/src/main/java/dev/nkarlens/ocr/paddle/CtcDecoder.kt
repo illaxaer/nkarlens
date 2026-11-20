@@ -6,6 +6,18 @@ class CtcDecoder(private val dict: List<String>) {
 
     data class Decoded(val text: String, val confidence: Int)
 
+    /**
+     * Greedy CTC collapse over per-timestep class probabilities.
+     *
+     * `logits` keeps the plan's interface name, but the values are expected to be
+     * POST-SOFTMAX PROBABILITIES, as emitted by the shipped Calfa tiny rec.onnx
+     * (its rows sum to 1): argmax indices pick characters, the argmax values
+     * average into the confidence. Passing raw logits from a different model
+     * would silently produce garbage confidence, not a crash.
+     *
+     * Layout: `timesteps` rows of `dict.size + 2` columns ([blank]=0, dict
+     * entries, [space]); repeated indices collapse, blanks drop.
+     */
     fun decode(logits: FloatArray, timesteps: Int): Decoded {
         val numClasses = dict.size + 2
         if (timesteps <= 0 || numClasses <= 2 || logits.isEmpty()) {
