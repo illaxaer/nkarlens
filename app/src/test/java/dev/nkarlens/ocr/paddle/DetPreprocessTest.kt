@@ -34,6 +34,35 @@ class DetPreprocessTest {
     }
 
     @Test
+    fun identityPixelsExactWhenNoResample() {
+        // 64x64 needs no stage: no downscale (<= 960), no min-side upscale
+        // (>= 30), no letterbox (ratio 1 <= 8, h > 30), no stretch (multiple
+        // of 32). So every output float must equal the direct per-pixel
+        // normalization of the input -- any accidental interpolation or
+        // channel swap breaks this test. Expected values are recomputed
+        // here from the pipeline constants, not from production code.
+        val w = 64; val h = 64
+        val px = IntArray(w * h) { i ->
+            if ((i % w + i / w) % 2 == 0) 0xFF102030.toInt() else 0xFFF0E0D0.toInt()
+        }
+        val t = DetPreprocess.preprocess(px, w, h, 960)
+        assertEquals(w, t.width)
+        assertEquals(h, t.height)
+        val means = floatArrayOf(0.406f, 0.456f, 0.485f) // B, G, R
+        val stds = floatArrayOf(0.225f, 0.224f, 0.229f)
+        val channelFromArgb = intArrayOf(2, 1, 0)      // data ch0=B, ch1=G, ch2=R
+        for (i in 0 until w * h) {
+            val p = px[i]
+            val src = intArrayOf((p shr 16) and 0xFF, (p shr 8) and 0xFF, p and 0xFF) // r, g, b
+            for (c in 0..2) {
+                val v = src[channelFromArgb[c]] / 255f
+                val expected = (v - means[c]) / stds[c]
+                assertEquals("pixel $i channel $c", expected, t.data[c * w * h + i], 0.0f)
+            }
+        }
+    }
+
+    @Test
     fun knownPixelMapsToKnownFloat() {
         val px = IntArray(32 * 32) { 0xFF000000.toInt() }
         px[0] = 0xFFFF0000.toInt() // A=FF, R=FF, G=00, B=00
