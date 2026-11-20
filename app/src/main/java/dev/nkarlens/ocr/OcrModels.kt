@@ -112,6 +112,7 @@ enum class PageSegmentation {
 data class OcrConfig(
     val pageSegmentation: PageSegmentation = PageSegmentation.AUTO,
     val userDefinedDpi: Int = 300,
+    val detLongSide: Int = 960,
 )
 
 data class OcrResult(

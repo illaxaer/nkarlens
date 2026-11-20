@@ -10,5 +10,7 @@ import java.io.Closeable
 interface OcrEngine : Closeable {
     val name: String
 
+    fun initialize()
+
     fun recognize(bitmap: Bitmap, config: OcrConfig = OcrConfig()): OcrResult
 }

@@ -26,7 +26,7 @@ class TesseractOcrEngine(
     override val name: String = "Tesseract 5 / $language"
 
     /** Loads the traineddata early so configuration errors surface before the first photo. */
-    fun initialize() {
+    override fun initialize() {
         gate.enter { synchronized(lock) { ensureApi() } }
     }
 
