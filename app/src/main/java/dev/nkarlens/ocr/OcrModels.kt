@@ -116,4 +116,5 @@ data class OcrResult(
     val elapsedMs: Long = 0L,
     val imageWidth: Int = 0,
     val imageHeight: Int = 0,
+    val detBoxes: List<BoundingBox> = emptyList(),
 )

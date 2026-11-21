@@ -60,9 +60,16 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
     }
 
     override fun recognize(bitmap: Bitmap, config: OcrConfig): OcrResult =
-        gate.enter { synchronized(lock) { recognizeLocked(bitmap, config) } }
+        gate.enter { synchronized(lock) { recognizeLocked(bitmap, config, null) } }
 
-    private fun recognizeLocked(bitmap: Bitmap, config: OcrConfig): OcrResult {
+    fun recognize(bitmap: Bitmap, config: OcrConfig, precomputedBoxes: List<BoundingBox>): OcrResult =
+        gate.enter { synchronized(lock) { recognizeLocked(bitmap, config, precomputedBoxes) } }
+
+    private fun recognizeLocked(
+        bitmap: Bitmap,
+        config: OcrConfig,
+        precomputedBoxes: List<BoundingBox>?,
+    ): OcrResult {
         ensureSessions()
         val started = System.currentTimeMillis()
         val w = bitmap.width
@@ -70,45 +77,51 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
         val pixels = IntArray(w * h)
         if (w > 0 && h > 0) bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
 
-        val detInput = DetPreprocess.preprocess(pixels, w.coerceAtLeast(1), h.coerceAtLeast(1), config.detLongSide)
         val e = env!!
-        val detTensor = OnnxTensor.createTensor(
-            e,
-            FloatBuffer.wrap(detInput.data),
-            longArrayOf(1, 3, detInput.height.toLong(), detInput.width.toLong()),
-        )
-        val probMap: FloatArray
-        try {
-            val detResult = detSession!!.run(mapOf("x" to detTensor))
+
+        val rawBoxes: List<BoundingBox>
+        if (precomputedBoxes != null) {
+            rawBoxes = precomputedBoxes
+        } else {
+            val detInput = DetPreprocess.preprocess(pixels, w.coerceAtLeast(1), h.coerceAtLeast(1), config.detLongSide)
+            val detTensor = OnnxTensor.createTensor(
+                e,
+                FloatBuffer.wrap(detInput.data),
+                longArrayOf(1, 3, detInput.height.toLong(), detInput.width.toLong()),
+            )
+            val probMap: FloatArray
             try {
-                val detOut = detResult.get(0) as OnnxTensor
+                val detResult = detSession!!.run(mapOf("x" to detTensor))
                 try {
-                    val shape = detOut.info.shape
-                    check(shape.size == 4 &&
-                        shape[0] == 1L && shape[1] == 1L &&
-                        shape[2] == detInput.height.toLong() &&
-                        shape[3] == detInput.width.toLong()
-                    ) {
-                        "det output shape ${shape.joinToString()} does not match the " +
-                            "${detInput.width}x${detInput.height} input; wrong or incompatible model?"
+                    val detOut = detResult.get(0) as OnnxTensor
+                    try {
+                        val shape = detOut.info.shape
+                        check(shape.size == 4 &&
+                            shape[0] == 1L && shape[1] == 1L &&
+                            shape[2] == detInput.height.toLong() &&
+                            shape[3] == detInput.width.toLong()
+                        ) {
+                            "det output shape ${shape.joinToString()} does not match the " +
+                                "${detInput.width}x${detInput.height} input; wrong or incompatible model?"
+                        }
+                        probMap = FloatArray(detInput.width * detInput.height)
+                        val detBuf = detOut.floatBuffer
+                        detBuf.rewind()
+                        detBuf.get(probMap)
+                    } finally {
+                        detOut.close()
                     }
-                    probMap = FloatArray(detInput.width * detInput.height)
-                    val detBuf = detOut.floatBuffer
-                    detBuf.rewind()
-                    detBuf.get(probMap)
                 } finally {
-                    detOut.close()
+                    detResult.close()
                 }
             } finally {
-                detResult.close()
+                detTensor.close()
             }
-        } finally {
-            detTensor.close()
+            rawBoxes = DetPostprocess.process(probMap, detInput.width, detInput.height, w, h)
         }
+        val boxes = BoxMerger.merge(rawBoxes, w.coerceAtLeast(1), h.coerceAtLeast(1))
 
-        val boxesMap = DetPostprocess.process(probMap, detInput.width, detInput.height, w, h)
-
-        val sorted = boxesMap.sortedWith(readingOrderComparator())
+        val sorted = boxes.sortedWith(readingOrderComparator())
 
         val lines = mutableListOf<OcrLine>()
         for (box in sorted) {
@@ -160,7 +173,185 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
             elapsedMs = System.currentTimeMillis() - started,
             imageWidth = w,
             imageHeight = h,
+            detBoxes = rawBoxes,
         )
+    }
+
+    fun detectBoxes(bitmap: Bitmap, config: OcrConfig): List<BoundingBox> =
+        gate.enter { synchronized(lock) { detectBoxesLocked(bitmap, config) } }
+
+    private fun detectBoxesLocked(bitmap: Bitmap, config: OcrConfig): List<BoundingBox> {
+        ensureSessions()
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = IntArray(w * h)
+        if (w > 0 && h > 0) bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        val detInput = DetPreprocess.preprocess(pixels, w.coerceAtLeast(1), h.coerceAtLeast(1), config.detLongSide)
+        val e = env!!
+        val detTensor = OnnxTensor.createTensor(
+            e,
+            FloatBuffer.wrap(detInput.data),
+            longArrayOf(1, 3, detInput.height.toLong(), detInput.width.toLong()),
+        )
+        val probMap: FloatArray
+        try {
+            val detResult = detSession!!.run(mapOf("x" to detTensor))
+            try {
+                val detOut = detResult.get(0) as OnnxTensor
+                try {
+                    val shape = detOut.info.shape
+                    check(shape.size == 4 &&
+                        shape[0] == 1L && shape[1] == 1L &&
+                        shape[2] == detInput.height.toLong() &&
+                        shape[3] == detInput.width.toLong()
+                    ) {
+                        "det output shape ${shape.joinToString()} does not match the " +
+                            "${detInput.width}x${detInput.height} input; wrong or incompatible model?"
+                    }
+                    probMap = FloatArray(detInput.width * detInput.height)
+                    val detBuf = detOut.floatBuffer
+                    detBuf.rewind()
+                    detBuf.get(probMap)
+                } finally {
+                    detOut.close()
+                }
+            } finally {
+                detResult.close()
+            }
+        } finally {
+            detTensor.close()
+        }
+        return DetPostprocess.process(probMap, detInput.width, detInput.height, w, h)
+    }
+
+    fun probeConfidence(bitmap: Bitmap, box: BoundingBox, rotationDegrees: Int): Float =
+        gate.enter { synchronized(lock) { probeConfidenceLocked(bitmap, box, rotationDegrees) } }
+
+    private fun probeConfidenceLocked(bitmap: Bitmap, box: BoundingBox, rotationDegrees: Int): Float {
+        ensureSessions()
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return 0f
+
+        // Clamp box to bitmap bounds.
+        val left = box.left.coerceIn(0, w)
+        val top = box.top.coerceIn(0, h)
+        val right = box.right.coerceIn(0, w)
+        val bottom = box.bottom.coerceIn(0, h)
+        val cw = right - left
+        val ch = bottom - top
+        if (cw <= 0 || ch <= 0) return 0f
+
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        val cropPixels = RecPreprocess.crop(pixels, w, h, left, top, cw, ch)
+        if (cropPixels.isEmpty()) return 0f
+
+        // Rotate the crop by rotationDegrees (0/90/180/270 CW).
+        val (rotatedPixels, rotatedW, rotatedH) = rotateCrop(cropPixels, cw, ch, rotationDegrees)
+
+        // Preprocess WITHOUT auto-rotate to avoid double-rotation hazard.
+        // The brief says: "bypass preprocessLine's own auto-rotate for the probe path".
+        val recInput = preprocessLineNoAutoRotate(rotatedPixels, rotatedW, rotatedH) ?: return 0f
+
+        val e = env!!
+        val recTensor = OnnxTensor.createTensor(
+            e,
+            FloatBuffer.wrap(recInput.data),
+            longArrayOf(1, 3, recInput.height.toLong(), recInput.width.toLong()),
+        )
+        try {
+            val recResult = recSession!!.run(mapOf("x" to recTensor))
+            try {
+                val recOut = recResult.get(0) as OnnxTensor
+                try {
+                    val recBuf = recOut.floatBuffer
+                    recBuf.rewind()
+                    val shape = recOut.info.shape
+                    val timesteps = if (shape.size >= 2) shape[1].toInt() else 0
+                    val classes = if (shape.size >= 3) shape[2].toInt() else 0
+                    if (timesteps <= 0 || classes <= 0) return 0f
+                    val logits = FloatArray(timesteps * classes)
+                    recBuf.get(logits)
+                    val decoded = (decoder!!).decode(logits, timesteps)
+                    if (decoded.text.isEmpty()) return 0f
+                    return decoded.confidence / 100f
+                } finally {
+                    recOut.close()
+                }
+            } finally {
+                recResult.close()
+            }
+        } finally {
+            recTensor.close()
+        }
+    }
+
+    private fun rotateCrop(pixels: IntArray, width: Int, height: Int, degrees: Int): Triple<IntArray, Int, Int> {
+        val normalized = ((degrees % 360) + 360) % 360
+        return when (normalized) {
+            0 -> Triple(pixels, width, height)
+            90 -> {
+                // 90° CW: (x, y) -> (height-1-y, x)
+                val out = IntArray(width * height)
+                for (y in 0 until height) {
+                    for (x in 0 until width) {
+                        out[x * height + (height - 1 - y)] = pixels[y * width + x]
+                    }
+                }
+                Triple(out, height, width)
+            }
+            180 -> {
+                // 180°: (x, y) -> (width-1-x, height-1-y)
+                val out = IntArray(width * height)
+                for (y in 0 until height) {
+                    for (x in 0 until width) {
+                        out[(height - 1 - y) * width + (width - 1 - x)] = pixels[y * width + x]
+                    }
+                }
+                Triple(out, width, height)
+            }
+            270 -> {
+                // 270° CW (= 90° CCW): (x, y) -> (y, width-1-x)
+                val out = IntArray(width * height)
+                for (y in 0 until height) {
+                    for (x in 0 until width) {
+                        out[(width - 1 - x) * height + y] = pixels[y * width + x]
+                    }
+                }
+                Triple(out, height, width)
+            }
+            else -> Triple(pixels, width, height)
+        }
+    }
+
+    private fun preprocessLineNoAutoRotate(pixels: IntArray, width: Int, height: Int): TensorInput? {
+        if (width <= 0 || height <= 0 || pixels.isEmpty()) return null
+        val w = width
+        val h = height
+        val gray = IntArray(w * h)
+        for (i in 0 until w * h) {
+            val p = if (i < pixels.size) pixels[i] else 0
+            val r = (p shr 16) and 0xFF
+            val g = (p shr 8) and 0xFF
+            val b = p and 0xFF
+            gray[i] = (r * 299 + g * 587 + b * 114) / 1000
+        }
+        val targetWidth = (RecPreprocess.REC_HEIGHT * w + h - 1) / h
+        if (targetWidth > RecPreprocess.REC_MAX_WIDTH) return null
+        if (targetWidth <= 0) return null
+        val resized = DetPreprocess.bilinearResizeChannel(gray, w, h, targetWidth, RecPreprocess.REC_HEIGHT)
+        val data = FloatArray(3 * targetWidth * RecPreprocess.REC_HEIGHT)
+        val plane = targetWidth * RecPreprocess.REC_HEIGHT
+        for (i in 0 until plane) {
+            val v = resized[i] / 255f
+            val n = (v - 0.5f) / 0.5f
+            data[0 * plane + i] = n
+            data[1 * plane + i] = n
+            data[2 * plane + i] = n
+        }
+        return TensorInput(data, targetWidth, RecPreprocess.REC_HEIGHT)
     }
 
     override fun close() {
