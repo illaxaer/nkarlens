@@ -66,8 +66,13 @@ class RotationGateTest {
         assertEquals(90, decide(boxes, prober).angle)
     }
 
+    /**
+     * Contract test: OcrEngine.probeConfidence returns values on the CtcDecoder 0..100 scale
+     * (NOT 0..1). FLIP_MARGIN = 8f is on this same scale. With asis=56 and flip=65 the
+     * difference is 9 > 8, so the gate must return angle=180.
+     */
     @Test
-    fun flip_180() {
+    fun flip_180_contract_on_0_to_100_scale() {
         val boxes = listOf(wide(100), wide(200), wide(300))
         val prober = FakeProber(mapOf(0 to 56f, 180 to 65f))
         assertEquals(180, decide(boxes, prober).angle)

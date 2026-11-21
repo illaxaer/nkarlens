@@ -74,20 +74,22 @@ std::string translateText(Handle& handle, const std::string& text) {
         throw std::runtime_error("SentencePiece source encode failed: " + status.ToString());
     }
     const size_t sourceTokenCount = tokens.size();
+
+    // Per-pack source-token cap (decode.txt max_source_tokens). When set, truncate
+    // the RAW encoded tokens BEFORE appending the source tag and </s>, so the
+    // sentinel tokens are always present (matching the Python reference in
+    // nllb_corpus.py:60-61: spm.encode(text)[:400] then [SRC_TAG] + toks + ["</s>"]).
+    // Budget = exactly max_source_tokens raw source tokens; tag+eos are additional.
+    if (handle.max_source_tokens > 0 &&
+        static_cast<int>(tokens.size()) > handle.max_source_tokens) {
+        tokens.resize(static_cast<size_t>(handle.max_source_tokens));
+    }
+
     if (handle.nllb_mode) {
         tokens.insert(tokens.begin(), handle.source_tag);
     }
     if (handle.append_source_eos) {
         tokens.emplace_back("</s>");
-    }
-
-    // Per-pack source-token cap (decode.txt max_source_tokens). When set, trim
-    // the rightmost tokens so the model never sees a longer sequence than the
-    // pack was tuned for. Truncation is applied AFTER appending the source tag
-    // and </s> so those sentinel tokens are also covered by the cap.
-    if (handle.max_source_tokens > 0 &&
-        static_cast<int>(tokens.size()) > handle.max_source_tokens) {
-        tokens.resize(static_cast<size_t>(handle.max_source_tokens));
     }
 
     ctranslate2::TranslationOptions options;

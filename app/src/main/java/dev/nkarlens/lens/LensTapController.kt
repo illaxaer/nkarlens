@@ -40,6 +40,8 @@ class LensTapController(
         fun getBlockTranslator(): BlockTranslator?
         /** Cold-start the translator if it hasn't been loaded yet. Safe to call repeatedly. */
         suspend fun ensureTranslator()
+        /** F3: record a completed translation in the carry map (key = normalized text). */
+        fun carryTranslation(normalizedText: String, translation: String) {}
     }
 
     fun markBusy(item: LensOverlayItem) {
@@ -47,8 +49,12 @@ class LensTapController(
     }
 
     fun translateAsync(item: LensOverlayItem, target: Language): Job = scope.launch {
+        // Capture the expected text key at the time of the tap. When the frame rebuilds
+        // before the translation returns, the item at the same positional id may now carry
+        // different text — in that case we must NOT attach the stale translation to it.
+        val expectedKey = TextNormalizer.toSingleLine(item.originalText)
         try {
-            // Ensure the translator is loaded before looking it up. The VM's ensureTranslator
+            // Ensure the translator is loaded before lookinging it up. The VM's ensureTranslator
             // handles its own mutex; we call it outside engineMutex.withLock to avoid nesting.
             state.ensureTranslator()
             val translator = state.getBlockTranslator()
@@ -69,7 +75,24 @@ class LensTapController(
                     )
                 }
             }
-            state.setState(LensStateBuilder.applyTranslation(state.getState(), translated))
+            // Verify that the item at this id still has the same text before applying.
+            val current = state.getState()
+            val currentItem = current.items.firstOrNull { it.id == item.id }
+            val currentKey = currentItem?.let { TextNormalizer.toSingleLine(it.originalText) }
+            if (currentKey != expectedKey) {
+                // Text at this position changed while translation was in flight.
+                // Discard the result — applying it would show a translation for the wrong text.
+                state.setState(LensStateBuilder.clearTranslating(current, item.id))
+                AppLog.i("LENS", "tap result discarded: text changed at id=${item.id} " +
+                    "(expected '${expectedKey.take(20)}', got '${currentKey?.take(20)}')")
+                return@launch
+            }
+            state.setState(LensStateBuilder.applyTranslation(current, translated))
+            // F3: record in carry so the translation survives the next frame rebuild.
+            state.carryTranslation(
+                TextNormalizer.toSingleLine(item.originalText),
+                translated.translation,
+            )
         } catch (e: CancellationException) {
             state.setState(LensStateBuilder.clearTranslating(state.getState(), item.id))
             throw e

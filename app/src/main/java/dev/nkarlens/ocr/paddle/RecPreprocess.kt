@@ -21,15 +21,9 @@ object RecPreprocess {
     }
 
     fun rotateCw(pixels: IntArray, width: Int, height: Int): Pair<IntArray, Pair<Int, Int>> {
-        // 90 degrees clockwise: (w,h) -> (h,w)
-        val out = IntArray(width * height)
-        for (y in 0 until height) {
-            for (x in 0 until width) {
-                // new coord: (height-1-y, x) in new? use formula: new[y'=x][x'=height-1-y]
-                out[x * height + (height - 1 - y)] = pixels[y * width + x]
-            }
-        }
-        return Pair(out, Pair(height, width))
+        // F9.2: delegate to CropRotator.rotate(90) for identical behaviour with one source of truth.
+        val (rotated, newW, newH) = dev.nkarlens.ocr.CropRotator.rotate(pixels, width, height, 90)
+        return Pair(rotated, Pair(newW, newH))
     }
 
     fun preprocessLine(pixels: IntArray, width: Int, height: Int, autoRotate: Boolean = true): TensorInput? {

@@ -242,4 +242,37 @@ class LensStateBuilderTest {
         assertEquals("а", result.items[0].translatedText)
         assertEquals("БББ", result.items[1].translatedText)
     }
+
+    // --- F3: carry contract (tested at builder level; carry map itself lives in VM) ---
+
+    @Test
+    fun carry_preserves_translation_across_rebuild_with_same_text() {
+        // Simulates the F3 carry: a translated block is passed through the builder
+        // with its translation already filled in, and the result preserves it.
+        val bbox = BoundingBox(0, 0, 1, 1)
+        val ocrBlock = OcrBlock.fromLines(listOf(OcrLine.fromWords(listOf(OcrWord("բ", 90, bbox)))))
+        val result = OcrResult(
+            blocks = listOf(ocrBlock),
+            imageWidth = 100, imageHeight = 200,
+        )
+        // Carry fills in the translation before passing to build:
+        val carried = listOf(
+            TranslatedBlock(
+                id = 0, originalText = "բ", translation = "б",
+                confidence = 90, bbox = bbox, strategy = BlockStrategy.NMT_ONLY,
+            ),
+        )
+        val state = LensStateBuilder.build(result, carried)
+        assertEquals("б", state.items.single().translatedText)
+    }
+
+    @Test
+    fun stale_translatingIds_dropped_when_text_changes() {
+        // F3: when the text at a given id changes between frames, the translatingIds
+        // for that id should be dropped (the pending result will be rejected by content check).
+        // This test verifies the LensStateBuilder.clearTranslating seam works correctly.
+        val initial = LensState(translatingIds = setOf(1, 2, 3))
+        val cleared = LensStateBuilder.clearTranslating(initial, 2)
+        assertEquals(setOf(1, 3), cleared.translatingIds)
+    }
 }

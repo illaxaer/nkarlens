@@ -592,6 +592,7 @@ class MainActivity : AppCompatActivity() {
                 .build()
             val analyzer = dev.nkarlens.lens.FrameAnalyzer(
                 onFrame = { bitmap -> viewModel.processLensFrame(bitmap) },
+                onCapture = { bitmap -> viewModel.processCapturedFrame(bitmap) },
             )
             frameAnalyzer = analyzer
             imageAnalysis.setAnalyzer(executor, analyzer)

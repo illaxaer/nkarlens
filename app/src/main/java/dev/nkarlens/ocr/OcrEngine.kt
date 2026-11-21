@@ -20,5 +20,9 @@ interface OcrEngine : Closeable {
 
     fun detectBoxes(bitmap: Bitmap, config: OcrConfig): List<BoundingBox> = emptyList()
 
+    /**
+     * Returns the mean recognition confidence for [box] at [rotationDegrees],
+     * on the CtcDecoder scale 0..100 (NOT 0..1).
+     */
     fun probeConfidence(bitmap: Bitmap, box: BoundingBox, rotationDegrees: Int): Float = 0f
 }

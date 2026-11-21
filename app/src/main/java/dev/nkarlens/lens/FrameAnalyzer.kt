@@ -7,6 +7,7 @@ import androidx.camera.core.ImageProxy
 
 class FrameAnalyzer(
     private val onFrame: (Bitmap) -> Boolean,
+    private val onCapture: ((Bitmap) -> Unit)? = null,
     private val throttle: OcrThrottle = OcrThrottle(),
     private val changeDetector: FrameChangeDetector = FrameChangeDetector(),
 ) : ImageAnalysis.Analyzer {
@@ -14,7 +15,7 @@ class FrameAnalyzer(
     @Volatile
     private var captureRequested = false
 
-    /** Forces the next delivered frame through the gates (manual shutter). */
+    /** Forces the next delivered frame through the capture path (full translation). */
     fun requestCapture() {
         captureRequested = true
     }
@@ -46,10 +47,17 @@ class FrameAnalyzer(
                 if (result !== bitmap) bitmap.recycle()
                 result
             }
-            val accepted = onFrame(rotated)
-            if (accepted) {
+            if (manual && onCapture != null) {
+                // F4: captured frames go through the full-translation path, not the live Lens path.
+                onCapture(rotated)
                 changeDetector.commit(grid)
-                if (manual) throttle.forceAcquire()
+                throttle.forceAcquire()
+            } else {
+                val accepted = onFrame(rotated)
+                if (accepted) {
+                    changeDetector.commit(grid)
+                    if (manual) throttle.forceAcquire()
+                }
             }
         } finally {
             image.close()

@@ -5,6 +5,7 @@ import dev.nkarlens.ocr.BoundingBox
 
 /**
  * Probes recognition confidence of a box at a given rotation.
+ * Scale: 0..100 (CtcDecoder confidence, NOT 0..1).
  * Implemented on top of OcrEngine.probeConfidence; 90 means clockwise.
  */
 interface RotationProber {
@@ -73,6 +74,8 @@ class RotationGate {
         fun isTall(box: BoundingBox, imgW: Int): Boolean =
             box.height > TALL_H_OVER_W * box.width && box.width < TALL_W_FRAC * imgW
         const val PROBE_TOP = 3
+        // FLIP_MARGIN is on the 0..100 CtcDecoder confidence scale (OcrEngine.probeConfidence).
+        // A flip is accepted only when flipConf exceeds asisConf by strictly more than this.
         const val FLIP_MARGIN = 8f
         const val WIDE_W_OVER_H = 1.5f
         const val WIDE_H_FRAC = 0.12f

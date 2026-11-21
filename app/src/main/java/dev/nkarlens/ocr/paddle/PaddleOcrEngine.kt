@@ -62,17 +62,23 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
         }
     }
 
-    override fun recognize(bitmap: Bitmap, config: OcrConfig): OcrResult =
-        gate.enter { synchronized(lock) { recognizeLocked(bitmap, config, null) } }
+    override fun recognize(bitmap: Bitmap, config: OcrConfig): OcrResult {
+        val (result, perfLog) = gate.enter { synchronized(lock) { recognizeLocked(bitmap, config, null) } }
+        AppLog.i("OcrPerf", perfLog)
+        return result
+    }
 
-    override fun recognize(bitmap: Bitmap, config: OcrConfig, precomputedBoxes: List<BoundingBox>): OcrResult =
-        gate.enter { synchronized(lock) { recognizeLocked(bitmap, config, precomputedBoxes) } }
+    override fun recognize(bitmap: Bitmap, config: OcrConfig, precomputedBoxes: List<BoundingBox>): OcrResult {
+        val (result, perfLog) = gate.enter { synchronized(lock) { recognizeLocked(bitmap, config, precomputedBoxes) } }
+        AppLog.i("OcrPerf", perfLog)
+        return result
+    }
 
     private fun recognizeLocked(
         bitmap: Bitmap,
         config: OcrConfig,
         precomputedBoxes: List<BoundingBox>?,
-    ): OcrResult {
+    ): Pair<OcrResult, String> {
         ensureSessions()
         val started = System.currentTimeMillis()
         val wallStart = SystemClock.elapsedRealtime()
@@ -139,13 +145,12 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
         val blocks = BlockSegmenter.segment(processed, w.coerceAtLeast(1), h.coerceAtLeast(1))
         val recMs = SystemClock.elapsedRealtime() - recStart
         val totalMs = SystemClock.elapsedRealtime() - wallStart
-        AppLog.i(
-            "OcrPerf",
-            "det=${detMs}ms merge=${mergeMs}ms rec=${recMs}ms total=${totalMs}ms " +
-                "rawBoxes=${rawBoxes.size} boxes=${boxes.size} lines=${lines.size} " +
-                "${w}x${h}",
-        )
-        return OcrResult(
+        // F9.4: build the log message here but return it to the caller for logging
+        // AFTER the synchronized block exits (so the critical section is not held during I/O).
+        val perfLog = "det=${detMs}ms merge=${mergeMs}ms rec=${recMs}ms total=${totalMs}ms " +
+            "rawBoxes=${rawBoxes.size} boxes=${boxes.size} lines=${lines.size} " +
+            "${w}x${h}"
+        return Pair(OcrResult(
             lines = processed,
             blocks = blocks,
             engineName = name,
@@ -153,7 +158,7 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
             imageWidth = w,
             imageHeight = h,
             detBoxes = rawBoxes,
-        )
+        ), perfLog)
     }
 
     override fun detectBoxes(bitmap: Bitmap, config: OcrConfig): List<BoundingBox> =
@@ -234,9 +239,8 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
         val ch = bottom - top
         if (cw <= 0 || ch <= 0) return 0f
 
-        val pixels = IntArray(w * h)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        val cropPixels = RecPreprocess.crop(pixels, w, h, left, top, cw, ch)
+        val cropPixels = IntArray(cw * ch)
+        bitmap.getPixels(cropPixels, 0, cw, left, top, cw, ch)
         if (cropPixels.isEmpty()) return 0f
 
         // Rotate the crop by rotationDegrees (0/90/180/270 CW).
@@ -268,7 +272,7 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
                     recBuf.get(logits)
                     val decoded = (decoder!!).decode(logits, timesteps)
                     if (decoded.text.isEmpty()) return 0f
-                    return decoded.confidence / 100f
+                    return decoded.confidence.toFloat()
                 } finally {
                     recOut.close()
                 }

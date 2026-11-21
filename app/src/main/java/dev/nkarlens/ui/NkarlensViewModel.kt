@@ -85,6 +85,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     private var lastTranslateMs = 0L
     private val parser = ReceiptParser()
     private val blockInputs = mutableListOf<BlockInput>()
+    @Volatile
     private var blockTranslator: BlockTranslator? = BlockTranslator(translator = null)
 
     fun analyze(uri: Uri) {
@@ -106,9 +107,12 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
 
                 // Rotation gate: detect boxes, decide angle, rotate if needed.
                 // Runs once per analyze(); the decision is cached in rotationDegrees.
+                // F6: gate block is wrapped so that any exception/cancellation recycles
+                // `loaded` (and any intermediate `rotated`) before rethrowing.
                 var bitmapForDisplay = loaded
                 var rotationAngle = 0
                 var gateDetBoxes: List<dev.nkarlens.ocr.BoundingBox>? = null
+                try {
                 if (ROTATION_GATE_ENABLED) {
                     val engineForGate = ensureOcrEngine()
                     if (engineForGate != null) {
@@ -164,6 +168,14 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 } else {
                     AppLog.i("OcrPerf", "gate=no (disabled)")
                 }
+                } catch (e: CancellationException) {
+                    // F6: recycle loaded (if not already recycled by the rotate path) before rethrow.
+                    if (!loaded.isRecycled) loaded.recycle()
+                    throw e
+                } catch (e: Exception) {
+                    if (!loaded.isRecycled) loaded.recycle()
+                    throw e
+                }
 
                 val previous = sourceBitmap
                 sourceBitmap = bitmapForDisplay
@@ -184,11 +196,14 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 val engine = ensureOcrEngine() ?: return@launchAnalysis
                 val result = withContext(Dispatchers.Default) {
                     val precomputed = gateDetBoxes
-                    if (precomputed != null) {
+                    if (precomputed != null && precomputed.isNotEmpty()) {
                         // angle==0 path: reuse the det boxes from the gate (no double detection).
+                        // F8: guard against an empty precomputed list — fall through to fresh
+                        // detection rather than calling recognize with empty boxes (which would
+                        // yield no text from a hypothetical default-interface engine).
                         engine.recognize(bitmapForDisplay, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE), precomputed)
                     } else {
-                        // Rotated bitmap or gate disabled: fresh detection on the displayed image.
+                        // Rotated bitmap, gate disabled, or empty precomputed: fresh detection.
                         engine.recognize(bitmapForDisplay, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE))
                     }
                 }
@@ -331,6 +346,12 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     // Task 8: live Lens path now does OCR only; translation runs on tap (translateLensBlock).
     // No BlockTranslator calls here. Returns false when a previous lens job is still running;
     // the frame is dropped (and recycled) so slow translation is never cancelled mid-flight.
+    //
+    // F3: translation carry — completed tap translations are preserved across frame rebuilds
+    // by matching on normalized text content (not positional id). The carry map is pruned to
+    // only include texts present in the current frame so it doesn't grow unboundedly.
+    private val translationCarry = mutableMapOf<String, String>()
+
     fun processLensFrame(bitmap: Bitmap): Boolean {
         if (jobs.isLensActive) {
             bitmap.recycle()
@@ -365,8 +386,6 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 // Task 8: no live NMT — recognition-only. Build overlay items from the OCR
                 // result with untranslated text (translatedText falls back to originalText
                 // when translation is blank). The user taps to translate on demand.
-                // Any in-flight tap translations keep their translatingIds; new frames
-                // preserve them through the rebuild.
                 val properFlags = result.blocks.map { properNounDetector.isProperNoun(it.text) }
                 val untranslated = result.blocks.mapIndexed { index, ocrBlock ->
                     TranslatedBlock(
@@ -379,16 +398,50 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         isProperNoun = properFlags[index],
                     )
                 }
+
+                // F3: carry translations from the previous frame. Match by normalized text
+                // so a translation for "Բարև" stays attached even if the frame rebuilt and
+                // the block moved to a different id. Prune carry entries not in this frame.
+                val carryKeys = mutableSetOf<String>()
+                val carried = untranslated.map { block ->
+                    val key = TextNormalizer.toSingleLine(block.originalText)
+                    val carriedTranslation = translationCarry[key]
+                    if (carriedTranslation != null) {
+                        carryKeys.add(key)
+                        block.copy(translation = carriedTranslation)
+                    } else {
+                        block
+                    }
+                }
+
+                // F3: drop translatingIds whose text changed (the pending translation
+                // will be discarded by LensTapController when it returns).
+                val previousItems = _lensState.value.items
+                val previousTextById = previousItems.associate { it.id to TextNormalizer.toSingleLine(it.originalText) }
+                val staleIds = mutableSetOf<Int>()
+                for (block in carried) {
+                    val prevText = previousTextById[block.id]
+                    val newText = TextNormalizer.toSingleLine(block.originalText)
+                    if (prevText != null && prevText != newText) {
+                        staleIds.add(block.id)
+                    }
+                }
+                val liveTranslatingIds = _lensState.value.translatingIds - staleIds
+
                 val built = LensStateBuilder.build(
                     result,
-                    untranslated,
-                    translatingIds = _lensState.value.translatingIds,
+                    carried,
+                    translatingIds = liveTranslatingIds,
                 )
                 _lensState.value = built.copy(busy = false)
+
+                // Prune carry: keep only keys present in the current frame.
+                translationCarry.keys.retainAll(carryKeys)
+
                 AppLog.i(
                     "JOB",
                     "lens done ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
-                        "blocks=${result.blocks.size} (recognition only, NMT on tap)",
+                        "blocks=${result.blocks.size} carry=${carryKeys.size} (recognition only, NMT on tap)",
                 )
             } catch (e: CancellationException) {
                 _lensState.value = _lensState.value.copy(busy = false)
@@ -411,11 +464,102 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
+     * F4: full translation of a stop-frame capture. Recognizes with the Lens config (960),
+     * runs NMT on every block under engineMutex (same discipline as the photo path),
+     * and emits a LensState with all translations ready. busy=true during translation.
+     */
+    fun processCapturedFrame(bitmap: Bitmap) {
+        if (jobs.isLensActive) {
+            bitmap.recycle()
+            return
+        }
+        jobs.launchLens {
+            _lensState.value = _lensState.value.copy(busy = true, error = null)
+            try {
+                val engine = ensureOcrEngine()
+                if (engine == null) {
+                    _lensState.value = _lensState.value.copy(busy = false)
+                    return@launchLens
+                }
+                val result = withContext(Dispatchers.Default) {
+                    engine.recognize(bitmap, OcrConfig(detLongSide = 960))
+                }
+
+                if (result.blocks.isEmpty()) {
+                    _lensState.value = _lensState.value.copy(
+                        busy = false,
+                        rotationHint = LensStateBuilder.isSideways(
+                            result.detBoxes, result.imageWidth, result.imageHeight,
+                        ),
+                    )
+                    return@launchLens
+                }
+
+                ensureTranslator()
+                val target = _state.value?.language ?: Language.RU
+                val properFlags = result.blocks.map { properNounDetector.isProperNoun(it.text) }
+                val translated = withContext(Dispatchers.Default) {
+                    engineMutex.withLock {
+                        val active = blockTranslator ?: BlockTranslator(translator = null)
+                        result.blocks.mapIndexed { index, ocrBlock ->
+                            active.translate(
+                                id = index,
+                                text = TextNormalizer.normalize(ocrBlock.text),
+                                confidence = ocrBlock.confidence,
+                                bbox = ocrBlock.bbox,
+                                target = target,
+                                receiptContext = false,
+                                isProperNoun = properFlags[index],
+                            )
+                        }
+                    }
+                }
+
+                // Record all translations in the carry so subsequent frames preserve them.
+                for (block in translated) {
+                    if (block.translation.isNotBlank()) {
+                        translationCarry[TextNormalizer.toSingleLine(block.originalText)] = block.translation
+                    }
+                }
+
+                val built = LensStateBuilder.build(
+                    result,
+                    translated,
+                    translatingIds = emptySet(),
+                )
+                _lensState.value = built.copy(busy = false)
+                AppLog.i(
+                    "JOB",
+                    "capture done ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
+                        "blocks=${result.blocks.size} target=$target (full NMT)",
+                )
+            } catch (e: CancellationException) {
+                _lensState.value = _lensState.value.copy(busy = false)
+                throw e
+            } catch (e: OutOfMemoryError) {
+                _lensState.value = _lensState.value.copy(
+                    busy = false,
+                    error = app.getString(R.string.error_image_too_large),
+                )
+            } catch (e: Exception) {
+                _lensState.value = _lensState.value.copy(
+                    busy = false,
+                    error = app.getString(R.string.lens_camera_error),
+                )
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+
+    /**
      * Task 8: tap-to-translate entry point. The busy indicator is flipped synchronously on
      * the caller thread (< 100 ms to visible response) before any background work starts.
      * The actual translation runs on Default dispatcher under engineMutex.
      */
     fun translateLensBlock(item: LensOverlayItem) {
+        // F9.1: ignore repeat tap while this id is already translating (no duplicate job).
+        if (item.id in _lensState.value.translatingIds) return
         // Lazy-init the tap controller so the testable LensTapController seam is reused.
         val controller = lensTapController
             ?: LensTapController(lensStateAccessor, engineMutex, viewModelScope).also {
@@ -437,6 +581,11 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         override suspend fun ensureTranslator() {
             // Reuses the VM's own ensureTranslator — same mutex discipline the photo flow uses.
             this@NkarlensViewModel.ensureTranslator()
+        }
+        override fun carryTranslation(normalizedText: String, translation: String) {
+            if (translation.isNotBlank()) {
+                translationCarry[normalizedText] = translation
+            }
         }
     }
 
