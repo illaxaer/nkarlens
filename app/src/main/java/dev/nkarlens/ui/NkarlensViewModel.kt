@@ -83,6 +83,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     private var ocrResult: OcrResult? = null
     @Volatile
     private var currentReceiptContext = false
+    // DF3: captureInFlight dedupes the shutter tap. The lens job coordinator
+    // already cancels any running live-OCR job when a new one starts, and
+    // processLensFrame has its own jobs.isLensActive guard for live frames,
+    // so the old `if (jobs.isLensActive)` pre-guard in processCapturedFrame
+    // silently dropped most shutter taps. captureInFlight is the only
+    // dedupe we need.
+    @Volatile private var captureInFlight = false
     private var lastTranslateMs = 0L
     private val parser = ReceiptParser()
     private val blockInputs = mutableListOf<BlockInput>()
@@ -475,12 +482,19 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
      * and emits a LensState with all translations ready. busy=true during translation.
      */
     fun processCapturedFrame(bitmap: Bitmap) {
-        if (jobs.isLensActive) {
+        // DF3: drop repeat shutter taps while a capture is already running.
+        // The live-frame guard is gone — launchLens cancels the in-flight
+        // live-OCR job, and processLensFrame has its own isLensActive guard,
+        // so a live frame arriving mid-capture is discarded there instead.
+        if (captureInFlight) {
             bitmap.recycle()
             return
         }
+        captureInFlight = true
+        // DF3: busy=true on the caller thread so the indicator appears before
+        // launchLens schedules the coroutine. StateFlow.value is thread-safe.
+        _lensState.value = _lensState.value.copy(busy = true, error = null)
         jobs.launchLens {
-            _lensState.value = _lensState.value.copy(busy = true, error = null)
             try {
                 val engine = ensureOcrEngine()
                 if (engine == null) {
@@ -554,6 +568,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 )
             } finally {
                 bitmap.recycle()
+                captureInFlight = false
             }
         }
     }

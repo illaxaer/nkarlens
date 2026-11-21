@@ -79,6 +79,7 @@
     <string name="lens_torch_off">Вспышка выключена</string>
     <string name="lens_shutter">Снимок</string>
     <string name="lens_translating">переводится…</string>
+    <string name="lens_capture_busy">Стоп-кадр: распознаю и перевожу…</string>
     <string name="selection_toggle_lat">латиница</string>
     <string name="selection_toggle_ru">русский</string>
     <string name="selection_speak">Прослушать</string>

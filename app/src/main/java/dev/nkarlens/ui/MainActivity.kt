@@ -183,11 +183,19 @@ class MainActivity : AppCompatActivity() {
                         state.rotationHint,
                         state.translatingIds,
                     )
-                    if (state.error != null) {
-                        binding.lensStatus.text = state.error
-                        binding.lensStatus.visibility = View.VISIBLE
-                    } else {
-                        binding.lensStatus.visibility = View.GONE
+                    // DF3: render the new busy indicator. Error wins over busy
+                    // (matches the previous "error takes priority" behaviour);
+                    // otherwise busy=true shows the capture-in-flight banner.
+                    when {
+                        state.error != null -> {
+                            binding.lensStatus.text = state.error
+                            binding.lensStatus.visibility = View.VISIBLE
+                        }
+                        state.busy -> {
+                            binding.lensStatus.text = getString(R.string.lens_capture_busy)
+                            binding.lensStatus.visibility = View.VISIBLE
+                        }
+                        else -> binding.lensStatus.visibility = View.GONE
                     }
                 }
             }
