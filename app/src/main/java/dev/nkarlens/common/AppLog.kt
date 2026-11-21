@@ -57,8 +57,11 @@ object AppLog {
         } else {
             formatLine(target.now(), level, tag, message)
         }
-        target.append(block)
-        mirror(level, tag, block)
+        // Логгер не имеет права ронять приложение: полный диск, битый
+        // filesDir или падающее зеркало глотаются; строка остаётся хотя бы
+        // в logcat, если файл недоступен.
+        runCatching { target.append(block) }
+        runCatching { mirror(level, tag, block) }
     }
 
     /**

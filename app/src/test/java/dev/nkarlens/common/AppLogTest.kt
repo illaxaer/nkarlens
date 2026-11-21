@@ -38,6 +38,24 @@ class AppLogTest {
     }
 
     @Test
+    fun ioFailureNeverThrowsToCallerAndStillMirrors() {
+        // The dir path is occupied by a regular file: mkdirs() fails and
+        // every appendText() throws (the JVM stand-in for a full disk).
+        // A logger must never take down the host app, and the logcat
+        // mirror must still fire so the line is not lost entirely.
+        val blocker = folder.newFile("blocker")
+        val mirrored = mutableListOf<String>()
+        AppLog.init(
+            LogFileStore(blocker, "t.log", 100),
+        ) { level, tag, _ -> mirrored += "$level/$tag" }
+
+        AppLog.i("T", "line one")
+        AppLog.e("T", "line two", RuntimeException("boom"))
+
+        assertEquals(listOf("INFO/T", "ERROR/T"), mirrored)
+    }
+
+    @Test
     fun debugFilteredAtInfo() {
         val dir = folder.newFolder()
         AppLog.init(LogFileStore(dir, "f.log", 1_000_000))
