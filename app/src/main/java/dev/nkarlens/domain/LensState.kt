@@ -19,4 +19,5 @@ data class LensState(
     val frameHeight: Int = 0,
     val busy: Boolean = false,
     val error: String? = null,
+    val rotationHint: Boolean = false,
 )

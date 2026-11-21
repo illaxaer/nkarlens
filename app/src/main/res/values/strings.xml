@@ -71,6 +71,7 @@
     <string name="lens_mode_on">Режим Lens</string>
     <string name="lens_permission_denied">Нет доступа к камере — режим Lens недоступен</string>
     <string name="lens_camera_error">Камера недоступна</string>
+    <string name="lens_rotate_hint">Поверните камеру</string>
     <string name="lens_starting">Запуск камеры…</string>
     <string name="lens_exit">Список</string>
     <string name="lens_torch">Вспышка</string>

@@ -9,6 +9,8 @@ import dev.nkarlens.ocr.OcrLine
 import dev.nkarlens.ocr.OcrResult
 import dev.nkarlens.ocr.OcrWord
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LensStateBuilderTest {
@@ -64,5 +66,66 @@ class LensStateBuilderTest {
     @Test
     fun emptyResultReturnsDefaults() {
         assertEquals(LensState(), LensStateBuilder.build(OcrResult(), emptyList()))
+    }
+
+    private val imgW = 1000
+    private val imgH = 1000
+
+    /** Vertical column: h=200 > 1.8w, w=60 < 0.25*imgW. */
+    private fun tall(left: Int) = BoundingBox.of(left = left, top = 100, width = 60, height = 200)
+
+    /** Wide text line: w=300 > 1.5h, h=40 < 0.12*imgH. */
+    private fun wide(top: Int) = BoundingBox.of(left = 100, top = top, width = 300, height = 40)
+
+    private fun resultWith(detBoxes: List<BoundingBox>) = OcrResult(
+        blocks = listOf(OcrBlock.fromLines(listOf(OcrLine.fromWords(listOf(OcrWord("a", 90, BoundingBox(0, 0, 1, 1))))))),
+        imageWidth = imgW,
+        imageHeight = imgH,
+        detBoxes = detBoxes,
+    )
+
+    @Test
+    fun sidewaysDetBoxesSetRotationHint() {
+        val state = LensStateBuilder.build(resultWith(listOf(tall(10), tall(200))), emptyList())
+        assertTrue(state.rotationHint)
+    }
+
+    @Test
+    fun sidewaysHintIsSetEvenWithoutRecognizedBlocks() {
+        val state = LensStateBuilder.build(
+            OcrResult(imageWidth = imgW, imageHeight = imgH, detBoxes = listOf(tall(10), tall(200))),
+            emptyList(),
+        )
+        assertTrue(state.rotationHint)
+        assertTrue(state.items.isEmpty())
+    }
+
+    @Test
+    fun wideDetBoxesDoNotSetRotationHint() {
+        val state = LensStateBuilder.build(resultWith(listOf(wide(10), wide(60), wide(110))), emptyList())
+        assertFalse(state.rotationHint)
+    }
+
+    @Test
+    fun noDetBoxesDoNotSetRotationHint() {
+        assertFalse(LensStateBuilder.build(resultWith(emptyList()), emptyList()).rotationHint)
+    }
+
+    @Test
+    fun singleTallBoxIsBelowMinTall() {
+        assertFalse(LensStateBuilder.build(resultWith(listOf(tall(10))), emptyList()).rotationHint)
+    }
+
+    @Test
+    fun tallShareBelowThresholdDoesNotSetRotationHint() {
+        // 2 tall of 10 boxes = 0.2 < TALL_SHARE 0.25
+        val boxes = listOf(tall(10), tall(200)) + List(8) { wide(10 + it * 50) }
+        assertFalse(LensStateBuilder.build(resultWith(boxes), emptyList()).rotationHint)
+    }
+
+    @Test
+    fun isSidewaysUsesRotationGateThresholds() {
+        assertTrue(LensStateBuilder.isSideways(listOf(tall(10), tall(200)), imgW, imgH))
+        assertFalse(LensStateBuilder.isSideways(listOf(wide(10), wide(60)), imgW, imgH))
     }
 }

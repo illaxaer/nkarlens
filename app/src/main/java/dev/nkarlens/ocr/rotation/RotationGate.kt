@@ -34,7 +34,7 @@ class RotationGate {
         prober: RotationProber,
         bitmap: Bitmap?,
     ): RotationDecision {
-        val tall = boxes.filter { it.height > TALL_H_OVER_W * it.width && it.width < TALL_W_FRAC * imgW }
+        val tall = boxes.filter { isTall(it, imgW) }
         val tallShare = if (boxes.isEmpty()) 0f else tall.size.toFloat() / boxes.size
 
         if (tall.size >= MIN_TALL && tallShare >= TALL_SHARE) {
@@ -69,6 +69,9 @@ class RotationGate {
         const val TALL_W_FRAC = 0.25f
         const val MIN_TALL = 2
         const val TALL_SHARE = 0.25f
+
+        fun isTall(box: BoundingBox, imgW: Int): Boolean =
+            box.height > TALL_H_OVER_W * box.width && box.width < TALL_W_FRAC * imgW
         const val PROBE_TOP = 3
         const val FLIP_MARGIN = 8f
         const val WIDE_W_OVER_H = 1.5f

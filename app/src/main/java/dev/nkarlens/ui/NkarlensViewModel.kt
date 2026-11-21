@@ -323,8 +323,15 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
 
                 if (result.blocks.isEmpty()) {
                     // Blurred/black start-up frames yield no text; keep the previous overlay
-                    // instead of blanking it.
-                    _lensState.value = _lensState.value.copy(busy = false)
+                    // instead of blanking it. The sideways hint still updates from det boxes.
+                    _lensState.value = _lensState.value.copy(
+                        busy = false,
+                        rotationHint = LensStateBuilder.isSideways(
+                            result.detBoxes,
+                            result.imageWidth,
+                            result.imageHeight,
+                        ),
+                    )
                     return@launchLens
                 }
 

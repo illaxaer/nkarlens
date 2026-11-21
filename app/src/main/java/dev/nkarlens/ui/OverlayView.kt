@@ -11,6 +11,7 @@ import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import dev.nkarlens.R
 import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.ocr.OcrWord
 import dev.nkarlens.text.ArmenianTransliterator
@@ -31,6 +32,7 @@ class OverlayView @JvmOverloads constructor(
     private var items: List<LensOverlayItem> = emptyList()
     private var frameWidth: Int = 0
     private var frameHeight: Int = 0
+    private var rotationHint: Boolean = false
 
     private val density = resources.displayMetrics.density
     private val cornerRadius = 8f * density
@@ -67,11 +69,22 @@ class OverlayView @JvmOverloads constructor(
         style = Paint.Style.FILL
         color = 0xCC000000.toInt()
     }
+    private val hintTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 16f * density
+        textAlign = Paint.Align.CENTER
+    }
 
-    fun setItems(items: List<LensOverlayItem>, frameWidth: Int, frameHeight: Int) {
+    fun setItems(
+        items: List<LensOverlayItem>,
+        frameWidth: Int,
+        frameHeight: Int,
+        rotationHint: Boolean = false,
+    ) {
         this.items = items
         this.frameWidth = frameWidth
         this.frameHeight = frameHeight
+        this.rotationHint = rotationHint
         transliteratedIds.retainAll(items.map { it.id }.toSet())
         invalidate()
     }
@@ -91,6 +104,7 @@ class OverlayView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (width > 0 && height > 0 && rotationHint) drawRotationHint(canvas)
         if (width <= 0 || height <= 0 || frameWidth <= 0 || frameHeight <= 0) return
         val transform = CoordinateMapper.fillTransform(frameWidth, frameHeight, width, height)
         for (item in items) {
@@ -112,6 +126,25 @@ class OverlayView @JvmOverloads constructor(
             canvas.drawCircle(transcribeCx, transcribeCy, buttonSize / 2f, buttonPaint)
             canvas.drawText("T", transcribeCx, buttonBaseline(transcribeCy), buttonTextPaint)
         }
+    }
+
+    /** Banner along the top edge: the page looks sideways, so the camera should be turned. */
+    private fun drawRotationHint(canvas: Canvas) {
+        val text = resources.getString(R.string.lens_rotate_hint)
+        val padH = 12f * density
+        val padV = 8f * density
+        val metrics = hintTextPaint.fontMetrics
+        val textWidth = hintTextPaint.measureText(text)
+        val left = (width - textWidth - 2 * padH) / 2f
+        val top = 8f * density
+        val plaque = RectF(
+            left,
+            top,
+            left + textWidth + 2 * padH,
+            top + (metrics.descent - metrics.ascent) + 2 * padV,
+        )
+        canvas.drawRoundRect(plaque, cornerRadius, cornerRadius, labelBgPaint)
+        canvas.drawText(text, plaque.centerX(), plaque.top + padV - metrics.ascent, hintTextPaint)
     }
 
     /**

@@ -181,7 +181,12 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.lensState.collect { state ->
-                    binding.overlayView.setItems(state.items, state.frameWidth, state.frameHeight)
+                    binding.overlayView.setItems(
+                        state.items,
+                        state.frameWidth,
+                        state.frameHeight,
+                        state.rotationHint,
+                    )
                     if (state.error != null) {
                         binding.lensStatus.text = state.error
                         binding.lensStatus.visibility = View.VISIBLE
