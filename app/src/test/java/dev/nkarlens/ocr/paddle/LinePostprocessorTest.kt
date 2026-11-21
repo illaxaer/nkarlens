@@ -154,6 +154,12 @@ class LinePostprocessorTest {
     }
 
     @Test
+    fun fixesAmountLineStartingWithHomoglyph() {
+        val result = process(line("Հ,400"), line("Հ, 400"))
+        assertEquals(listOf("2,400", "2,400"), result.map { it.text })
+    }
+
+    @Test
     fun armenianWordsOutsideNumbersUntouched() {
         val result = process(line("Հուշիր"), line("Օրհերգ"))
         assertEquals(listOf("Հուշիր", "Օրհերգ"), result.map { it.text })

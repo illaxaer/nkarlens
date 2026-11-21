@@ -31,6 +31,9 @@ object LinePostprocessor {
     // prefix keeps `Հ43Հ 00471352` (taxpayer ID) from becoming `Հ432 ...`.
     private val r4AmountBeforeSeparator = Regex("(\\d\\s{1,2})Հ(\\s{0,2}[,.])")
     private val r4AmountBeforeDigit = Regex("(\\d\\s{1,2})Հ(\\s{0,2}\\d)")
+    // A total can arrive on its own line as `Հ,400`: without a preceding digit
+    // the amount rules above cannot see it, and it is still numeric context.
+    private val r4AmountLineStart = Regex("^(\\s*)Հ(?=\\s*[,.]\\s*\\d{1,3}\\b)")
     private val r4LeadingOh = Regex("[ՕОO](?=\\d{4,})")
     private val r4TimeZero = Regex("(\\d{1,2}:)([оoO])(?=\\d)")
     private val r3JoinAmount = Regex("([,.])\\s+(\\d{1,3}\\b)")
@@ -53,6 +56,9 @@ object LinePostprocessor {
         }
         text = r4AmountBeforeDigit.replace(text) { m ->
             m.groupValues[1] + "2" + m.groupValues[2]
+        }
+        text = r4AmountLineStart.replace(text) { m ->
+            m.groupValues[1] + "2"
         }
         text = r4LeadingOh.replace(text, "0")
         text = r4TimeZero.replace(text) { m ->
