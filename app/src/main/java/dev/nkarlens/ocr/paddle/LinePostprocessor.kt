@@ -27,8 +27,9 @@ object LinePostprocessor {
     private val tokenSeparator = Regex("\\s+")
     private val armenianRun4 = Regex("[\\u0530-\\u058F]{4,}")
 
-    // `Հ` is repaired only when it starts a separate token: a bare digit-space
-    // prefix keeps `Հ43Հ 00471352` (taxpayer ID) from becoming `Հ432 ...`.
+    // `Հ` is repaired only when preceded by a digit plus whitespace: without
+    // that guard `Հ43Հ 00471352` (taxpayer ID) would become `Հ432 00471352`.
+    // Whitespace after `Հ` is optional — `250 Հ400` is still repaired.
     private val r4AmountBeforeSeparator = Regex("(\\d\\s{1,2})Հ(\\s{0,2}[,.])")
     private val r4AmountBeforeDigit = Regex("(\\d\\s{1,2})Հ(\\s{0,2}\\d)")
     // A total can arrive on its own line as `Հ,400`: without a preceding digit
