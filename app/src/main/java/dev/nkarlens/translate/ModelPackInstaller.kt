@@ -25,8 +25,10 @@ data class ModelPackInstallResult(
 object ModelPackInstaller {
 
     private const val MAX_ENTRIES = 10_000
-    private const val MAX_TOTAL_BYTES = 600L * 1024L * 1024L
-    private const val MAX_ENTRY_BYTES = 200L * 1024L * 1024L
+    // 800 MB total / 700 MB per entry: fits the largest evaluated research
+    // pack (NLLB-200-600M int8, model.bin 594 MB, pair ~609 MB) with headroom.
+    private const val MAX_TOTAL_BYTES = 800L * 1024L * 1024L
+    private const val MAX_ENTRY_BYTES = 700L * 1024L * 1024L
     private const val BUFFER_SIZE = 64 * 1024
     private const val PROGRESS_STEP = 1024L * 1024L
 

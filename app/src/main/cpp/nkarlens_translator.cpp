@@ -11,6 +11,8 @@
 #include <ctranslate2/translator.h>
 #include <sentencepiece_processor.h>
 
+#include <fstream>
+
 namespace {
 
 struct Handle {
@@ -19,6 +21,12 @@ struct Handle {
     sentencepiece::SentencePieceProcessor target;
     std::mutex mutex;
     bool append_source_eos = true;
+    // NLLB-style mode: activated by an optional nllb_tags.txt in the model dir
+    // (line 1 = source lang tag, line 2 = target lang tag). Marian packs ship
+    // without the file and keep the default flow.
+    bool nllb_mode = false;
+    std::string source_tag;
+    std::string target_tag;
 };
 
 void throwIllegalState(JNIEnv* env, const std::string& message) {
@@ -53,6 +61,9 @@ std::string translateText(Handle& handle, const std::string& text) {
         throw std::runtime_error("SentencePiece source encode failed: " + status.ToString());
     }
     const size_t sourceTokenCount = tokens.size();
+    if (handle.nllb_mode) {
+        tokens.insert(tokens.begin(), handle.source_tag);
+    }
     if (handle.append_source_eos) {
         tokens.emplace_back("</s>");
     }
@@ -60,16 +71,30 @@ std::string translateText(Handle& handle, const std::string& text) {
     ctranslate2::TranslationOptions options;
     options.beam_size = 4;
     options.max_decoding_length = static_cast<int>(std::min<size_t>(512, sourceTokenCount + 64));
+    // Repetition caps: garbage OCR lines otherwise produce long runaway tails
+    // (device 2026-11-21: "CHRISTOPHER:" x6). Verified content-neutral on the
+    // golden corpus (docs/research/2026-11-21-en-translation-spike.md).
+    options.repetition_penalty = 1.2f;
+    options.no_repeat_ngram_size = 3;
 
     std::vector<std::vector<std::string>> batch;
     batch.emplace_back(std::move(tokens));
-    auto results = handle.translator->translate_batch(batch, options);
+    std::vector<std::vector<std::string>> targetPrefix;
+    if (handle.nllb_mode) {
+        targetPrefix.emplace_back(1, handle.target_tag);
+    }
+
+    auto results = handle.translator->translate_batch(batch, targetPrefix, options);
     if (results.empty()) {
         throw std::runtime_error("CTranslate2 returned no translation result");
     }
 
+    std::vector<std::string> outputTokens = results.front().output();
+    if (handle.nllb_mode && !outputTokens.empty() && outputTokens.front() == handle.target_tag) {
+        outputTokens.erase(outputTokens.begin());
+    }
     std::string output;
-    status = handle.target.Decode(results.front().output(), &output);
+    status = handle.target.Decode(outputTokens, &output);
     if (!status.ok()) {
         throw std::runtime_error("SentencePiece target decode failed: " + status.ToString());
     }
@@ -104,6 +129,25 @@ Java_dev_nkarlens_translate_JniNativeBridge_nativeCreate(
         status = handle->target.Load(dir + "/target.spm");
         if (!status.ok()) {
             throw std::runtime_error("Could not load target.spm: " + status.ToString());
+        }
+
+        // Optional NLLB mode: a two-line nllb_tags.txt (source tag, target tag)
+        // switches the token flow to [src_tag] tokens [eos] with a target
+        // prefix. Marian packs do not ship the file.
+        {
+            std::ifstream tagsFile(dir + "/nllb_tags.txt");
+            std::string sourceTag;
+            std::string targetTag;
+            if (tagsFile.is_open() && std::getline(tagsFile, sourceTag) &&
+                std::getline(tagsFile, targetTag)) {
+                sourceTag.erase(sourceTag.find_last_not_of(" \t\r\n") + 1);
+                targetTag.erase(targetTag.find_last_not_of(" \t\r\n") + 1);
+                if (!sourceTag.empty() && !targetTag.empty()) {
+                    handle->nllb_mode = true;
+                    handle->source_tag = sourceTag;
+                    handle->target_tag = targetTag;
+                }
+            }
         }
 
         ctranslate2::ReplicaPoolConfig config;
