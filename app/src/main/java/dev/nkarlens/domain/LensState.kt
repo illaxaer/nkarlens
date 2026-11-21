@@ -20,4 +20,5 @@ data class LensState(
     val busy: Boolean = false,
     val error: String? = null,
     val rotationHint: Boolean = false,
+    val translatingIds: Set<Int> = emptySet(),
 )

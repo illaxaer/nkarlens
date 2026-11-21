@@ -1,6 +1,7 @@
 package dev.nkarlens.lens
 
 import dev.nkarlens.domain.BlockStrategy
+import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.LensState
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.ocr.BoundingBox
@@ -127,5 +128,118 @@ class LensStateBuilderTest {
     fun isSidewaysUsesRotationGateThresholds() {
         assertTrue(LensStateBuilder.isSideways(listOf(tall(10), tall(200)), imgW, imgH))
         assertFalse(LensStateBuilder.isSideways(listOf(wide(10), wide(60)), imgW, imgH))
+    }
+
+    // --- Task 8: tap-to-translate translatingIds ---
+
+    @Test
+    fun buildDefaultTranslatingIdsEmpty() {
+        val state = LensStateBuilder.build(OcrResult(), emptyList())
+        assertEquals(emptySet<Int>(), state.translatingIds)
+    }
+
+    @Test
+    fun buildPropagatesTranslatingIds() {
+        val state = LensStateBuilder.build(
+            OcrResult(),
+            emptyList(),
+            translatingIds = setOf(3, 7),
+        )
+        assertEquals(setOf(3, 7), state.translatingIds)
+    }
+
+    @Test
+    fun markTranslatingAddsIdToEmpty() {
+        val initial = LensState()
+        val updated = LensStateBuilder.markTranslating(initial, 5)
+        assertEquals(setOf(5), updated.translatingIds)
+    }
+
+    @Test
+    fun markTranslatingAccumulatesIds() {
+        val initial = LensState(translatingIds = setOf(1))
+        val updated = LensStateBuilder.markTranslating(initial, 2)
+        assertEquals(setOf(1, 2), updated.translatingIds)
+    }
+
+    @Test
+    fun clearTranslatingRemovesId() {
+        val initial = LensState(translatingIds = setOf(1, 2))
+        assertEquals(setOf(2), LensStateBuilder.clearTranslating(initial, 1).translatingIds)
+        assertEquals(setOf(1), LensStateBuilder.clearTranslating(initial, 2).translatingIds)
+        assertEquals(
+            emptySet<Int>(),
+            LensStateBuilder.clearTranslating(LensState(translatingIds = setOf(9)), 9).translatingIds,
+        )
+    }
+
+    @Test
+    fun applyTranslationSubstitutesTextAndClearsId() {
+        val item = LensOverlayItem(
+            id = 4,
+            bbox = BoundingBox(0, 0, 1, 1),
+            words = emptyList(),
+            originalText = "Բարև",
+            translatedText = "Բարև", // untranslated fallback
+            strategy = BlockStrategy.NMT_ONLY,
+            isProperNoun = false,
+        )
+        val initial = LensState(items = listOf(item), translatingIds = setOf(4))
+        val translated = TranslatedBlock(
+            id = 4,
+            originalText = "Բարև",
+            translation = "Привет",
+            confidence = 90,
+            bbox = BoundingBox(0, 0, 1, 1),
+            strategy = BlockStrategy.NMT_ONLY,
+        )
+        val result = LensStateBuilder.applyTranslation(initial, translated)
+        assertEquals("Привет", result.items.single().translatedText)
+        assertEquals(emptySet<Int>(), result.translatingIds)
+    }
+
+    @Test
+    fun applyTranslationFallsBackToOriginalWhenBlank() {
+        val item = LensOverlayItem(
+            id = 4,
+            bbox = BoundingBox(0, 0, 1, 1),
+            words = emptyList(),
+            originalText = "Բարև",
+            translatedText = "old",
+            strategy = BlockStrategy.NMT_ONLY,
+            isProperNoun = false,
+        )
+        val initial = LensState(items = listOf(item), translatingIds = setOf(4))
+        val translated = TranslatedBlock(
+            id = 4,
+            originalText = "Բարև",
+            translation = "", // blank -> fall back to original
+            confidence = 90,
+            bbox = BoundingBox(0, 0, 1, 1),
+            strategy = BlockStrategy.NMT_ONLY,
+        )
+        val result = LensStateBuilder.applyTranslation(initial, translated)
+        assertEquals("Բարև", result.items.single().translatedText)
+        assertEquals(emptySet<Int>(), result.translatingIds)
+    }
+
+    @Test
+    fun applyTranslationLeavesOtherItemsUntouched() {
+        val a = LensOverlayItem(
+            id = 1, bbox = BoundingBox(0, 0, 1, 1), words = emptyList(),
+            originalText = "ա", translatedText = "а", strategy = BlockStrategy.NMT_ONLY, isProperNoun = false,
+        )
+        val b = LensOverlayItem(
+            id = 2, bbox = BoundingBox(2, 2, 3, 3), words = emptyList(),
+            originalText = "բ", translatedText = "б", strategy = BlockStrategy.NMT_ONLY, isProperNoun = false,
+        )
+        val initial = LensState(items = listOf(a, b), translatingIds = setOf(2))
+        val translated = TranslatedBlock(
+            id = 2, originalText = "բ", translation = "БББ", confidence = 80,
+            bbox = BoundingBox(2, 2, 3, 3), strategy = BlockStrategy.NMT_ONLY,
+        )
+        val result = LensStateBuilder.applyTranslation(initial, translated)
+        assertEquals("а", result.items[0].translatedText)
+        assertEquals("БББ", result.items[1].translatedText)
     }
 }

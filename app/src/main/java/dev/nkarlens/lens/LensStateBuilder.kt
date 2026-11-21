@@ -20,9 +20,15 @@ object LensStateBuilder {
         return tall >= RotationGate.MIN_TALL && tallShare >= RotationGate.TALL_SHARE
     }
 
-    fun build(result: OcrResult, blocks: List<TranslatedBlock>): LensState {
+    fun build(
+        result: OcrResult,
+        blocks: List<TranslatedBlock>,
+        translatingIds: Set<Int> = emptySet(),
+    ): LensState {
         val rotationHint = isSideways(result.detBoxes, result.imageWidth, result.imageHeight)
-        if (result.blocks.isEmpty()) return LensState(rotationHint = rotationHint)
+        if (result.blocks.isEmpty()) {
+            return LensState(rotationHint = rotationHint, translatingIds = translatingIds)
+        }
         val items = mutableListOf<LensOverlayItem>()
         blocks.forEachIndexed { index, block ->
             if (block.strategy == BlockStrategy.PASS_THROUGH) return@forEachIndexed
@@ -43,6 +49,33 @@ object LensStateBuilder {
             frameWidth = result.imageWidth,
             frameHeight = result.imageHeight,
             rotationHint = rotationHint,
+            translatingIds = translatingIds,
+        )
+    }
+
+    /** Synchronously flip the busy indicator for [id] before any background work starts. */
+    fun markTranslating(state: LensState, id: Int): LensState =
+        state.copy(translatingIds = state.translatingIds + id)
+
+    /** Drop [id] from the busy set (e.g. translator missing, cancellation). */
+    fun clearTranslating(state: LensState, id: Int): LensState =
+        state.copy(translatingIds = state.translatingIds - id)
+
+    /**
+     * Substitute the translated text for the matching item and clear the busy indicator.
+     * Items that don't match [translated].id are left untouched.
+     */
+    fun applyTranslation(state: LensState, translated: TranslatedBlock): LensState {
+        val newItems = state.items.map { item ->
+            if (item.id == translated.id) {
+                item.copy(translatedText = translated.translation.ifBlank { item.originalText })
+            } else {
+                item
+            }
+        }
+        return state.copy(
+            items = newItems,
+            translatingIds = state.translatingIds - translated.id,
         )
     }
 }

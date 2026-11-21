@@ -33,6 +33,7 @@ class OverlayView @JvmOverloads constructor(
     private var frameWidth: Int = 0
     private var frameHeight: Int = 0
     private var rotationHint: Boolean = false
+    private var translatingIds: Set<Int> = emptySet()
 
     private val density = resources.displayMetrics.density
     private val cornerRadius = 8f * density
@@ -75,16 +76,28 @@ class OverlayView @JvmOverloads constructor(
         textAlign = Paint.Align.CENTER
     }
 
+    private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xAA000000.toInt()
+    }
+    private val busyTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 14f * density
+        textAlign = Paint.Align.CENTER
+    }
+
     fun setItems(
         items: List<LensOverlayItem>,
         frameWidth: Int,
         frameHeight: Int,
         rotationHint: Boolean = false,
+        translatingIds: Set<Int> = emptySet(),
     ) {
         this.items = items
         this.frameWidth = frameWidth
         this.frameHeight = frameHeight
         this.rotationHint = rotationHint
+        this.translatingIds = translatingIds
         transliteratedIds.retainAll(items.map { it.id }.toSet())
         invalidate()
     }
@@ -113,12 +126,18 @@ class OverlayView @JvmOverloads constructor(
             canvas.drawRoundRect(rect, cornerRadius, cornerRadius, rectPaint)
             canvas.drawRoundRect(rect, cornerRadius, cornerRadius, borderPaint)
 
-            val displayText = if (item.id in transliteratedIds) {
-                ArmenianTransliterator.transliterate(item.originalText, TransliterationTarget.ISO_9985)
+            if (item.id in translatingIds) {
+                // Task 8: busy indicator — dim the block and show "переводится…".
+                canvas.drawRoundRect(rect, cornerRadius, cornerRadius, dimPaint)
+                drawBusyLabel(canvas, rect)
             } else {
-                item.translatedText
+                val displayText = if (item.id in transliteratedIds) {
+                    ArmenianTransliterator.transliterate(item.originalText, TransliterationTarget.ISO_9985)
+                } else {
+                    item.translatedText
+                }
+                drawLabel(canvas, rect, displayText)
             }
-            drawLabel(canvas, rect, displayText)
 
             // transcribe button sits on the top-right corner of the block (speak hidden for now)
             val transcribeCx = mapped.right - buttonSize / 2f
@@ -126,6 +145,25 @@ class OverlayView @JvmOverloads constructor(
             canvas.drawCircle(transcribeCx, transcribeCy, buttonSize / 2f, buttonPaint)
             canvas.drawText("T", transcribeCx, buttonBaseline(transcribeCy), buttonTextPaint)
         }
+    }
+
+    /** Draws the "переводится…" label centered in the block rect. */
+    private fun drawBusyLabel(canvas: Canvas, rect: RectF) {
+        val text = resources.getString(R.string.lens_translating)
+        val metrics = busyTextPaint.fontMetrics
+        val textWidth = busyTextPaint.measureText(text)
+        val plaqueW = textWidth + 2 * textPadding
+        val plaqueH = (metrics.descent - metrics.ascent) + 2 * textPadding
+        val left = rect.left + (rect.width() - plaqueW) / 2f
+        val top = rect.top + (rect.height() - plaqueH) / 2f
+        val plaque = RectF(left, top, left + plaqueW, top + plaqueH)
+        canvas.drawRoundRect(plaque, cornerRadius, cornerRadius, labelBgPaint)
+        canvas.drawText(
+            text,
+            plaque.centerX(),
+            plaque.top + textPadding - metrics.ascent,
+            busyTextPaint,
+        )
     }
 
     /** Banner along the top edge: the page looks sideways, so the camera should be turned. */

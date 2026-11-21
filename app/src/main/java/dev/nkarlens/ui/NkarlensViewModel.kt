@@ -11,13 +11,16 @@ import androidx.lifecycle.viewModelScope
 import dev.nkarlens.R
 import dev.nkarlens.common.AppLog
 import dev.nkarlens.domain.BlockInput
+import dev.nkarlens.domain.BlockStrategy
 import dev.nkarlens.domain.Language
+import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.LensState
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.domain.UiState
 import dev.nkarlens.image.BitmapLoader
 import dev.nkarlens.image.BitmapRotator
 import dev.nkarlens.lens.LensStateBuilder
+import dev.nkarlens.lens.LensTapController
 import dev.nkarlens.ocr.OcrResult
 import dev.nkarlens.ocr.OcrWord
 import dev.nkarlens.ocr.OcrConfig
@@ -301,9 +304,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         update { LensMode.apply(this, active) }
     }
 
-    // Task 7: serialized OCR -> translate pipeline feeding LensState.
-    // Returns false when a previous lens job is still running; the frame is
-    // dropped (and recycled) so slow translation is never cancelled mid-flight.
+    // Task 8: live Lens path now does OCR only; translation runs on tap (translateLensBlock).
+    // No BlockTranslator calls here. Returns false when a previous lens job is still running;
+    // the frame is dropped (and recycled) so slow translation is never cancelled mid-flight.
     fun processLensFrame(bitmap: Bitmap): Boolean {
         if (jobs.isLensActive) {
             bitmap.recycle()
@@ -335,37 +338,33 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     return@launchLens
                 }
 
+                // Task 8: no live NMT — recognition-only. Build overlay items from the OCR
+                // result with untranslated text (translatedText falls back to originalText
+                // when translation is blank). The user taps to translate on demand.
+                // Any in-flight tap translations keep their translatingIds; new frames
+                // preserve them through the rebuild.
                 val properFlags = result.blocks.map { properNounDetector.isProperNoun(it.text) }
-
-                ensureTranslator()
-                val target = _state.value?.language ?: Language.RU
-                val translated = withContext(Dispatchers.Default) {
-                    engineMutex.withLock {
-                        val active = if (isTranslationAvailable(target)) {
-                            blockTranslator ?: BlockTranslator(translator = null)
-                        } else {
-                            BlockTranslator(translator = null)
-                        }
-                        result.blocks.mapIndexed { index, ocrBlock ->
-                            active.translate(
-                                id = index,
-                                text = TextNormalizer.normalize(ocrBlock.text),
-                                confidence = ocrBlock.confidence,
-                                bbox = ocrBlock.bbox,
-                                target = target,
-                                receiptContext = false,
-                                isProperNoun = properFlags[index],
-                            )
-                        }
-                    }
+                val untranslated = result.blocks.mapIndexed { index, ocrBlock ->
+                    TranslatedBlock(
+                        id = index,
+                        originalText = TextNormalizer.normalize(ocrBlock.text),
+                        translation = "",
+                        confidence = ocrBlock.confidence,
+                        bbox = ocrBlock.bbox,
+                        strategy = BlockStrategy.NMT_ONLY,
+                        isProperNoun = properFlags[index],
+                    )
                 }
-
-                val built = LensStateBuilder.build(result, translated)
+                val built = LensStateBuilder.build(
+                    result,
+                    untranslated,
+                    translatingIds = _lensState.value.translatingIds,
+                )
                 _lensState.value = built.copy(busy = false)
                 AppLog.i(
                     "JOB",
                     "lens done ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
-                        "target=$target blocks=${result.blocks.size}",
+                        "blocks=${result.blocks.size} (recognition only, NMT on tap)",
                 )
             } catch (e: CancellationException) {
                 _lensState.value = _lensState.value.copy(busy = false)
@@ -385,6 +384,32 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             }
         }
         return true
+    }
+
+    /**
+     * Task 8: tap-to-translate entry point. The busy indicator is flipped synchronously on
+     * the caller thread (< 100 ms to visible response) before any background work starts.
+     * The actual translation runs on Default dispatcher under engineMutex.
+     */
+    fun translateLensBlock(item: LensOverlayItem) {
+        // Lazy-init the tap controller so the testable LensTapController seam is reused.
+        val controller = lensTapController
+            ?: LensTapController(lensStateAccessor, engineMutex, viewModelScope).also {
+                lensTapController = it
+            }
+        // Synchronous busy flip (the <100 ms guarantee): StateFlow emit on the caller thread.
+        controller.markBusy(item)
+        // Background translation: launches a coroutine that picks up the current translator
+        // under the same engineMutex the photo/list flow uses.
+        controller.translateAsync(item, _state.value?.language ?: Language.RU)
+    }
+
+    private var lensTapController: LensTapController? = null
+
+    private val lensStateAccessor = object : LensTapController.StateAccessor {
+        override fun getState(): LensState = _lensState.value
+        override fun setState(value: LensState) { _lensState.value = value }
+        override fun getBlockTranslator(): BlockTranslator? = blockTranslator
     }
 
     fun updateBlockText(id: Int, text: String) {

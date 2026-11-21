@@ -170,7 +170,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onBlockTap(item: LensOverlayItem) {
-                speak(item.translatedText)
+                viewModel.translateLensBlock(item)
             }
 
             override fun onSpeakBlock(item: LensOverlayItem) {
@@ -186,6 +186,7 @@ class MainActivity : AppCompatActivity() {
                         state.frameWidth,
                         state.frameHeight,
                         state.rotationHint,
+                        state.translatingIds,
                     )
                     if (state.error != null) {
                         binding.lensStatus.text = state.error

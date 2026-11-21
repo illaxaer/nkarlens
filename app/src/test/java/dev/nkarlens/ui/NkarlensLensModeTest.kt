@@ -1,15 +1,23 @@
 package dev.nkarlens.ui
 
 import dev.nkarlens.domain.BlockStrategy
+import dev.nkarlens.domain.LensOverlayItem
+import dev.nkarlens.domain.LensState
+import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.domain.UiState
+import dev.nkarlens.lens.LensTapController
 import dev.nkarlens.ocr.BoundingBox
+import dev.nkarlens.translate.BlockTranslator
+import dev.nkarlens.translate.Translator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -18,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.jvm.Volatile
 
 /**
  * Pins the ViewModel `setLensMode` contract through its JVM-testable pieces
@@ -114,6 +123,195 @@ class NkarlensLensModeTest {
 
         coordinator.cancelLens()
         second.join()
+        scope.cancel()
+    }
+
+    // --- Task 8: tap-to-translate orchestration ----------------------------------
+
+    private val tapItem = LensOverlayItem(
+        id = 7,
+        bbox = BoundingBox(1, 2, 3, 4),
+        words = emptyList(),
+        originalText = "Բարև",
+        translatedText = "Բարև",
+        strategy = BlockStrategy.NMT_ONLY,
+        isProperNoun = false,
+    )
+
+    private class FakeTranslator(
+        val onCall: () -> String,
+    ) : Translator {
+        override val name = "fake"
+        override fun preload(source: String, target: String) = true
+        override fun translate(text: String, source: String, target: String): String = onCall()
+        override fun translateLines(lines: List<String>, source: String, target: String) =
+            lines.map { onCall() }
+        override fun close() = Unit
+    }
+
+    private class RecordingAccessor(
+        initial: LensState,
+        @Volatile var translator: BlockTranslator?,
+    ) : LensTapController.StateAccessor {
+        @Volatile var currentState: LensState = initial
+        override fun getState() = currentState
+        override fun setState(value: LensState) { currentState = value }
+        override fun getBlockTranslator() = translator
+    }
+
+    @Test
+    fun translateLensBlockSynchronouslyMarksBusy() {
+        val scope = CoroutineScope(Dispatchers.Default + Job())
+        val accessor = RecordingAccessor(
+            initial = LensState(items = listOf(tapItem)),
+            translator = null,
+        )
+        val controller = LensTapController(accessor, Mutex(), scope)
+
+        controller.markBusy(tapItem)
+
+        assertTrue(
+            "the busy indicator must flip synchronously on the caller thread (id missing)",
+            accessor.currentState.translatingIds.contains(tapItem.id),
+        )
+        scope.cancel()
+    }
+
+    @Test
+    fun translateLensBlockAsyncClearsIdWhenTranslatorMissing() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Default + Job())
+        val accessor = RecordingAccessor(
+            initial = LensState(items = listOf(tapItem), translatingIds = setOf(tapItem.id)),
+            translator = null,
+        )
+        val controller = LensTapController(accessor, Mutex(), scope)
+
+        val job = controller.translateAsync(tapItem, Language.RU)
+        job.join()
+
+        assertFalse(
+            "without a translator, the id must be cleared from translatingIds",
+            accessor.currentState.translatingIds.contains(tapItem.id),
+        )
+        scope.cancel()
+    }
+
+    @Test
+    fun translateLensBlockSubstitutesTranslationOnCompletion() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Default + Job())
+        val fake = FakeTranslator { "Привет" }
+        val accessor = RecordingAccessor(
+            initial = LensState(items = listOf(tapItem), translatingIds = setOf(tapItem.id)),
+            translator = BlockTranslator(translator = fake),
+        )
+        val controller = LensTapController(accessor, Mutex(), scope)
+
+        val job = controller.translateAsync(tapItem, Language.RU)
+        job.join()
+
+        assertEquals("Привет", accessor.currentState.items.single().translatedText)
+        assertFalse(
+            "completed translations must be removed from translatingIds",
+            accessor.currentState.translatingIds.contains(tapItem.id),
+        )
+        scope.cancel()
+    }
+
+    @Test
+    fun translatingIdsVisibleWhileTranslationInFlight() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Default + Job())
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val fake = FakeTranslator {
+            started.countDown()
+            release.await(5, TimeUnit.SECONDS)
+            "Привет"
+        }
+        val accessor = RecordingAccessor(
+            initial = LensState(items = listOf(tapItem)),
+            translator = BlockTranslator(translator = fake),
+        )
+        val controller = LensTapController(accessor, Mutex(), scope)
+
+        // markBusy is the synchronous <100ms contract.
+        controller.markBusy(tapItem)
+        assertTrue(accessor.currentState.translatingIds.contains(tapItem.id))
+
+        val job = controller.translateAsync(tapItem, Language.RU)
+        assertTrue(
+            "translator body never started",
+            started.await(5, TimeUnit.SECONDS),
+        )
+        // While the translator is held, the id must still be visible as translating.
+        assertTrue(
+            "translatingIds must retain the id while translation is in flight",
+            accessor.currentState.translatingIds.contains(tapItem.id),
+        )
+
+        release.countDown()
+        job.join()
+        assertEquals("Привет", accessor.currentState.items.single().translatedText)
+        assertFalse(accessor.currentState.translatingIds.contains(tapItem.id))
+        scope.cancel()
+    }
+
+    @Test
+    fun concurrentTapsRetainBothIdsUntilEachCompletes() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Default + Job())
+        val secondItem = tapItem.copy(id = 11, originalText = "խնդրումեմ")
+        val firstStarted = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val secondStarted = CountDownLatch(1)
+        val releaseSecond = CountDownLatch(1)
+        var callCount = 0
+        val fake = FakeTranslator {
+            val myCall = ++callCount
+            if (myCall == 1) {
+                firstStarted.countDown()
+                releaseFirst.await(5, TimeUnit.SECONDS)
+                "Первый"
+            } else {
+                secondStarted.countDown()
+                releaseSecond.await(5, TimeUnit.SECONDS)
+                "Второй"
+            }
+        }
+        val sharedMutex = Mutex()
+        val accessor = RecordingAccessor(
+            initial = LensState(items = listOf(tapItem, secondItem)),
+            translator = BlockTranslator(translator = fake),
+        )
+        val controller = LensTapController(accessor, sharedMutex, scope)
+
+        controller.markBusy(tapItem)
+        controller.markBusy(secondItem)
+        assertEquals(setOf(tapItem.id, secondItem.id), accessor.currentState.translatingIds)
+
+        val jobA = controller.translateAsync(tapItem, Language.RU)
+        assertTrue(firstStarted.await(5, TimeUnit.SECONDS))
+
+        // Mutex serializes: jobB queues behind jobA. markBusy has already placed
+        // both ids into translatingIds, so both are visibly "busy" before any
+        // translation body runs — that's the <100ms tap-response guarantee.
+        val jobB = controller.translateAsync(secondItem, Language.RU)
+        assertTrue(
+            "both ids must stay in translatingIds while any translation is in flight",
+            accessor.currentState.translatingIds.contains(tapItem.id) &&
+                accessor.currentState.translatingIds.contains(secondItem.id),
+        )
+
+        releaseFirst.countDown()
+        jobA.join()
+        // After A completes, A's id is gone but B's id must still be present.
+        assertFalse(accessor.currentState.translatingIds.contains(tapItem.id))
+        assertTrue(accessor.currentState.translatingIds.contains(secondItem.id))
+
+        releaseSecond.countDown()
+        jobB.join()
+
+        assertEquals(emptySet<Int>(), accessor.currentState.translatingIds)
+        assertEquals("Первый", accessor.currentState.items.first { it.id == tapItem.id }.translatedText)
+        assertEquals("Второй", accessor.currentState.items.first { it.id == secondItem.id }.translatedText)
         scope.cancel()
     }
 }
