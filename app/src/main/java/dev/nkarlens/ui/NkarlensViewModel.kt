@@ -9,6 +9,7 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import dev.nkarlens.R
+import dev.nkarlens.common.AppLog
 import dev.nkarlens.domain.BlockInput
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.LensState
@@ -161,6 +162,11 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         ocrLines = result.lines,
                     )
                 }
+                AppLog.i(
+                    "JOB",
+                    "photo done ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
+                        "translateMs=$lastTranslateMs target=$target blocks=${result.blocks.size}",
+                )
             } catch (e: CancellationException) {
                 _lensState.value = _lensState.value.copy(busy = false)
                 throw e
@@ -283,6 +289,11 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
 
                 val built = LensStateBuilder.build(result, translated)
                 _lensState.value = built.copy(busy = false)
+                AppLog.i(
+                    "JOB",
+                    "lens done ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
+                        "target=$target blocks=${result.blocks.size}",
+                )
             } catch (e: CancellationException) {
                 _lensState.value = _lensState.value.copy(busy = false)
                 throw e
@@ -332,6 +343,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     val input = app.contentResolver.openInputStream(uri)
                         ?: throw IllegalStateException("Не удалось открыть архив")
                     input.use {
+                        AppLog.i("PACK", "install start")
                         ModelPackInstaller.install(it, ModelLocator.nmtRoot(app))
                     }
                 }
@@ -340,6 +352,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 if (hasInputs) {
                     retranslate()
                 } else {
+                    AppLog.i("PACK", "installed: ${result.installedTargets}")
                     val installed = result.installedTargets
                         .sorted()
                         .joinToString(", ") { it.uppercase() }
@@ -362,6 +375,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                AppLog.e("PACK", "install failed", e)
                 update {
                     copy(
                         busy = false,
