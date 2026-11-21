@@ -126,6 +126,15 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                             ocrLines = result.lines,
                         )
                     }
+                    // A no-text photo is the top diagnostic case ("recognized
+                    // nothing"); log the OCR outcome even though translation
+                    // never ran. Lens frames skip this: they repeat at frame
+                    // rate and would flood the log.
+                    AppLog.i(
+                        "JOB",
+                        "photo done ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
+                            "blocks=${result.blocks.size}",
+                    )
                     return@launchAnalysis
                 }
 
