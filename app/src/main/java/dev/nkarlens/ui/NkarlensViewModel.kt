@@ -13,6 +13,7 @@ import dev.nkarlens.R
 import dev.nkarlens.common.AppLog
 import dev.nkarlens.domain.BlockInput
 import dev.nkarlens.domain.BlockStrategy
+import dev.nkarlens.domain.BlockTextFilter
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.LensState
@@ -240,9 +241,14 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 synchronized(blockInputs) {
                     blockInputs.clear()
                     result.blocks.forEachIndexed { index, block ->
+                        val normalized = TextNormalizer.normalize(block.text)
+                        // DF4: drop letter-less blocks (digits/punctuation noise
+                        // like "300.00") from the display+translate pipeline. The
+                        // receipt context below still sees every raw block.
+                        if (!BlockTextFilter.hasLetters(normalized)) return@forEachIndexed
                         blockInputs += BlockInput(
                             id = index,
-                            text = TextNormalizer.normalize(block.text),
+                            text = normalized,
                             confidence = block.confidence,
                             bbox = block.bbox,
                         )
