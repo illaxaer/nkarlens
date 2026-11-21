@@ -25,4 +25,6 @@ data class UiState(
     val ocrLines: List<OcrLine> = emptyList(),
     // v1.1 selection panel: transliteration target (ISO ↔ RU). Persisted via ViewModel.
     val selectionTarget: TransliterationTarget = TransliterationTarget.ISO_9985,
+    // Rotation applied to the loaded photo before display+OCR (0/90/180/270).
+    val rotationDegrees: Int = 0,
 )

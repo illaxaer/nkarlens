@@ -20,6 +20,7 @@
     <string name="status_no_text">Текст не найден. Попробуйте снять ближе и ровнее.</string>
     <string name="status_done">Готово</string>
     <string name="status_translation_unavailable">Модель перевода не найдена. Показан распознанный текст.</string>
+    <string name="rotation_format">поворот: %1$d°</string>
     <string name="low_confidence">Часть текста распознана неуверенно — проверьте оригинал.</string>
     <string name="receipt_partial">Поля чека распознаны частично.</string>
     <string name="copy">Копировать</string>

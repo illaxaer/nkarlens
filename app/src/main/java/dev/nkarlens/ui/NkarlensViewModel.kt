@@ -16,12 +16,15 @@ import dev.nkarlens.domain.LensState
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.domain.UiState
 import dev.nkarlens.image.BitmapLoader
+import dev.nkarlens.image.BitmapRotator
 import dev.nkarlens.lens.LensStateBuilder
 import dev.nkarlens.ocr.OcrResult
 import dev.nkarlens.ocr.OcrWord
 import dev.nkarlens.ocr.OcrConfig
 import dev.nkarlens.ocr.OcrEngine
 import dev.nkarlens.ocr.paddle.PaddleOcrEngine
+import dev.nkarlens.ocr.rotation.RotationGate
+import dev.nkarlens.ocr.rotation.RotationProber
 import dev.nkarlens.text.ProperNounDetector
 import dev.nkarlens.text.TransliterationTarget
 import dev.nkarlens.text.ReceiptParser
@@ -47,6 +50,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
 
     private companion object {
         const val PHOTO_DET_LONG_SIDE = 2000
+        const val ROTATION_GATE_ENABLED = true
     }
 
     private val app: Application get() = getApplication()
@@ -95,32 +99,85 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 val loaded = withContext(Dispatchers.IO) {
                     BitmapLoader(app.contentResolver).load(uri)
                 }
+
+                // Rotation gate: detect boxes, decide angle, rotate if needed.
+                // Runs once per analyze(); the decision is cached in rotationDegrees.
+                var bitmapForDisplay = loaded
+                var rotationAngle = 0
+                var gateDetBoxes: List<dev.nkarlens.ocr.BoundingBox>? = null
+                if (ROTATION_GATE_ENABLED) {
+                    val engineForGate = ensureOcrEngine()
+                    if (engineForGate != null) {
+                        val config = OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE)
+                        val detBoxes = withContext(Dispatchers.Default) {
+                            engineForGate.detectBoxes(loaded, config)
+                        }
+                        gateDetBoxes = detBoxes
+                        val prober = object : RotationProber {
+                            override fun probe(
+                                bitmap: Bitmap?,
+                                box: dev.nkarlens.ocr.BoundingBox,
+                                rotationDegrees: Int,
+                            ): Float = if (bitmap != null) {
+                                engineForGate.probeConfidence(bitmap, box, rotationDegrees)
+                            } else 0f
+                        }
+                        val decision = withContext(Dispatchers.Default) {
+                            RotationGate().decide(detBoxes, loaded.width, loaded.height, prober, loaded)
+                        }
+                        rotationAngle = decision.angle
+                        if (rotationAngle != 0) {
+                            val rotated = BitmapRotator.rotate(loaded, rotationAngle)
+                            if (rotated !== loaded) {
+                                loaded.recycle()
+                            }
+                            bitmapForDisplay = rotated
+                            // Rotated bitmap needs fresh detection; discard the old boxes.
+                            gateDetBoxes = null
+                        }
+                    }
+                }
+
                 val previous = sourceBitmap
-                sourceBitmap = loaded
+                sourceBitmap = bitmapForDisplay
                 previous?.recycle()
                 update {
                     copy(
-                        image = loaded,
+                        image = bitmapForDisplay,
                         blocks = emptyList(),
                         lowConfidence = false,
                         translationAvailable = true,
                         ocrLines = emptyList(),
                         selectedWord = null,
+                        rotationDegrees = rotationAngle,
                     )
                 }
 
                 update { copy(status = app.getString(R.string.status_ocr)) }
                 val engine = ensureOcrEngine() ?: return@launchAnalysis
                 val result = withContext(Dispatchers.Default) {
-                    engine.recognize(loaded, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE))
+                    val precomputed = gateDetBoxes
+                    if (precomputed != null) {
+                        // angle==0 path: reuse the det boxes from the gate (no double detection).
+                        engine.recognize(bitmapForDisplay, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE), precomputed)
+                    } else {
+                        // Rotated bitmap or gate disabled: fresh detection on the displayed image.
+                        engine.recognize(bitmapForDisplay, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE))
+                    }
                 }
                 ocrResult = result
 
                 if (result.lines.isEmpty()) {
+                    val noTextStatus = if (rotationAngle != 0) {
+                        app.getString(R.string.status_no_text) + " · " +
+                            app.getString(R.string.rotation_format, rotationAngle)
+                    } else {
+                        app.getString(R.string.status_no_text)
+                    }
                     update {
                         copy(
                             busy = false,
-                            status = app.getString(R.string.status_no_text),
+                            status = noTextStatus,
                             ocrEngine = result.engineName,
                             ocrMs = result.elapsedMs,
                             ocrLines = result.lines,
@@ -160,7 +217,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     copy(
                         blocks = translated,
                         busy = false,
-                        status = buildDoneStatus(result, target),
+                        status = buildDoneStatus(result, target, rotationAngle),
                         lowConfidence = result.lines.any {
                             it.confidence < TranslatedBlock.LOW_CONFIDENCE
                         },
@@ -428,11 +485,12 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 ensureTranslator()
                 val target = _state.value?.language ?: Language.RU
                 val translated = withContext(Dispatchers.Default) { translateInputs(target) }
+                val currentRotation = _state.value?.rotationDegrees ?: 0
                 update {
                     copy(
                         blocks = translated,
                         busy = false,
-                        status = buildDoneStatus(ocrResult, target),
+                        status = buildDoneStatus(ocrResult, target, currentRotation),
                         translateMs = lastTranslateMs,
                         translationAvailable = isTranslationAvailable(target),
                     )
@@ -561,22 +619,26 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun buildDoneStatus(result: OcrResult?, target: Language): String {
+    private fun buildDoneStatus(result: OcrResult?, target: Language, rotationDegrees: Int = 0): String {
         val ocr = result?.let {
             app.getString(R.string.ocr_engine_format, it.engineName, it.elapsedMs)
         }
+        val rotationSuffix = if (rotationDegrees != 0) {
+            app.getString(R.string.rotation_format, rotationDegrees)
+        } else null
         return if (isTranslationAvailable(target)) {
             val translate = app.getString(
                 R.string.translate_engine_format,
                 translator?.name ?: "—",
                 lastTranslateMs,
             )
-            listOfNotNull(app.getString(R.string.status_done), ocr, translate)
+            listOfNotNull(app.getString(R.string.status_done), ocr, translate, rotationSuffix)
                 .joinToString(" · ")
         } else {
             listOfNotNull(
                 app.getString(R.string.status_translation_unavailable),
                 ocr,
+                rotationSuffix,
             ).joinToString(" · ")
         }
     }
