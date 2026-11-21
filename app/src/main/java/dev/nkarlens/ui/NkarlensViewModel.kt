@@ -113,6 +113,17 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     BitmapLoader(app.contentResolver).load(uri)
                 }
 
+                // DF1: publish the thumbnail immediately so the user sees
+                // "the photo opened" while the rotation gate runs in the
+                // background. Status is set to "распознаю…" for the same
+                // reason — the spinner text tracks what is actually happening.
+                update {
+                    copy(
+                        image = loaded,
+                        status = app.getString(R.string.status_ocr),
+                    )
+                }
+
                 // Rotation gate: detect boxes, decide angle, rotate if needed.
                 // Runs once per analyze(); the decision is cached in rotationDegrees.
                 // F6: gate block is wrapped so that any exception/cancellation recycles
@@ -165,10 +176,15 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                             val rotated = BitmapRotator.rotate(loaded, rotationAngle)
                             val rotMs = SystemClock.elapsedRealtime() - rotStart
                             AppLog.i("OcrPerf", "rotate=${rotated.width}x${rotated.height} angle=$rotationAngle rotMs=$rotMs")
+                            bitmapForDisplay = rotated
+                            // DF1: publish the rotated bitmap BEFORE recycling
+                            // the unrotated `loaded` — UI may still hold a ref
+                            // to `loaded` from the earlier thumbnail emit, and
+                            // recycling first would flash a blank image.
+                            update { copy(image = rotated, status = app.getString(R.string.status_ocr)) }
                             if (rotated !== loaded) {
                                 loaded.recycle()
                             }
-                            bitmapForDisplay = rotated
                             // Rotated bitmap needs fresh detection; discard the old boxes.
                             gateDetBoxes = null
                         }
