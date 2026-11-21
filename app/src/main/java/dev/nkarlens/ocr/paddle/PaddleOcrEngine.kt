@@ -5,6 +5,8 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
+import dev.nkarlens.common.AppLog
 import dev.nkarlens.common.CloseableGate
 import dev.nkarlens.ocr.BoundingBox
 import dev.nkarlens.ocr.BlockSegmenter
@@ -72,7 +74,7 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
         precomputedBoxes: List<BoundingBox>?,
     ): OcrResult {
         ensureSessions()
-        val started = System.currentTimeMillis()
+        val wallStart = SystemClock.elapsedRealtime()
         val w = bitmap.width
         val h = bitmap.height
         val pixels = IntArray(w * h)
@@ -80,11 +82,17 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
 
         val e = env!!
 
+        val detStart = SystemClock.elapsedRealtime()
         val rawBoxes = precomputedBoxes ?: detectBoxesInternal(pixels, w, h, config)
+        val detMs = SystemClock.elapsedRealtime() - detStart
+
+        val mergeStart = SystemClock.elapsedRealtime()
         val boxes = BoxMerger.merge(rawBoxes, w.coerceAtLeast(1), h.coerceAtLeast(1))
+        val mergeMs = SystemClock.elapsedRealtime() - mergeStart
 
         val sorted = boxes.sortedWith(readingOrderComparator())
 
+        val recStart = SystemClock.elapsedRealtime()
         val lines = mutableListOf<OcrLine>()
         for (box in sorted) {
             val cw = box.right - box.left
@@ -128,11 +136,19 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
 
         val processed = LinePostprocessor.postprocess(lines, w.coerceAtLeast(1), h.coerceAtLeast(1))
         val blocks = BlockSegmenter.segment(processed, w.coerceAtLeast(1), h.coerceAtLeast(1))
+        val recMs = SystemClock.elapsedRealtime() - recStart
+        val totalMs = SystemClock.elapsedRealtime() - wallStart
+        AppLog.i(
+            "OcrPerf",
+            "det=${detMs}ms merge=${mergeMs}ms rec=${recMs}ms total=${totalMs}ms " +
+                "rawBoxes=${rawBoxes.size} boxes=${boxes.size} lines=${lines.size} " +
+                "${w}x${h}",
+        )
         return OcrResult(
             lines = processed,
             blocks = blocks,
             engineName = name,
-            elapsedMs = System.currentTimeMillis() - started,
+            elapsedMs = totalMs,
             imageWidth = w,
             imageHeight = h,
             detBoxes = rawBoxes,

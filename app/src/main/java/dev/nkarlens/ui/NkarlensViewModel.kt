@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
@@ -112,25 +113,46 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     val engineForGate = ensureOcrEngine()
                     if (engineForGate != null) {
                         val config = OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE)
+                        val gateDetStart = SystemClock.elapsedRealtime()
                         val detBoxes = withContext(Dispatchers.Default) {
                             engineForGate.detectBoxes(loaded, config)
                         }
+                        val gateDetMs = SystemClock.elapsedRealtime() - gateDetStart
                         gateDetBoxes = detBoxes
+                        var probeCount = 0
+                        var probeMs = 0L
                         val prober = object : RotationProber {
                             override fun probe(
                                 bitmap: Bitmap?,
                                 box: dev.nkarlens.ocr.BoundingBox,
                                 rotationDegrees: Int,
-                            ): Float = if (bitmap != null) {
-                                engineForGate.probeConfidence(bitmap, box, rotationDegrees)
-                            } else 0f
+                            ): Float {
+                                val t0 = SystemClock.elapsedRealtime()
+                                val conf = if (bitmap != null) {
+                                    engineForGate.probeConfidence(bitmap, box, rotationDegrees)
+                                } else 0f
+                                probeMs += SystemClock.elapsedRealtime() - t0
+                                probeCount++
+                                return conf
+                            }
                         }
+                        val gateStart = SystemClock.elapsedRealtime()
                         val decision = withContext(Dispatchers.Default) {
                             RotationGate().decide(detBoxes, loaded.width, loaded.height, prober, loaded)
                         }
+                        val gateMs = SystemClock.elapsedRealtime() - gateStart
                         rotationAngle = decision.angle
+                        AppLog.i(
+                            "OcrPerf",
+                            "gate=yes angle=$rotationAngle probeCount=$probeCount " +
+                                "probeMs=$probeMs detMs=$gateDetMs gateMs=$gateMs " +
+                                "tallCount=${decision.tallCount}",
+                        )
                         if (rotationAngle != 0) {
+                            val rotStart = SystemClock.elapsedRealtime()
                             val rotated = BitmapRotator.rotate(loaded, rotationAngle)
+                            val rotMs = SystemClock.elapsedRealtime() - rotStart
+                            AppLog.i("OcrPerf", "rotate=${rotated.width}x${rotated.height} angle=$rotationAngle rotMs=$rotMs")
                             if (rotated !== loaded) {
                                 loaded.recycle()
                             }
@@ -139,6 +161,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                             gateDetBoxes = null
                         }
                     }
+                } else {
+                    AppLog.i("OcrPerf", "gate=no (disabled)")
                 }
 
                 val previous = sourceBitmap
