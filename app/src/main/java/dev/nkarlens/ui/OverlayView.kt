@@ -13,7 +13,6 @@ import android.view.MotionEvent
 import android.view.View
 import dev.nkarlens.R
 import dev.nkarlens.domain.LensOverlayItem
-import dev.nkarlens.ocr.OcrWord
 import dev.nkarlens.text.ArmenianTransliterator
 import dev.nkarlens.text.TransliterationTarget
 
@@ -103,13 +102,11 @@ class OverlayView @JvmOverloads constructor(
     }
 
     interface Callbacks {
-        fun onWordTap(item: LensOverlayItem, word: OcrWord)
         fun onBlockTap(item: LensOverlayItem)
         fun onSpeakBlock(item: LensOverlayItem)
     }
 
     sealed class TapTarget {
-        data class Word(val item: LensOverlayItem, val word: OcrWord) : TapTarget()
         data class Block(val item: LensOverlayItem) : TapTarget()
         data class Button(val item: LensOverlayItem) : TapTarget()
         data class Transcribe(val item: LensOverlayItem) : TapTarget()
@@ -224,7 +221,6 @@ class OverlayView @JvmOverloads constructor(
         val transform = CoordinateMapper.fillTransform(frameWidth, frameHeight, width, height)
         val target = findTapped(event.x, event.y, width, height, items, transform, density)
         when (target) {
-            is TapTarget.Word -> callbacks?.onWordTap(target.item, target.word)
             is TapTarget.Block -> callbacks?.onBlockTap(target.item)
             is TapTarget.Button -> callbacks?.onSpeakBlock(target.item)
             is TapTarget.Transcribe -> {
@@ -263,7 +259,6 @@ class OverlayView @JvmOverloads constructor(
             val buttonSize = BUTTON_DP * density
             val buttonGap = BUTTON_GAP_DP * density
             val buttonRadius = buttonSize / 2f
-            val wordTolerance = 8f * density
             // 1. transcribe button area (speak hidden for now)
             for (item in items.asReversed()) {
                 val mapped = transform.mapBox(item.bbox)
@@ -276,33 +271,9 @@ class OverlayView @JvmOverloads constructor(
                 }
             }
 
-            // 2. word hit-test
-            val (ix, iy) = transform.unmapPoint(x, y)
-            var best: Pair<LensOverlayItem, OcrWord>? = null
-            var bestDist = Float.MAX_VALUE
-            for (item in items) {
-                for (word in item.words) {
-                    val b = word.bbox
-                    val dx = when {
-                        ix < b.left -> (b.left - ix).toFloat()
-                        ix > b.right -> (ix - b.right).toFloat()
-                        else -> 0f
-                    }
-                    val dy = when {
-                        iy < b.top -> (b.top - iy).toFloat()
-                        iy > b.bottom -> (iy - b.bottom).toFloat()
-                        else -> 0f
-                    }
-                    val dist = dx * dx + dy * dy
-                    if (dist <= wordTolerance * wordTolerance && dist < bestDist) {
-                        bestDist = dist
-                        best = item to word
-                    }
-                }
-            }
-            if (best != null) return TapTarget.Word(best.first, best.second)
-
-            // 3. block bbox
+            // 2. block bbox (DF2: word hit-test removed so any text tap triggers
+            // onBlockTap → translateLensBlock, matching the user's expectation
+            // that a lens tap always means "translate this block")
             for (item in items.asReversed()) {
                 val mapped = transform.mapBox(item.bbox)
                 if (x >= mapped.left && x <= mapped.right && y >= mapped.top && y <= mapped.bottom) {

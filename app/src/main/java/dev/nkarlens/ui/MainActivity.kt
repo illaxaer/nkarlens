@@ -35,7 +35,6 @@ import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.text.ArmenianTransliterator
 import dev.nkarlens.text.TransliterationTarget
-import dev.nkarlens.ocr.OcrWord
 import dev.nkarlens.tts.SharedPreferencesTtsPreferences
 import dev.nkarlens.tts.SystemTtsEngine
 import dev.nkarlens.tts.TtsController
@@ -165,10 +164,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.overlayView.callbacks = object : OverlayView.Callbacks {
-            override fun onWordTap(item: LensOverlayItem, word: OcrWord) {
-                speak(word.text)
-            }
-
             override fun onBlockTap(item: LensOverlayItem) {
                 viewModel.translateLensBlock(item)
             }

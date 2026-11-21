@@ -26,14 +26,16 @@ class OverlayHitTestTest {
         isProperNoun = false,
     )
 
+    // DF2: tap inside a word's bbox now resolves to the enclosing block (no word
+    // hit-test), so translation is always triggered for any text tap.
     @Test
-    fun pointInsideWordBboxReturnsWord() {
+    fun pointInsideWordBboxReturnsBlock() {
         val word = OcrWord("hello", 90, BoundingBox(10, 10, 40, 30))
         val it = item(BoundingBox(0, 0, 100, 100), listOf(word))
         val transform = Transform(1f, 0f, 0f)
         val target = OverlayView.findTapped(15f, 15f, 100, 100, listOf(it), transform)
-        assertTrue(target is OverlayView.TapTarget.Word)
-        assertEquals(word, (target as OverlayView.TapTarget.Word).word)
+        assertTrue(target is OverlayView.TapTarget.Block)
+        assertEquals(it, (target as OverlayView.TapTarget.Block).item)
     }
 
     @Test
@@ -45,6 +47,7 @@ class OverlayHitTestTest {
         assertTrue(target is OverlayView.TapTarget.Block)
     }
 
+    // DF2 preserved: transcribe button still wins over the block body.
     @Test
     fun pointOnTopRightCircleReturnsTranscribeEvenOverlappingWord() {
         val word = OcrWord("hello", 90, BoundingBox(70, 0, 95, 20))
@@ -63,14 +66,16 @@ class OverlayHitTestTest {
         assertNull(target)
     }
 
+    // DF2: a word sitting in a fill-transform cropped margin now resolves to its
+    // block (the word hit-test is gone), but the block still registers.
     @Test
-    fun fillTransformCroppedMarginWordUnmapped() {
+    fun fillTransformCroppedMarginWordResolvesToBlock() {
         val transform = CoordinateMapper.fillTransform(640, 480, 320, 320)
         val word = OcrWord("edge", 90, BoundingBox(560, 100, 600, 120))
         val it = item(BoundingBox(560, 100, 600, 120), listOf(word))
         // view right edge maps back into the cropped margin
         val target = OverlayView.findTapped(320f, 66.6667f, 320, 320, listOf(it), transform)
-        assertTrue(target is OverlayView.TapTarget.Word)
+        assertTrue(target is OverlayView.TapTarget.Block)
     }
 
     @Test
