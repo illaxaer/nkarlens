@@ -152,11 +152,18 @@ class NkarlensLensModeTest {
     private class RecordingAccessor(
         initial: LensState,
         @Volatile var translator: BlockTranslator?,
+        /** Called on every ensureTranslator(); default is no-op. */
+        var ensureAction: suspend () -> Unit = {},
     ) : LensTapController.StateAccessor {
         @Volatile var currentState: LensState = initial
+        @Volatile var ensureCount: Int = 0
         override fun getState() = currentState
         override fun setState(value: LensState) { currentState = value }
         override fun getBlockTranslator() = translator
+        override suspend fun ensureTranslator() {
+            ensureCount++
+            ensureAction()
+        }
     }
 
     @Test
@@ -312,6 +319,97 @@ class NkarlensLensModeTest {
         assertEquals(emptySet<Int>(), accessor.currentState.translatingIds)
         assertEquals("Первый", accessor.currentState.items.first { it.id == tapItem.id }.translatedText)
         assertEquals("Второй", accessor.currentState.items.first { it.id == secondItem.id }.translatedText)
+        scope.cancel()
+    }
+
+    // --- Fix round 1: ensure translator is called on the tap path ----------------
+
+    @Test
+    fun ensureTranslatorIsCalledBeforeLookUp() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Default + Job())
+        val accessor = RecordingAccessor(
+            initial = LensState(items = listOf(tapItem), translatingIds = setOf(tapItem.id)),
+            translator = BlockTranslator(translator = FakeTranslator { "Привет" }),
+        )
+        val controller = LensTapController(accessor, Mutex(), scope)
+
+        val job = controller.translateAsync(tapItem, Language.RU)
+        job.join()
+
+        assertTrue(
+            "ensureTranslator must be invoked on the tap path (count=${accessor.ensureCount})",
+            accessor.ensureCount >= 1,
+        )
+        scope.cancel()
+    }
+
+    @Test
+    fun ensureTranslatorCanPopulateTranslatorIfInitiallyMissing() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Default + Job())
+        val fake = FakeTranslator { "Привет" }
+        val accessor = RecordingAccessor(
+            initial = LensState(items = listOf(tapItem), translatingIds = setOf(tapItem.id)),
+            translator = null, // cold start: no translator yet
+        )
+        accessor.ensureAction = {
+            // simulate the VM's ensureTranslator populating the blockTranslator
+            accessor.translator = BlockTranslator(translator = fake)
+        }
+        val controller = LensTapController(accessor, Mutex(), scope)
+
+        val job = controller.translateAsync(tapItem, Language.RU)
+        job.join()
+
+        assertEquals(
+            "ensureTranslator must have loaded the translator before lookup",
+            "Привет",
+            accessor.currentState.items.single().translatedText,
+        )
+        assertFalse(accessor.currentState.translatingIds.contains(tapItem.id))
+        scope.cancel()
+    }
+
+    // --- Fix round 1: general exceptions clear the busy id ----------------------
+
+    @Test
+    fun translateFailureClearsBusyIdAndDoesNotPropagate() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Default + Job())
+        val accessor = RecordingAccessor(
+            initial = LensState(items = listOf(tapItem), translatingIds = setOf(tapItem.id)),
+            translator = BlockTranslator(translator = FakeTranslator {
+                throw IllegalStateException("NMT exploded")
+            }),
+        )
+        val controller = LensTapController(accessor, Mutex(), scope)
+
+        val job = controller.translateAsync(tapItem, Language.RU)
+        // Job must complete normally — the controller catches and logs the exception.
+        job.join()
+        assertFalse(
+            "a failed translation must clear the id from translatingIds",
+            accessor.currentState.translatingIds.contains(tapItem.id),
+        )
+        assertFalse("job must not be cancelled after a caught exception", job.isCancelled)
+        scope.cancel()
+    }
+
+    @Test
+    fun ensureTranslatorFailureClearsBusyIdAndDoesNotPropagate() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Default + Job())
+        val accessor = RecordingAccessor(
+            initial = LensState(items = listOf(tapItem), translatingIds = setOf(tapItem.id)),
+            translator = null,
+            ensureAction = { throw RuntimeException("engine init failed") },
+        )
+        val controller = LensTapController(accessor, Mutex(), scope)
+
+        val job = controller.translateAsync(tapItem, Language.RU)
+        job.join()
+        assertFalse(
+            "a failed ensure must still clear the busy id",
+            accessor.currentState.translatingIds.contains(tapItem.id),
+        )
+        assertFalse("job must not be cancelled after a caught exception", job.isCancelled)
         scope.cancel()
     }
 }

@@ -410,6 +410,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         override fun getState(): LensState = _lensState.value
         override fun setState(value: LensState) { _lensState.value = value }
         override fun getBlockTranslator(): BlockTranslator? = blockTranslator
+        override suspend fun ensureTranslator() {
+            // Reuses the VM's own ensureTranslator — same mutex discipline the photo flow uses.
+            this@NkarlensViewModel.ensureTranslator()
+        }
     }
 
     fun updateBlockText(id: Int, text: String) {

@@ -1,5 +1,6 @@
 package dev.nkarlens.lens
 
+import dev.nkarlens.common.AppLog
 import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.LensState
 import dev.nkarlens.domain.Language
@@ -20,9 +21,13 @@ import kotlinx.coroutines.withContext
  * Two-phase contract:
  *  1. [markBusy] — synchronous; adds the id to [LensState.translatingIds] on the caller
  *     thread so the busy indicator renders within the same frame as the tap (< 100 ms).
- *  2. [translateAsync] — launches background work; under [engineMutex] invokes
- *     [BlockTranslator.translate] and then [LensStateBuilder.applyTranslation].
- *     If the translator is missing the id is cleared immediately.
+ *  2. [translateAsync] — launches background work; first calls [StateAccessor.ensureTranslator]
+ *     so a cold Lens start can still pull up the NMT engine, then under [engineMutex] invokes
+ *     [BlockTranslator.translate] and [LensStateBuilder.applyTranslation].
+ *     If the translator is missing after ensure the id is cleared.
+ *
+ * Exception policy: any non-cancellation failure clears the id and is logged (tag "LENS")
+ * so the block never gets stuck showing "переводится…".
  */
 class LensTapController(
     private val state: StateAccessor,
@@ -33,6 +38,8 @@ class LensTapController(
         fun getState(): LensState
         fun setState(value: LensState)
         fun getBlockTranslator(): BlockTranslator?
+        /** Cold-start the translator if it hasn't been loaded yet. Safe to call repeatedly. */
+        suspend fun ensureTranslator()
     }
 
     fun markBusy(item: LensOverlayItem) {
@@ -41,6 +48,9 @@ class LensTapController(
 
     fun translateAsync(item: LensOverlayItem, target: Language): Job = scope.launch {
         try {
+            // Ensure the translator is loaded before looking it up. The VM's ensureTranslator
+            // handles its own mutex; we call it outside engineMutex.withLock to avoid nesting.
+            state.ensureTranslator()
             val translator = state.getBlockTranslator()
             if (translator == null) {
                 state.setState(LensStateBuilder.clearTranslating(state.getState(), item.id))
@@ -63,6 +73,10 @@ class LensTapController(
         } catch (e: CancellationException) {
             state.setState(LensStateBuilder.clearTranslating(state.getState(), item.id))
             throw e
+        } catch (e: Exception) {
+            // Any failure from the translator or mutex must not leave the block stuck as busy.
+            state.setState(LensStateBuilder.clearTranslating(state.getState(), item.id))
+            AppLog.e("LENS", "tap translate failed id=${item.id}", e)
         }
     }
 }
