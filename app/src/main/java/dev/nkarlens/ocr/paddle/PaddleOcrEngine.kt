@@ -74,6 +74,7 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
         precomputedBoxes: List<BoundingBox>?,
     ): OcrResult {
         ensureSessions()
+        val started = System.currentTimeMillis()
         val wallStart = SystemClock.elapsedRealtime()
         val w = bitmap.width
         val h = bitmap.height
@@ -148,7 +149,7 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
             lines = processed,
             blocks = blocks,
             engineName = name,
-            elapsedMs = totalMs,
+            elapsedMs = System.currentTimeMillis() - started,
             imageWidth = w,
             imageHeight = h,
             detBoxes = rawBoxes,
