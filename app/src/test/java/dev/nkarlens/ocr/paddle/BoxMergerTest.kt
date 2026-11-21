@@ -2,6 +2,7 @@ package dev.nkarlens.ocr.paddle
 
 import dev.nkarlens.ocr.BoundingBox
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -69,14 +70,29 @@ class BoxMergerTest {
 
     @Test
     fun test_slogan_row_merges() {
-        val result = BoxMerger.merge(raw("DSC_00105"), imgSide, imgSide)
-        val expected = merged("DSC_00105")
+        val result = BoxMerger.merge(raw("DSC_00105-960"), imgSide, imgSide)
+        val expected = merged("DSC_00105-960")
 
         assertEquals(3, result.size)
-        assertSameBoxes("DSC_00105", expected, result)
+        assertSameBoxes("DSC_00105-960", expected, result)
 
-        val row1 = result.single { kotlin.math.abs(it.left - 375) <= tolerance }
-        assertTrue(kotlin.math.abs(row1.right - 2859) <= tolerance)
+        val row1 = result.single { kotlin.math.abs(it.left - 384) <= tolerance }
+        assertTrue(kotlin.math.abs(row1.right - 2864) <= tolerance)
+    }
+
+    @Test
+    fun test_slogan_rows_stay_separate_at_2000() {
+        val result = BoxMerger.merge(raw("DSC_00105"), imgSide, imgSide)
+
+        assertEquals(3, result.size)
+        val row1Center = (1787 + 1974) / 2
+        val row2Center = (2007 + 2207) / 2
+        for (box in result) {
+            assertFalse(
+                "box $box spans both slogan rows",
+                box.top <= row1Center && box.bottom >= row2Center,
+            )
+        }
     }
 
     @Test
