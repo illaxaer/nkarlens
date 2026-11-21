@@ -32,10 +32,12 @@ object RecPreprocess {
         return Pair(out, Pair(height, width))
     }
 
-    fun preprocessLine(pixels: IntArray, width: Int, height: Int): TensorInput? {
+    fun preprocessLine(pixels: IntArray, width: Int, height: Int, autoRotate: Boolean = true): TensorInput? {
         if (width <= 0 || height <= 0 || pixels.isEmpty()) return null
         // Rotate tall crops 90 deg CW (sideways pages), mirroring RapidOCR get_rotate_crop_image.
-        val (px, dims) = if (height > width * 1.5) {
+        // Callers that rotate the crop themselves (e.g. probeConfidence with an explicit
+        // rotation) pass autoRotate=false to suppress this step and avoid a double-rotate.
+        val (px, dims) = if (autoRotate && height > width * 1.5) {
             rotateCw(pixels, width, height)
         } else {
             Pair(pixels, Pair(width, height))

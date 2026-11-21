@@ -79,46 +79,7 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
 
         val e = env!!
 
-        val rawBoxes: List<BoundingBox>
-        if (precomputedBoxes != null) {
-            rawBoxes = precomputedBoxes
-        } else {
-            val detInput = DetPreprocess.preprocess(pixels, w.coerceAtLeast(1), h.coerceAtLeast(1), config.detLongSide)
-            val detTensor = OnnxTensor.createTensor(
-                e,
-                FloatBuffer.wrap(detInput.data),
-                longArrayOf(1, 3, detInput.height.toLong(), detInput.width.toLong()),
-            )
-            val probMap: FloatArray
-            try {
-                val detResult = detSession!!.run(mapOf("x" to detTensor))
-                try {
-                    val detOut = detResult.get(0) as OnnxTensor
-                    try {
-                        val shape = detOut.info.shape
-                        check(shape.size == 4 &&
-                            shape[0] == 1L && shape[1] == 1L &&
-                            shape[2] == detInput.height.toLong() &&
-                            shape[3] == detInput.width.toLong()
-                        ) {
-                            "det output shape ${shape.joinToString()} does not match the " +
-                                "${detInput.width}x${detInput.height} input; wrong or incompatible model?"
-                        }
-                        probMap = FloatArray(detInput.width * detInput.height)
-                        val detBuf = detOut.floatBuffer
-                        detBuf.rewind()
-                        detBuf.get(probMap)
-                    } finally {
-                        detOut.close()
-                    }
-                } finally {
-                    detResult.close()
-                }
-            } finally {
-                detTensor.close()
-            }
-            rawBoxes = DetPostprocess.process(probMap, detInput.width, detInput.height, w, h)
-        }
+        val rawBoxes = precomputedBoxes ?: detectBoxesInternal(pixels, w, h, config)
         val boxes = BoxMerger.merge(rawBoxes, w.coerceAtLeast(1), h.coerceAtLeast(1))
 
         val sorted = boxes.sortedWith(readingOrderComparator())
@@ -186,7 +147,19 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
         val h = bitmap.height
         val pixels = IntArray(w * h)
         if (w > 0 && h > 0) bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        return detectBoxesInternal(pixels, w, h, config)
+    }
 
+    /**
+     * Shared det-only path: DetPreprocess → ORT det run → DetPostprocess.process →
+     * raw det boxes in the original bitmap's pixel coordinates.
+     */
+    private fun detectBoxesInternal(
+        pixels: IntArray,
+        w: Int,
+        h: Int,
+        config: OcrConfig,
+    ): List<BoundingBox> {
         val detInput = DetPreprocess.preprocess(pixels, w.coerceAtLeast(1), h.coerceAtLeast(1), config.detLongSide)
         val e = env!!
         val detTensor = OnnxTensor.createTensor(
@@ -251,9 +224,10 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
         // Rotate the crop by rotationDegrees (0/90/180/270 CW).
         val (rotatedPixels, rotatedW, rotatedH) = rotateCrop(cropPixels, cw, ch, rotationDegrees)
 
-        // Preprocess WITHOUT auto-rotate to avoid double-rotation hazard.
-        // The brief says: "bypass preprocessLine's own auto-rotate for the probe path".
-        val recInput = preprocessLineNoAutoRotate(rotatedPixels, rotatedW, rotatedH) ?: return 0f
+        // Preprocess WITHOUT auto-rotate to avoid double-rotation hazard:
+        // the probe path rotates the crop explicitly by rotationDegrees, so the
+        // built-in tall-crop auto-rotate would over-rotate.
+        val recInput = RecPreprocess.preprocessLine(rotatedPixels, rotatedW, rotatedH, autoRotate = false) ?: return 0f
 
         val e = env!!
         val recTensor = OnnxTensor.createTensor(
@@ -324,34 +298,6 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
             }
             else -> Triple(pixels, width, height)
         }
-    }
-
-    private fun preprocessLineNoAutoRotate(pixels: IntArray, width: Int, height: Int): TensorInput? {
-        if (width <= 0 || height <= 0 || pixels.isEmpty()) return null
-        val w = width
-        val h = height
-        val gray = IntArray(w * h)
-        for (i in 0 until w * h) {
-            val p = if (i < pixels.size) pixels[i] else 0
-            val r = (p shr 16) and 0xFF
-            val g = (p shr 8) and 0xFF
-            val b = p and 0xFF
-            gray[i] = (r * 299 + g * 587 + b * 114) / 1000
-        }
-        val targetWidth = (RecPreprocess.REC_HEIGHT * w + h - 1) / h
-        if (targetWidth > RecPreprocess.REC_MAX_WIDTH) return null
-        if (targetWidth <= 0) return null
-        val resized = DetPreprocess.bilinearResizeChannel(gray, w, h, targetWidth, RecPreprocess.REC_HEIGHT)
-        val data = FloatArray(3 * targetWidth * RecPreprocess.REC_HEIGHT)
-        val plane = targetWidth * RecPreprocess.REC_HEIGHT
-        for (i in 0 until plane) {
-            val v = resized[i] / 255f
-            val n = (v - 0.5f) / 0.5f
-            data[0 * plane + i] = n
-            data[1 * plane + i] = n
-            data[2 * plane + i] = n
-        }
-        return TensorInput(data, targetWidth, RecPreprocess.REC_HEIGHT)
     }
 
     override fun close() {
