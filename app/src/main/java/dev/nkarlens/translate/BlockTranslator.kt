@@ -181,7 +181,7 @@ class BlockTranslator(
         cache.get(text, target)?.let { return TranslationResult.Success(it) }
         val active = translator ?: return TranslationResult.Unavailable
         return try {
-            val translated = active.translate(text, "hy", target.code)
+            val translated = active.translate(sentenceCaseForNmt(text), "hy", target.code)
             cache.put(text, target, translated)
             TranslationResult.Success(translated)
         } catch (e: Exception) {
@@ -208,5 +208,30 @@ class BlockTranslator(
         /** Basic Latin plus Latin-1/Extended-A/Extended-B letters. */
         private const val LATIN_LETTER_START = 0x0041
         private const val LATIN_LETTER_END = 0x024F
+
+        private const val CAPS_MIN_LETTERS = 3
+        private const val CAPS_MIN_RATIO = 0.70
+
+        /**
+         * Both translation models break on all-caps Armenian input, so such text is converted to
+         * sentence case before NMT. Anything else is returned unchanged.
+         */
+        internal fun sentenceCaseForNmt(text: String): String {
+            var armenian = 0
+            var upper = 0
+            for (ch in text) {
+                if (ch !in ARMENIAN_LETTERS) continue
+                armenian++
+                if (ch.isUpperCase()) upper++
+            }
+            if (armenian < CAPS_MIN_LETTERS || upper.toDouble() / armenian < CAPS_MIN_RATIO) {
+                return text
+            }
+            val lowered = text.lowercase()
+            val firstIndex = lowered.indexOfFirst { it in ARMENIAN_LETTERS }
+            return lowered.substring(0, firstIndex) +
+                lowered[firstIndex].uppercaseChar() +
+                lowered.substring(firstIndex + 1)
+        }
     }
 }

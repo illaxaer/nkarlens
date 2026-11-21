@@ -294,6 +294,85 @@ class BlockTranslatorTest {
         assertEquals(1, translator.calls)
     }
 
+    private class CapturingTranslator : Translator {
+        val inputs = mutableListOf<String>()
+        override val name: String = "capturing"
+        override fun preload(source: String, target: String): Boolean = true
+        override fun translate(text: String, source: String, target: String): String {
+            inputs += text
+            return "RU"
+        }
+
+        override fun translateLines(
+            lines: List<String>,
+            source: String,
+            target: String,
+        ): List<String> = lines.map { translate(it, source, target) }
+
+        override fun close() = Unit
+    }
+
+    @Test
+    fun allCapsBlockIsSentenceCasedForNmt() {
+        val translator = CapturingTranslator()
+        val original = "ԱՐԱԳ, ՀԱՄԵՂ, ՄԱՏՉԵԼԻ,"
+        val block = BlockTranslator(translator).translate(0, original, 90, bbox, Language.RU)
+        assertEquals(listOf("Արագ, համեղ, մատչելի,"), translator.inputs)
+        assertEquals(original, block.originalText)
+    }
+
+    @Test
+    fun mixedCaseBlockIsNotChangedForNmt() {
+        val translator = CapturingTranslator()
+        val original = "ԱՐաԳ, ՀամԵՂ"
+        BlockTranslator(translator).translate(0, original, 90, bbox, Language.RU)
+        assertEquals(listOf(original), translator.inputs)
+    }
+
+    @Test
+    fun capsWithPunctuationKeepsPunctuationForNmt() {
+        val translator = CapturingTranslator()
+        BlockTranslator(translator).translate(0, "ՀԱՄԵՑԵՔ ԼԱՆՉԻ :)", 90, bbox, Language.RU)
+        assertEquals(listOf("Համեցեք լանչի :)"), translator.inputs)
+    }
+
+    @Test
+    fun latinOnlyBlockStaysUntouchedWithoutNmt() {
+        val translator = CapturingTranslator()
+        val block = BlockTranslator(translator).translate(0, "OKY.AI", 90, bbox, Language.RU)
+        assertEquals(BlockStrategy.PASS_THROUGH, block.strategy)
+        assertEquals("OKY.AI", block.translation)
+        assertEquals(0, translator.inputs.size)
+    }
+
+    @Test
+    fun shortCapsBlocksFollowLetterThreshold() {
+        val translator = CapturingTranslator()
+        val blockTranslator = BlockTranslator(translator)
+        blockTranslator.translate(0, "ԵՐԵՎԱՆ", 90, bbox, Language.RU)
+        blockTranslator.translate(1, "ԲՐԱՎՈ", 90, bbox, Language.RU)
+        blockTranslator.translate(2, "ՄԻ", 90, bbox, Language.RU)
+        assertEquals(listOf("Երեվան", "Բրավո", "ՄԻ"), translator.inputs)
+    }
+
+    @Test
+    fun sentenceCaseForNmtAppliesOnlyToAllCapsArmenian() {
+        assertEquals("Արագ, համեղ", BlockTranslator.sentenceCaseForNmt("ԱՐԱԳ, ՀԱՄԵՂ"))
+        assertEquals("ԱՐաԳ, ՀամԵՂ", BlockTranslator.sentenceCaseForNmt("ԱՐաԳ, ՀամԵՂ"))
+        assertEquals("OKY.AI", BlockTranslator.sentenceCaseForNmt("OKY.AI"))
+        assertEquals("", BlockTranslator.sentenceCaseForNmt(""))
+    }
+
+    @Test
+    fun capsCacheKeyIsOriginalText() {
+        val translator = CapturingTranslator()
+        val blockTranslator = BlockTranslator(translator)
+        blockTranslator.translate(0, "ԱՐԱԳ, ՀԱՄԵՂ", 90, bbox, Language.RU)
+        val second = blockTranslator.translate(1, "ԱՐԱԳ, ՀԱՄԵՂ", 90, bbox, Language.RU)
+        assertEquals(1, translator.inputs.size)
+        assertEquals("RU", second.translation)
+    }
+
     @Test
     fun newFieldsDefaultToFalse() {
         val block = OcrBlock.fromLines(listOf(OcrLine("Տեքստ", 90, bbox)), BlockType.LINE)
