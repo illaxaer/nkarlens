@@ -35,6 +35,7 @@ struct Handle {
     float repetition_penalty = 1.2f;
     int no_repeat_ngram_size = 3;
     int max_decoding_length = 512;
+    bool max_decoding_length_fixed = false;
     // When > 0, source tokens (including the appended </s>) are truncated to this
     // many entries before translation. NLLB's shared SPM produces very long
     // sequences for noisy OCR input, so the RU pack caps at 400.
@@ -91,10 +92,18 @@ std::string translateText(Handle& handle, const std::string& text) {
 
     ctranslate2::TranslationOptions options;
     options.beam_size = handle.beam_size;
-    options.max_decoding_length = static_cast<int>(
-        std::min<size_t>(
-            static_cast<size_t>(handle.max_decoding_length),
-            sourceTokenCount + 64));
+    // NLLB battery ran with fixed max_decoding_length (no src+64 dynamic cap);
+    // when the pack supplies it via decode.txt we use the value as-is.
+    // Marian packs (no decode.txt) keep the original dynamic behaviour:
+    // min(512, sourceTokenCount + 64) — bit-identical to the hardcoded constant.
+    if (handle.max_decoding_length_fixed) {
+        options.max_decoding_length = handle.max_decoding_length;
+    } else {
+        options.max_decoding_length = static_cast<int>(
+            std::min<size_t>(
+                static_cast<size_t>(handle.max_decoding_length),
+                sourceTokenCount + 64));
+    }
     // Repetition caps: garbage OCR lines otherwise produce long runaway tails
     // (device 2026-11-21: "CHRISTOPHER:" x6). Verified content-neutral on the
     // golden corpus (docs/research/2026-11-21-en-translation-spike.md).
@@ -179,6 +188,8 @@ Java_dev_nkarlens_translate_JniNativeBridge_nativeCreate(
         // binaries. A missing file leaves the Handle fields at their defaults,
         // which match the previously-hardcoded constants exactly — so the
         // existing Marian OPUS-MT EN pack keeps bit-identical behaviour.
+        // All numeric values are clamped to safe ranges to prevent absurd
+        // decode behaviour from a malformed/corrupted config file.
         {
             std::ifstream decodeFile(dir + "/decode.txt");
             if (decodeFile.is_open()) {
@@ -198,18 +209,25 @@ Java_dev_nkarlens_translate_JniNativeBridge_nativeCreate(
                     if (key.empty() || value.empty()) continue;
                     try {
                         if (key == "beam_size") {
-                            handle->beam_size = std::stoi(value);
+                            int parsed = std::stoi(value);
+                            handle->beam_size = std::clamp(parsed, 1, 16);
                         } else if (key == "repetition_penalty") {
-                            handle->repetition_penalty = std::stof(value);
+                            float parsed = std::stof(value);
+                            handle->repetition_penalty = std::clamp(parsed, 0.1f, 10.0f);
                         } else if (key == "no_repeat_ngram_size") {
-                            handle->no_repeat_ngram_size = std::stoi(value);
+                            int parsed = std::stoi(value);
+                            handle->no_repeat_ngram_size = std::clamp(parsed, 0, 10);
                         } else if (key == "max_decoding_length") {
                             int parsed = std::stoi(value);
                             if (parsed > 0 && parsed <= 512) {
                                 handle->max_decoding_length = parsed;
+                                // Pack supplied an explicit cap → use as-is (fixed),
+                                // bypassing the default min(512, src+64) dynamic.
+                                handle->max_decoding_length_fixed = true;
                             }
                         } else if (key == "max_source_tokens") {
-                            handle->max_source_tokens = std::stoi(value);
+                            int parsed = std::stoi(value);
+                            handle->max_source_tokens = std::clamp(parsed, 0, 1000);
                         }
                         // Unknown keys are silently ignored.
                     } catch (...) {
