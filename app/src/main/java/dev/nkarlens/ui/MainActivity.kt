@@ -90,6 +90,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        setSupportActionBar(binding.toolbar)
 
         AppLog.init(
             LogFileStore(File(filesDir, "logs"), "nkarlens.log", 2_000_000, System::currentTimeMillis),
@@ -234,8 +235,28 @@ class MainActivity : AppCompatActivity() {
                     .show()
                 true
             }
+            R.id.action_send_log -> {
+                sendLog()
+                true
+            }
             else -> super.onOptionsItemSelected(item)
         }
+    }
+
+    private fun sendLog() {
+        val file = File(filesDir, "logs/nkarlens.log")
+        if (!file.exists()) {
+            AppLog.i("LOG", "send requested, no log file")
+            Toast.makeText(this, R.string.send_log_missing, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, getString(R.string.send_log_title)))
     }
 
     private fun renderTts(state: TtsState) {

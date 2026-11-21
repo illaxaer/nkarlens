@@ -11,6 +11,13 @@
     android:paddingEnd="16dp"
     android:paddingBottom="12dp">
 
+    <!-- Hosts the options menu: the app theme is NoActionBar, so
+         MainActivity calls setSupportActionBar() on this toolbar. -->
+    <androidx.appcompat.widget.Toolbar
+        android:id="@+id/toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize" />
+
     <LinearLayout
         android:id="@+id/headerRow"
         android:layout_width="match_parent"

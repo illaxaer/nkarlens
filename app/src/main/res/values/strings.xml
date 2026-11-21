@@ -41,6 +41,8 @@
     <string name="error_ocr">Ошибка распознавания: %1$s</string>
     <string name="error_translate">Ошибка перевода: %1$s</string>
     <string name="camera_error">Не удалось открыть камеру.</string>
+    <string name="send_log_title">Отправить лог</string>
+    <string name="send_log_missing">Файл лога не найден.</string>
     <string name="share_chooser">Поделиться переводом</string>
     <string name="copied">Скопировано</string>
     <string name="model_missing">Модели перевода не найдены в %1$s. Приложение покажет распознанный текст.</string>
