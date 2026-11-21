@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Menu
@@ -24,7 +25,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import dev.nkarlens.BuildConfig
 import dev.nkarlens.R
+import dev.nkarlens.common.AppLog
+import dev.nkarlens.common.LogFileStore
 import dev.nkarlens.databinding.ActivityMainBinding
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.LensOverlayItem
@@ -86,6 +90,17 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        AppLog.init(
+            LogFileStore(File(filesDir, "logs"), "nkarlens.log", 2_000_000, System::currentTimeMillis),
+        ) { level, tag, msg ->
+            android.util.Log.println(levelPriority(level), tag, msg)
+        }
+        AppLog.i(
+            "APP",
+            "start version=${BuildConfig.VERSION_NAME} model=${Build.MODEL} " +
+                "android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT}",
+        )
 
         adapter = BlockAdapter(object : BlockAdapter.Callbacks {
             override fun onSelect(id: Int) = viewModel.selectBlock(id)
@@ -364,6 +379,13 @@ class MainActivity : AppCompatActivity() {
         binding.languageEn.setTextColor(if (language == Language.EN) active else inactive)
     }
 
+    private fun levelPriority(level: AppLog.Level): Int = when (level) {
+        AppLog.Level.DEBUG -> android.util.Log.DEBUG
+        AppLog.Level.INFO -> android.util.Log.INFO
+        AppLog.Level.WARN -> android.util.Log.WARN
+        AppLog.Level.ERROR -> android.util.Log.ERROR
+    }
+
     private fun openCamera() {
         try {
             val dir = getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES)
@@ -376,8 +398,10 @@ class MainActivity : AppCompatActivity() {
                 file,
             )
             cameraUri = uri
+            AppLog.i("CAM", "launch photo capture")
             takePicture.launch(uri)
         } catch (e: Exception) {
+            AppLog.e("CAM", "open camera failed", e)
             Toast.makeText(this, R.string.camera_error, Toast.LENGTH_SHORT).show()
         }
     }
@@ -442,7 +466,7 @@ class MainActivity : AppCompatActivity() {
                 Manifest.permission.CAMERA,
             ) == PackageManager.PERMISSION_GRANTED
             if (!granted) {
-                onLensCameraError()
+                onLensCameraError("lens-open")
                 return
             }
             binding.lensStatus.text = getString(R.string.lens_starting)
@@ -450,7 +474,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 startCamera()
             } catch (e: Exception) {
-                onLensCameraError()
+                onLensCameraError("lens-frame")
             }
         }
     }
@@ -504,7 +528,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 startCamera()
             } catch (e: Exception) {
-                onLensCameraError()
+                onLensCameraError("analyzer")
                 return
             }
         }
@@ -580,7 +604,7 @@ class MainActivity : AppCompatActivity() {
         try {
             startCamera()
         } catch (e: Exception) {
-            onLensCameraError()
+            onLensCameraError("torch")
         }
     }
 
@@ -638,7 +662,8 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, R.string.lens_permission_denied, Toast.LENGTH_SHORT).show()
     }
 
-    private fun onLensCameraError() {
+    private fun onLensCameraError(source: String) {
+        AppLog.w("CAM", "lens error: $source")
         exitLens()
         Toast.makeText(this, R.string.lens_camera_error, Toast.LENGTH_SHORT).show()
     }
