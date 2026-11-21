@@ -358,10 +358,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 }
                 resetTranslator()
                 val hasInputs = synchronized(blockInputs) { blockInputs.isNotEmpty() }
+                // Спека требует «успех (какие пары)» безусловно: логируем до
+                // развилки, иначе канонический поток «фото → баннер → установка»
+                // (hasInputs = true, retranslate) оставлял бы лог молчаливым.
+                AppLog.i("PACK", "installed: ${result.installedTargets}")
                 if (hasInputs) {
                     retranslate()
                 } else {
-                    AppLog.i("PACK", "installed: ${result.installedTargets}")
                     val installed = result.installedTargets
                         .sorted()
                         .joinToString(", ") { it.uppercase() }
