@@ -14,4 +14,11 @@ interface OcrEngine : Closeable {
     fun initialize()
 
     fun recognize(bitmap: Bitmap, config: OcrConfig = OcrConfig()): OcrResult
+
+    fun recognize(bitmap: Bitmap, config: OcrConfig, precomputedBoxes: List<BoundingBox>): OcrResult =
+        recognize(bitmap, config)
+
+    fun detectBoxes(bitmap: Bitmap, config: OcrConfig): List<BoundingBox> = emptyList()
+
+    fun probeConfidence(bitmap: Bitmap, box: BoundingBox, rotationDegrees: Int): Float = 0f
 }

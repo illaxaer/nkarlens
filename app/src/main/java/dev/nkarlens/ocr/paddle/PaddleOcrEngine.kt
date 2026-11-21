@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import dev.nkarlens.common.CloseableGate
 import dev.nkarlens.ocr.BoundingBox
 import dev.nkarlens.ocr.BlockSegmenter
+import dev.nkarlens.ocr.CropRotator
 import dev.nkarlens.ocr.OcrConfig
 import dev.nkarlens.ocr.OcrEngine
 import dev.nkarlens.ocr.OcrLine
@@ -62,7 +63,7 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
     override fun recognize(bitmap: Bitmap, config: OcrConfig): OcrResult =
         gate.enter { synchronized(lock) { recognizeLocked(bitmap, config, null) } }
 
-    fun recognize(bitmap: Bitmap, config: OcrConfig, precomputedBoxes: List<BoundingBox>): OcrResult =
+    override fun recognize(bitmap: Bitmap, config: OcrConfig, precomputedBoxes: List<BoundingBox>): OcrResult =
         gate.enter { synchronized(lock) { recognizeLocked(bitmap, config, precomputedBoxes) } }
 
     private fun recognizeLocked(
@@ -138,7 +139,7 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
         )
     }
 
-    fun detectBoxes(bitmap: Bitmap, config: OcrConfig): List<BoundingBox> =
+    override fun detectBoxes(bitmap: Bitmap, config: OcrConfig): List<BoundingBox> =
         gate.enter { synchronized(lock) { detectBoxesLocked(bitmap, config) } }
 
     private fun detectBoxesLocked(bitmap: Bitmap, config: OcrConfig): List<BoundingBox> {
@@ -198,7 +199,7 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
         return DetPostprocess.process(probMap, detInput.width, detInput.height, w, h)
     }
 
-    fun probeConfidence(bitmap: Bitmap, box: BoundingBox, rotationDegrees: Int): Float =
+    override fun probeConfidence(bitmap: Bitmap, box: BoundingBox, rotationDegrees: Int): Float =
         gate.enter { synchronized(lock) { probeConfidenceLocked(bitmap, box, rotationDegrees) } }
 
     private fun probeConfidenceLocked(bitmap: Bitmap, box: BoundingBox, rotationDegrees: Int): Float {
@@ -222,7 +223,7 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
         if (cropPixels.isEmpty()) return 0f
 
         // Rotate the crop by rotationDegrees (0/90/180/270 CW).
-        val (rotatedPixels, rotatedW, rotatedH) = rotateCrop(cropPixels, cw, ch, rotationDegrees)
+        val (rotatedPixels, rotatedW, rotatedH) = CropRotator.rotate(cropPixels, cw, ch, rotationDegrees)
 
         // Preprocess WITHOUT auto-rotate to avoid double-rotation hazard:
         // the probe path rotates the crop explicitly by rotationDegrees, so the
@@ -259,44 +260,6 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
             }
         } finally {
             recTensor.close()
-        }
-    }
-
-    private fun rotateCrop(pixels: IntArray, width: Int, height: Int, degrees: Int): Triple<IntArray, Int, Int> {
-        val normalized = ((degrees % 360) + 360) % 360
-        return when (normalized) {
-            0 -> Triple(pixels, width, height)
-            90 -> {
-                // 90° CW: (x, y) -> (height-1-y, x)
-                val out = IntArray(width * height)
-                for (y in 0 until height) {
-                    for (x in 0 until width) {
-                        out[x * height + (height - 1 - y)] = pixels[y * width + x]
-                    }
-                }
-                Triple(out, height, width)
-            }
-            180 -> {
-                // 180°: (x, y) -> (width-1-x, height-1-y)
-                val out = IntArray(width * height)
-                for (y in 0 until height) {
-                    for (x in 0 until width) {
-                        out[(height - 1 - y) * width + (width - 1 - x)] = pixels[y * width + x]
-                    }
-                }
-                Triple(out, width, height)
-            }
-            270 -> {
-                // 270° CW (= 90° CCW): (x, y) -> (y, width-1-x)
-                val out = IntArray(width * height)
-                for (y in 0 until height) {
-                    for (x in 0 until width) {
-                        out[(width - 1 - x) * height + y] = pixels[y * width + x]
-                    }
-                }
-                Triple(out, height, width)
-            }
-            else -> Triple(pixels, width, height)
         }
     }
 
