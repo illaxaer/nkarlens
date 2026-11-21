@@ -27,6 +27,18 @@ struct Handle {
     bool nllb_mode = false;
     std::string source_tag;
     std::string target_tag;
+    // Per-pack decode config, optionally loaded from <modelDir>/decode.txt.
+    // When the file is absent these keep the values that have been in production
+    // for the Marian OPUS-MT EN pack — EN behaviour is therefore bit-identical
+    // to the previous hardcoded constants.
+    int beam_size = 4;
+    float repetition_penalty = 1.2f;
+    int no_repeat_ngram_size = 3;
+    int max_decoding_length = 512;
+    // When > 0, source tokens (including the appended </s>) are truncated to this
+    // many entries before translation. NLLB's shared SPM produces very long
+    // sequences for noisy OCR input, so the RU pack caps at 400.
+    int max_source_tokens = 0;
 };
 
 void throwIllegalState(JNIEnv* env, const std::string& message) {
@@ -68,14 +80,26 @@ std::string translateText(Handle& handle, const std::string& text) {
         tokens.emplace_back("</s>");
     }
 
+    // Per-pack source-token cap (decode.txt max_source_tokens). When set, trim
+    // the rightmost tokens so the model never sees a longer sequence than the
+    // pack was tuned for. Truncation is applied AFTER appending the source tag
+    // and </s> so those sentinel tokens are also covered by the cap.
+    if (handle.max_source_tokens > 0 &&
+        static_cast<int>(tokens.size()) > handle.max_source_tokens) {
+        tokens.resize(static_cast<size_t>(handle.max_source_tokens));
+    }
+
     ctranslate2::TranslationOptions options;
-    options.beam_size = 4;
-    options.max_decoding_length = static_cast<int>(std::min<size_t>(512, sourceTokenCount + 64));
+    options.beam_size = handle.beam_size;
+    options.max_decoding_length = static_cast<int>(
+        std::min<size_t>(
+            static_cast<size_t>(handle.max_decoding_length),
+            sourceTokenCount + 64));
     // Repetition caps: garbage OCR lines otherwise produce long runaway tails
     // (device 2026-11-21: "CHRISTOPHER:" x6). Verified content-neutral on the
     // golden corpus (docs/research/2026-11-21-en-translation-spike.md).
-    options.repetition_penalty = 1.2f;
-    options.no_repeat_ngram_size = 3;
+    options.repetition_penalty = handle.repetition_penalty;
+    options.no_repeat_ngram_size = handle.no_repeat_ngram_size;
 
     std::vector<std::vector<std::string>> batch;
     batch.emplace_back(std::move(tokens));
@@ -146,6 +170,51 @@ Java_dev_nkarlens_translate_JniNativeBridge_nativeCreate(
                     handle->nllb_mode = true;
                     handle->source_tag = sourceTag;
                     handle->target_tag = targetTag;
+                }
+            }
+        }
+
+        // Optional per-pack decode config: key=value lines, one per setting.
+        // Unknown keys are ignored so old packs keep working against newer
+        // binaries. A missing file leaves the Handle fields at their defaults,
+        // which match the previously-hardcoded constants exactly — so the
+        // existing Marian OPUS-MT EN pack keeps bit-identical behaviour.
+        {
+            std::ifstream decodeFile(dir + "/decode.txt");
+            if (decodeFile.is_open()) {
+                std::string line;
+                while (std::getline(decodeFile, line)) {
+                    // Trim trailing whitespace / CR.
+                    line.erase(line.find_last_not_of(" \t\r\n") + 1);
+                    if (line.empty() || line[0] == '#') continue;
+                    auto eq = line.find('=');
+                    if (eq == std::string::npos) continue;
+                    std::string key = line.substr(0, eq);
+                    std::string value = line.substr(eq + 1);
+                    key.erase(key.find_last_not_of(" \t") + 1);
+                    key.erase(0, key.find_first_not_of(" \t"));
+                    value.erase(value.find_last_not_of(" \t") + 1);
+                    value.erase(0, value.find_first_not_of(" \t"));
+                    if (key.empty() || value.empty()) continue;
+                    try {
+                        if (key == "beam_size") {
+                            handle->beam_size = std::stoi(value);
+                        } else if (key == "repetition_penalty") {
+                            handle->repetition_penalty = std::stof(value);
+                        } else if (key == "no_repeat_ngram_size") {
+                            handle->no_repeat_ngram_size = std::stoi(value);
+                        } else if (key == "max_decoding_length") {
+                            int parsed = std::stoi(value);
+                            if (parsed > 0 && parsed <= 512) {
+                                handle->max_decoding_length = parsed;
+                            }
+                        } else if (key == "max_source_tokens") {
+                            handle->max_source_tokens = std::stoi(value);
+                        }
+                        // Unknown keys are silently ignored.
+                    } catch (...) {
+                        // Malformed numbers are ignored; the default stays.
+                    }
                 }
             }
         }

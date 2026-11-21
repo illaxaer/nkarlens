@@ -16,7 +16,8 @@ class NativeTranslator(
     private val appendSourceEos: Boolean = true,
 ) : Translator {
 
-    override val name: String = "OPUS-MT / CTranslate2 JNI"
+    override var name: String = "OPUS-MT / CTranslate2 JNI"
+        private set
 
     private val lock = Any()
     private val handles = mutableMapOf<String, Long>()
@@ -127,6 +128,11 @@ class NativeTranslator(
             throw IllegalStateException("Native translator could not load ${dir.absolutePath}")
         }
         handles[key] = handle
+        // A pack that ships nllb_tags.txt is an NLLB-200 model; flip the user-visible
+        // name so the UI can show the right backend. OPUS-MT packs never have that file.
+        if (File(dir, "nllb_tags.txt").isFile) {
+            name = "NLLB-200 / CTranslate2 JNI"
+        }
         return handle
     }
 
