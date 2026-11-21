@@ -38,7 +38,8 @@ class RotationGate {
         val tallShare = if (boxes.isEmpty()) 0f else tall.size.toFloat() / boxes.size
 
         if (tall.size >= MIN_TALL && tallShare >= TALL_SHARE) {
-            val probeBoxes = tall.sortedByDescending { it.width * it.height }.take(PROBE_TOP)
+            val aspectOk = tall.filter { it.height > 2f * it.width && it.height < 40f * it.width }
+            val probeBoxes = (aspectOk.ifEmpty { tall }).sortedByDescending { it.width * it.height }.take(PROBE_TOP)
             val cwConf = meanProbe(probeBoxes, bitmap, prober, 90)
             val ccwConf = meanProbe(probeBoxes, bitmap, prober, 270)
             val angle = if (cwConf >= ccwConf) 90 else 270

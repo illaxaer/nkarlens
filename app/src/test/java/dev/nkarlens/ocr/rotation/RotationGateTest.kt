@@ -18,9 +18,11 @@ class RotationGateTest {
 
     private class FakeProber(private val confByDegrees: Map<Int, Float>) : RotationProber {
         val calls = mutableListOf<Int>()
+        val probedBoxes = mutableListOf<BoundingBox>()
 
         override fun probe(bitmap: android.graphics.Bitmap?, box: BoundingBox, rotationDegrees: Int): Float {
             calls += rotationDegrees
+            probedBoxes += box
             return confByDegrees.getValue(rotationDegrees)
         }
     }
@@ -100,6 +102,21 @@ class RotationGateTest {
         val d = decide(boxes, prober)
         assertEquals(0, d.angle)
         assertTrue(prober.calls.all { it == 0 || it == 180 })
+    }
+
+    @Test
+    fun sliver_counts_for_vote_but_is_not_probed() {
+        val sliver = BoundingBox.of(left = 50, top = 0, width = 20, height = 1000)
+        val a = BoundingBox.of(left = 100, top = 100, width = 60, height = 150)
+        val b = BoundingBox.of(left = 200, top = 100, width = 60, height = 150)
+        val boxes = listOf(sliver, a, b, wide(600), wide(700))
+        val prober = FakeProber(mapOf(90 to 95f, 270 to 73f))
+        val d = decide(boxes, prober)
+        assertEquals(3, d.tallCount)
+        assertEquals(90, d.angle)
+        assertTrue(sliver !in prober.probedBoxes)
+        assertTrue(a in prober.probedBoxes && b in prober.probedBoxes)
+        assertEquals(4, prober.calls.size)
     }
 
     @Test
