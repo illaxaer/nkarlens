@@ -6,16 +6,17 @@ import kotlinx.coroutines.launch
 import kotlin.jvm.Volatile
 
 /**
- * Owns the three ViewModel jobs and the cleared flag so cancellation and join are testable
+ * Owns the ViewModel jobs and the cleared flag so cancellation and join are testable
  * without Android. The ViewModel keeps the coroutine bodies; this class owns their lifecycle.
  * Cancellation rules match the previous inline code exactly:
- * - analyze cancels analysis + retranslate
- * - install cancels analysis + retranslate + install
+ * - analyze cancels analysis + retranslate + edit
+ * - install cancels analysis + retranslate + install + edit
  * - retranslate cancels retranslate
  * - setLensMode(false) cancels lens (launchLens replaces any previous lens job)
+ * - launchEdit cancels the previous edit job (edit re-recognize runs one at a time)
  *
  * Post-clear contract: `launch*` still launches and stores jobs after [clear]; the class does
- * not refuse post-clear launches. [joinAll] snapshots the three fields at call time and joins
+ * not refuse post-clear launches. [joinAll] snapshots the job fields at call time and joins
  * whatever is present then. In production this is safe because `viewModelScope` is already
  * cancelled before `onCleared()` runs, so no new coordinator job can start.
  */
@@ -26,6 +27,7 @@ class JobCoordinator(private val scope: CoroutineScope) {
     private var retranslate: Job? = null
     private var install: Job? = null
     private var lens: Job? = null
+    private var edit: Job? = null
     @Volatile private var cleared = false
 
     val isCleared: Boolean get() = cleared
@@ -40,6 +42,7 @@ class JobCoordinator(private val scope: CoroutineScope) {
         synchronized(lock) {
             analysis?.cancel()
             retranslate?.cancel()
+            edit?.cancel()
             scope.launch { block() }.also { analysis = it }
         }
 
@@ -54,6 +57,7 @@ class JobCoordinator(private val scope: CoroutineScope) {
             analysis?.cancel()
             retranslate?.cancel()
             install?.cancel()
+            edit?.cancel()
             scope.launch { block() }.also { install = it }
         }
 
@@ -63,8 +67,18 @@ class JobCoordinator(private val scope: CoroutineScope) {
             scope.launch { block() }.also { lens = it }
         }
 
+    fun launchEdit(block: suspend CoroutineScope.() -> Unit): Job =
+        synchronized(lock) {
+            edit?.cancel()
+            scope.launch { block() }.also { edit = it }
+        }
+
     fun cancelLens() {
         synchronized(lock) { lens?.cancel() }
+    }
+
+    fun cancelEdit() {
+        synchronized(lock) { edit?.cancel() }
     }
 
     fun cancelAll() {
@@ -73,11 +87,12 @@ class JobCoordinator(private val scope: CoroutineScope) {
             retranslate?.cancel()
             install?.cancel()
             lens?.cancel()
+            edit?.cancel()
         }
     }
 
     suspend fun joinAll() {
-        val jobs = synchronized(lock) { listOfNotNull(analysis, retranslate, install, lens) }
+        val jobs = synchronized(lock) { listOfNotNull(analysis, retranslate, install, lens, edit) }
         jobs.forEach { it.join() }
     }
 

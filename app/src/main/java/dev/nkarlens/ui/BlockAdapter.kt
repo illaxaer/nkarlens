@@ -22,6 +22,10 @@ class BlockAdapter(
         fun onCopy(block: TranslatedBlock)
     }
 
+    // v1.4: ids currently being retranslated after an edit commit — their cards
+    // show «переводится…» instead of the (still empty) translation text.
+    var translatingIds: Set<Int> = emptySet()
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): BlockViewHolder {
         val binding = ItemBlockBinding.inflate(
             LayoutInflater.from(parent.context),
@@ -32,16 +36,18 @@ class BlockAdapter(
     }
 
     override fun onBindViewHolder(holder: BlockViewHolder, position: Int) {
-        holder.bind(getItem(position))
+        // Positional numbering: the badge on the photo frame and the card title
+        // both show list position + 1, so the pair always matches visually.
+        holder.bind(getItem(position), position + 1)
     }
 
     inner class BlockViewHolder(
         private val binding: ItemBlockBinding,
     ) : RecyclerView.ViewHolder(binding.root) {
 
-        fun bind(block: TranslatedBlock) {
+        fun bind(block: TranslatedBlock, number: Int) {
             val context = binding.root.context
-            binding.blockTitle.text = context.getString(R.string.block_title_format, block.id + 1)
+            binding.blockTitle.text = context.getString(R.string.block_title_format, number)
             binding.confidence.text = context.getString(R.string.confidence_format, block.confidence)
             binding.confidence.setTextColor(
                 if (block.lowConfidence) {
@@ -50,8 +56,12 @@ class BlockAdapter(
                     ContextCompat.getColor(context, R.color.nkarlens_muted)
                 },
             )
-            binding.translation.text = block.translation.ifBlank {
-                context.getString(R.string.empty_translation)
+            binding.translation.text = if (block.id in translatingIds) {
+                context.getString(R.string.block_translating)
+            } else {
+                block.translation.ifBlank {
+                    context.getString(R.string.empty_translation)
+                }
             }
 
             binding.note.visibility = if (block.note.isNullOrBlank()) View.GONE else View.VISIBLE

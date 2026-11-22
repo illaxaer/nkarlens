@@ -11,12 +11,18 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import dev.nkarlens.R
 import dev.nkarlens.common.AppLog
+import dev.nkarlens.domain.BlockChange
 import dev.nkarlens.domain.BlockInput
 import dev.nkarlens.domain.BlockStrategy
 import dev.nkarlens.domain.BlockTextFilter
+import dev.nkarlens.domain.EditEvent
+import dev.nkarlens.domain.EditPlan
+import dev.nkarlens.domain.FrameEditSession
+import dev.nkarlens.domain.FrameEditState
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.LensState
+import dev.nkarlens.domain.PlannedBlock
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.domain.UiState
 import dev.nkarlens.image.BitmapLoader
@@ -24,6 +30,7 @@ import dev.nkarlens.image.BitmapRotator
 import dev.nkarlens.lens.LensCarryMatcher
 import dev.nkarlens.lens.LensStateBuilder
 import dev.nkarlens.lens.LensTapController
+import dev.nkarlens.ocr.OcrLine
 import dev.nkarlens.ocr.OcrResult
 import dev.nkarlens.ocr.OcrConfig
 import dev.nkarlens.ocr.OcrEngine
@@ -95,6 +102,15 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     @Volatile
     private var blockTranslator: BlockTranslator? = BlockTranslator(translator = null)
 
+    // v1.4 frame editing: the edit session state machine (pure domain), and the
+    // current blocks' line membership. Membership is written in analyze() (id →
+    // block.lines for every DF4-passed block), rewritten on every committed edit
+    // («Готово»), and cleared when a new analyze() starts. It is the source the
+    // next edit session starts from — the stale `ocrResult` is never used for it.
+    private val _editState = MutableStateFlow(FrameEditState())
+    val editState: StateFlow<FrameEditState> = _editState.asStateFlow()
+    private val blockMembership = mutableMapOf<Int, List<OcrLine>>()
+
     // Fix B: preload the NLLB translator in the background at VM init so the
     // first tap translation is not delayed by a cold engine load. ensureTranslator
     // has its own engineMutex + translatorChecked guard, so this is safe to run
@@ -112,6 +128,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
 
     fun analyze(uri: Uri) {
         synchronized(blockInputs) { blockInputs.clear() }
+        blockMembership.clear()
         ocrResult = null
         currentReceiptContext = false
         jobs.launchAnalysis {
@@ -138,6 +155,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         image = loaded,
                         status = app.getString(R.string.status_ocr),
                         blocks = emptyList(),
+                        translatingIds = emptySet(),
                     )
                 }
 
@@ -228,6 +246,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         lowConfidence = false,
                         translationAvailable = true,
                         ocrLines = emptyList(),
+                        translatingIds = emptySet(),
                         rotationDegrees = rotationAngle,
                     )
                 }
@@ -285,6 +304,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         // like "300.00") from the display+translate pipeline. The
                         // receipt context below still sees every raw block.
                         if (!BlockTextFilter.hasLetters(normalized)) return@forEachIndexed
+                        blockMembership[index] = block.lines
                         blockInputs += BlockInput(
                             id = index,
                             text = normalized,
@@ -313,6 +333,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         translateMs = lastTranslateMs,
                         translationAvailable = isTranslationAvailable(target),
                         ocrLines = result.lines,
+                        translatingIds = emptySet(),
                     )
                 }
                 AppLog.i(
@@ -367,6 +388,195 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             copy(blocks = blocks.map { block ->
                 block.copy(isSelected = block.id == id)
             })
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // v1.4 frame editing. The session state machine is pure (domain/); the
+    // ViewModel is the glue: membership snapshot, gesture events, commit.
+    // ---------------------------------------------------------------------
+
+    fun setEditMode(active: Boolean) {
+        if (!active) {
+            // Plain flag flip without commit; the UI exit path is exitEdit(false).
+            resetEditSession()
+            update { copy(editActive = false) }
+            return
+        }
+        val current = _state.value ?: return
+        if (current.blocks.isEmpty()) return
+        val bitmap = sourceBitmap ?: return
+        val handleRadiusPx = minOf(bitmap.width, bitmap.height) * 0.03f
+        _editState.value = FrameEditSession.start(
+            membership = blockMembership.toMap(),
+            lines = current.ocrLines,
+            imageWidth = bitmap.width,
+            imageHeight = bitmap.height,
+            handleRadiusPx = handleRadiusPx,
+        )
+        update { copy(editActive = true) }
+    }
+
+    fun editTouch(event: EditEvent) {
+        if (!_editState.value.active) return
+        _editState.value = FrameEditSession.reduce(_editState.value, event)
+    }
+
+    fun deleteEditFrame(frameId: Int) {
+        if (!_editState.value.active) return
+        _editState.value = FrameEditSession.deleteFrame(_editState.value, frameId)
+    }
+
+    fun exitEdit(commit: Boolean) {
+        val session = _editState.value
+        if (commit && session.active) {
+            val plan = FrameEditSession.plan(session, blockMembership.toMap())
+            val changed = plan.blocks.filter { it.change != BlockChange.UNCHANGED }
+            if (changed.isEmpty() && plan.removedIds.isEmpty()) {
+                // Empty diff: nothing changed, nothing is retranslated.
+                resetEditSession()
+                update { copy(editActive = false) }
+                return
+            }
+            applyEditPlan(plan)
+            return
+        }
+        // Cancel: revert to the membership snapshot — in-session re-recognized
+        // lines and frame moves are discarded, no translation runs.
+        resetEditSession()
+        update { copy(editActive = false) }
+    }
+
+    private fun resetEditSession() {
+        _editState.value = FrameEditState()
+    }
+
+    /**
+     * «Готово»: rebuild blocks from the edit plan. Untouched blocks keep their
+     * exact [TranslatedBlock] instance (no isExpanded/isSelected reset, no card
+     * blink); changed/new blocks are replaced empty and marked in
+     * translatingIds, then retranslated one by one through the standard
+     * BlockTranslator path with per-block substitution as each finishes.
+     */
+    private fun applyEditPlan(plan: EditPlan) {
+        val current = _state.value ?: return
+        val currentById = current.blocks.associateBy { it.id }
+        val changedIds = mutableSetOf<Int>()
+        val newBlocks = mutableListOf<TranslatedBlock>()
+        synchronized(blockInputs) {
+            blockInputs.clear()
+            blockMembership.clear()
+            plan.blocks.forEach { planned ->
+                val composed = planned.lines.joinToString("\n") { it.text }
+                val normalized = TextNormalizer.normalize(composed)
+                // Same derivation as OcrBlock.confidence: int 0..100 average.
+                val avgConfidence = if (planned.lines.isEmpty()) {
+                    0
+                } else {
+                    planned.lines.sumOf { it.confidence } / planned.lines.size
+                }
+                blockMembership[planned.id] = planned.lines
+                blockInputs += BlockInput(
+                    id = planned.id,
+                    text = normalized,
+                    confidence = avgConfidence,
+                    bbox = planned.bbox,
+                )
+                when (planned.change) {
+                    BlockChange.UNCHANGED ->
+                        currentById[planned.id]?.let { newBlocks += it }
+                    BlockChange.CHANGED, BlockChange.NEW -> {
+                        changedIds += planned.id
+                        newBlocks += TranslatedBlock(
+                            id = planned.id,
+                            originalText = normalized,
+                            translation = "",
+                            confidence = avgConfidence,
+                            bbox = planned.bbox,
+                            strategy = BlockStrategy.NMT_ONLY,
+                            isProperNoun = properNounDetector.isProperNoun(normalized),
+                        )
+                    }
+                }
+            }
+        }
+        resetEditSession()
+        update {
+            copy(
+                blocks = newBlocks,
+                translatingIds = changedIds,
+                editActive = false,
+                busy = true,
+                status = app.getString(R.string.status_translate),
+            )
+        }
+        jobs.launchRetranslate {
+            try {
+                ensureTranslator()
+                val target = _state.value?.language ?: Language.RU
+                val inputsToTranslate = synchronized(blockInputs) {
+                    blockInputs.filter { it.id in changedIds }
+                }
+                val started = System.currentTimeMillis()
+                for (input in inputsToTranslate) {
+                    val translated = withContext(Dispatchers.Default) {
+                        engineMutex.withLock {
+                            val active = if (isTranslationAvailable(target)) {
+                                blockTranslator ?: BlockTranslator(translator = null)
+                            } else {
+                                BlockTranslator(translator = null)
+                            }
+                            active.translate(
+                                id = input.id,
+                                text = input.text,
+                                confidence = input.confidence,
+                                bbox = input.bbox,
+                                target = target,
+                                receiptContext = currentReceiptContext,
+                            )
+                        }
+                    }
+                    // Per-block substitution: the card flips from «переводится…»
+                    // to its translation the moment that block is done.
+                    update {
+                        copy(
+                            blocks = blocks.map { block ->
+                                if (block.id == translated.id) translated else block
+                            },
+                            translatingIds = translatingIds - translated.id,
+                        )
+                    }
+                }
+                lastTranslateMs = System.currentTimeMillis() - started
+                val currentRotation = _state.value?.rotationDegrees ?: 0
+                update {
+                    copy(
+                        busy = false,
+                        status = buildDoneStatus(ocrResult, target, currentRotation),
+                        translateMs = lastTranslateMs,
+                        translationAvailable = isTranslationAvailable(target),
+                        translatingIds = emptySet(),
+                    )
+                }
+                AppLog.i(
+                    "JOB",
+                    "edit commit changed=${changedIds.size} removed=${plan.removedIds.size} " +
+                        "translateMs=$lastTranslateMs target=$target",
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val target = _state.value?.language ?: Language.RU
+                update {
+                    copy(
+                        busy = false,
+                        status = app.getString(R.string.error_translate, e.message ?: ""),
+                        error = e.message,
+                        translationAvailable = isTranslationAvailable(target),
+                        translatingIds = emptySet(),
+                    )
+                }
+            }
         }
     }
 
@@ -739,6 +949,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     busy = true,
                     status = app.getString(R.string.status_translate),
                     error = null,
+                    // Wholesale retranslate replaces every card; a cancelled
+                    // selective pass must not leave stale «переводится…» ids.
+                    translatingIds = emptySet(),
                 )
             }
             try {
@@ -753,6 +966,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         status = buildDoneStatus(ocrResult, target, currentRotation),
                         translateMs = lastTranslateMs,
                         translationAvailable = isTranslationAvailable(target),
+                        translatingIds = emptySet(),
                     )
                 }
             } catch (e: CancellationException) {

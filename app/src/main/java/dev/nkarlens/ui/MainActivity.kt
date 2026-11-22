@@ -119,6 +119,8 @@ class MainActivity : AppCompatActivity() {
             if (id != null) scrollToBlock(id)
         }
 
+        binding.editFrames.setOnClickListener { viewModel.setEditMode(true) }
+
         binding.takePhoto.setOnClickListener { openCamera() }
         binding.pickGallery.setOnClickListener { pickGallery.launch("image/*") }
         binding.installModel.setOnClickListener {
@@ -366,12 +368,15 @@ class MainActivity : AppCompatActivity() {
         binding.copyAll.isEnabled = state.blocks.isNotEmpty() && !state.busy
         binding.shareAll.isEnabled = state.blocks.isNotEmpty() && !state.busy
         binding.photoHint.visibility = if (state.image == null) View.VISIBLE else View.GONE
+        binding.editFrames.isEnabled =
+            state.blocks.isNotEmpty() && !state.busy && !state.lensActive
 
         binding.photoBox.setContent(
             image = state.image,
             boxes = state.blocks.map { it.id to it.bbox },
             selectedId = state.blocks.firstOrNull { it.isSelected }?.id,
         )
+        adapter.translatingIds = state.translatingIds
         adapter.submitList(state.blocks)
         lastBlocks = state.blocks
         updateLanguageButtons(state.language)
@@ -382,7 +387,7 @@ class MainActivity : AppCompatActivity() {
         selectedBlockText = newSelectedText
         renderTts(ttsController.state.value)
 
-        syncLensVisibility()
+        syncViewVisibility()
     }
 
     private fun updateLanguageButtons(language: Language) {
@@ -622,7 +627,7 @@ class MainActivity : AppCompatActivity() {
         viewModel.setLensMode(true)
         binding.lensStatus.text = getString(R.string.lens_starting)
         binding.lensStatus.visibility = View.VISIBLE
-        syncLensVisibility()
+        syncViewVisibility()
         try {
             startCamera()
         } catch (e: Exception) {
@@ -635,13 +640,14 @@ class MainActivity : AppCompatActivity() {
         stopCamera()
         binding.lensStatus.text = getString(R.string.lens_starting)
         binding.lensStatus.visibility = View.VISIBLE
-        syncLensVisibility()
+        syncViewVisibility()
     }
 
-    private fun syncLensVisibility() {
+    private fun syncViewVisibility() {
         val state = viewModel.state.value
-        val active = state?.lensActive == true
-        binding.lensContainer.visibility = if (active) View.VISIBLE else View.GONE
+        val lensActive = state?.lensActive == true
+        val editActive = state?.editActive == true
+        binding.lensContainer.visibility = if (lensActive) View.VISIBLE else View.GONE
 
         val listViews = listOf(
             binding.headerRow,
@@ -657,32 +663,50 @@ class MainActivity : AppCompatActivity() {
             binding.ttsPanel,
         )
         val density = resources.displayMetrics.density
-        if (active) {
-            listViews.forEach { it.visibility = View.GONE }
-            // Ruling 1: lens keeps the legacy fixed photo frame params.
-            (binding.photoFrame.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
-                height = (260 * density).toInt()
-                weight = 0f
+        val padH = (16 * density).toInt()
+        val padV = (12 * density).toInt()
+        when {
+            lensActive -> {
+                listViews.forEach { it.visibility = View.GONE }
+                // Ruling 1: lens keeps the legacy fixed photo frame params.
+                (binding.photoFrame.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
+                    height = (260 * density).toInt()
+                    weight = 0f
+                }
+                binding.root.setPadding(padH, padV, padH, padV)
+                binding.toolbar.visibility = View.VISIBLE
             }
-        } else {
-            // Ruling 1: list mode — photo takes ~60% of the split (weight 3 vs 2).
-            (binding.photoFrame.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
-                height = 0
-                weight = 3f
+            editActive -> {
+                // v1.4 edit mode: the fullscreen frame editor owns the window —
+                // list chrome (toolbar included) and root padding go away.
+                // editContainer is wired in Task 7; until then this branch only
+                // proves the mode switch.
+                listViews.forEach { it.visibility = View.GONE }
+                binding.root.setPadding(0, 0, 0, 0)
+                binding.toolbar.visibility = View.GONE
             }
-            binding.headerRow.visibility = View.VISIBLE
-            binding.photoFrame.visibility = View.VISIBLE
-            binding.statusRow.visibility = View.VISIBLE
-            binding.actionRow.visibility = View.VISIBLE
-            binding.editFrames.visibility = View.VISIBLE
-            binding.installModel.visibility = View.VISIBLE
-            binding.copyShareRow.visibility = View.VISIBLE
-            binding.lensToggle.visibility = View.VISIBLE
-            binding.blocksList.visibility = View.VISIBLE
-            binding.lowConfidenceBanner.visibility =
-                if (state?.lowConfidence == true) View.VISIBLE else View.GONE
-            binding.ttsPanel.visibility =
-                if (state?.blocks?.any { it.isSelected } == true) View.VISIBLE else View.GONE
+            else -> {
+                // Ruling 1: list mode — photo takes ~60% of the split (weight 3 vs 2).
+                (binding.photoFrame.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
+                    height = 0
+                    weight = 3f
+                }
+                binding.headerRow.visibility = View.VISIBLE
+                binding.photoFrame.visibility = View.VISIBLE
+                binding.statusRow.visibility = View.VISIBLE
+                binding.actionRow.visibility = View.VISIBLE
+                binding.editFrames.visibility = View.VISIBLE
+                binding.installModel.visibility = View.VISIBLE
+                binding.copyShareRow.visibility = View.VISIBLE
+                binding.lensToggle.visibility = View.VISIBLE
+                binding.blocksList.visibility = View.VISIBLE
+                binding.lowConfidenceBanner.visibility =
+                    if (state?.lowConfidence == true) View.VISIBLE else View.GONE
+                binding.ttsPanel.visibility =
+                    if (state?.blocks?.any { it.isSelected } == true) View.VISIBLE else View.GONE
+                binding.root.setPadding(padH, padV, padH, padV)
+                binding.toolbar.visibility = View.VISIBLE
+            }
         }
     }
 

@@ -21,4 +21,8 @@ data class UiState(
     val ocrLines: List<OcrLine> = emptyList(),
     // Rotation applied to the loaded photo before display+OCR (0/90/180/270).
     val rotationDegrees: Int = 0,
+    // v1.4 frame editing: the fullscreen editor is active over the current photo.
+    val editActive: Boolean = false,
+    // v1.4: blocks being retranslated after an edit commit («переводится…» cards).
+    val translatingIds: Set<Int> = emptySet(),
 )

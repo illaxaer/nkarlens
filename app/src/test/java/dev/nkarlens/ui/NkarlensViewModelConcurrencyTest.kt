@@ -152,4 +152,90 @@ class NkarlensViewModelConcurrencyTest {
         assertFalse("isAnalyzing must stay false after repeated clears", coordinator.isAnalyzing)
         scope.cancel()
     }
+
+    @Test
+    fun launchEditCancelsPreviousEdit() = runBlocking {
+        val scope = newScope()
+        val coordinator = JobCoordinator(scope)
+        val firstStarted = CountDownLatch(1)
+        val first = coordinator.launchEdit {
+            firstStarted.countDown()
+            delay(60_000)
+        }
+        assertTrue("first edit body never started", firstStarted.await(5, TimeUnit.SECONDS))
+        val second = coordinator.launchEdit { delay(60_000) }
+        first.join()
+        assertTrue("launchEdit must cancel the previous edit job", first.isCancelled)
+        assertTrue("the new edit job must stay active", second.isActive)
+        coordinator.cancelAll()
+        second.join()
+        scope.cancel()
+    }
+
+    @Test
+    fun launchAnalysisCancelsEdit() = runBlocking {
+        val scope = newScope()
+        val coordinator = JobCoordinator(scope)
+        val editStarted = CountDownLatch(1)
+        val edit = coordinator.launchEdit {
+            editStarted.countDown()
+            delay(60_000)
+        }
+        assertTrue("edit body never started", editStarted.await(5, TimeUnit.SECONDS))
+        val analysis = coordinator.launchAnalysis { delay(60_000) }
+        edit.join()
+        assertTrue("launchAnalysis must cancel an in-flight edit job", edit.isCancelled)
+        assertTrue("the analysis job must stay active", analysis.isActive)
+        coordinator.cancelAll()
+        analysis.join()
+        scope.cancel()
+    }
+
+    @Test
+    fun cancelEditCancels() = runBlocking {
+        val scope = newScope()
+        val coordinator = JobCoordinator(scope)
+        val editStarted = CountDownLatch(1)
+        val edit = coordinator.launchEdit {
+            editStarted.countDown()
+            delay(60_000)
+        }
+        assertTrue("edit body never started", editStarted.await(5, TimeUnit.SECONDS))
+        coordinator.cancelEdit()
+        edit.join()
+        assertTrue("cancelEdit must cancel the live edit job", edit.isCancelled)
+        scope.cancel()
+    }
+
+    @Test
+    fun clearJoinsEditJobToo() = runBlocking {
+        val scope = newScope()
+        val coordinator = JobCoordinator(scope)
+        val release = CompletableDeferred<Unit>()
+        val inFinally = CountDownLatch(1)
+        val editStarted = CountDownLatch(1)
+        val edit = coordinator.launchEdit {
+            editStarted.countDown()
+            try {
+                delay(60_000)
+            } finally {
+                inFinally.countDown()
+                withContext(NonCancellable) { release.await() }
+            }
+        }
+        assertTrue("edit body never started", editStarted.await(5, TimeUnit.SECONDS))
+        val joinStarted = CountDownLatch(1)
+        val clearJob = async(Dispatchers.IO) {
+            coordinator.clear()
+            joinStarted.countDown()
+            coordinator.joinAll()
+        }
+        assertTrue("clear()+joinAll() never started", joinStarted.await(5, TimeUnit.SECONDS))
+        assertTrue("edit body never reached the held finally", inFinally.await(5, TimeUnit.SECONDS))
+        assertTrue("joinAll() returned before the edit body finished", !clearJob.isCompleted)
+        assertTrue("clear must cancel the edit job", edit.isCancelled)
+        release.complete(Unit)
+        clearJob.await()
+        scope.cancel()
+    }
 }
