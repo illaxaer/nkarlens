@@ -49,6 +49,7 @@ class MainActivity : AppCompatActivity() {
     private var cameraUri: android.net.Uri? = null
     private lateinit var ttsController: TtsController
     private var selectedBlockText: String? = null
+    private var lastBlocks: List<TranslatedBlock> = emptyList()
     private var toggleModeItem: MenuItem? = null
 
     private val takePicture = registerForActivityResult(
@@ -110,6 +111,11 @@ class MainActivity : AppCompatActivity() {
 
         binding.blocksList.layoutManager = LinearLayoutManager(this)
         binding.blocksList.adapter = adapter
+
+        binding.photoBox.onBlockTap = { id ->
+            viewModel.selectBlock(id)
+            if (id != null) scrollToBlock(id)
+        }
 
         binding.takePhoto.setOnClickListener { openCamera() }
         binding.pickGallery.setOnClickListener { pickGallery.launch("image/*") }
@@ -356,6 +362,7 @@ class MainActivity : AppCompatActivity() {
             selectedId = state.blocks.firstOrNull { it.isSelected }?.id,
         )
         adapter.submitList(state.blocks)
+        lastBlocks = state.blocks
         updateLanguageButtons(state.language)
 
 
@@ -377,6 +384,14 @@ class MainActivity : AppCompatActivity() {
         AppLog.Level.INFO -> android.util.Log.INFO
         AppLog.Level.WARN -> android.util.Log.WARN
         AppLog.Level.ERROR -> android.util.Log.ERROR
+    }
+
+    private fun scrollToBlock(id: Int) {
+        val position = lastBlocks.indexOfFirst { it.id == id }
+        if (position >= 0) {
+            (binding.blocksList.layoutManager as LinearLayoutManager)
+                .smoothScrollToPosition(binding.blocksList, null, position)
+        }
     }
 
     private fun openCamera() {

@@ -362,7 +362,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun selectBlock(id: Int) {
+    fun selectBlock(id: Int?) {
         update {
             copy(blocks = blocks.map { block ->
                 block.copy(isSelected = block.id == id)

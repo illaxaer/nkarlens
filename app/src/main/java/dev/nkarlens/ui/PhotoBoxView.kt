@@ -69,7 +69,21 @@ class PhotoBoxView @JvmOverloads constructor(
         invalidate()
     }
 
+    var onBlockTap: ((Int?) -> Unit)? = null
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_UP) {
+            val listener = onBlockTap
+            if (listener != null) {
+                val t = transform
+                if (t == null || bitmap == null) {
+                    listener.invoke(null)
+                } else {
+                    val (ix, iy) = t.unmapPoint(event.x, event.y)
+                    listener.invoke(BlockHitTester.blockAt(boxes, ix, iy))
+                }
+            }
+        }
         return true
     }
 
