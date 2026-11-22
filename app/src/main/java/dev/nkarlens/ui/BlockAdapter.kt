@@ -1,5 +1,6 @@
 package dev.nkarlens.ui
 
+import android.graphics.Typeface
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -56,13 +57,26 @@ class BlockAdapter(
                     ContextCompat.getColor(context, R.color.nkarlens_muted)
                 },
             )
-            binding.translation.text = if (block.id in translatingIds) {
+            val translating = block.id in translatingIds
+            binding.translation.text = if (translating) {
                 context.getString(R.string.block_translating)
             } else {
                 block.translation.ifBlank {
                     context.getString(R.string.empty_translation)
                 }
             }
+            // v1.4 device battery: статус в курсиве и приглушённом цвете,
+            // чтобы он не читался как готовый перевод.
+            binding.translation.setTypeface(
+                null,
+                if (translating) Typeface.ITALIC else Typeface.NORMAL,
+            )
+            binding.translation.setTextColor(
+                ContextCompat.getColor(
+                    context,
+                    if (translating) R.color.nkarlens_muted else R.color.nkarlens_text,
+                ),
+            )
 
             binding.note.visibility = if (block.note.isNullOrBlank()) View.GONE else View.VISIBLE
             binding.note.text = block.note
