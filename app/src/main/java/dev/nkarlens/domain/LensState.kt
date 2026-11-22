@@ -18,6 +18,12 @@ data class LensState(
     val frameWidth: Int = 0,
     val frameHeight: Int = 0,
     val busy: Boolean = false,
+    /**
+     * True only while a stop-frame capture (processCapturedFrame) is running.
+     * Gates the lensStatus banner in MainActivity: the live path also flips
+     * busy=true every OCR cycle, and that must not show a «Стоп-кадр» banner.
+     */
+    val isCapture: Boolean = false,
     val error: String? = null,
     val rotationHint: Boolean = false,
     val translatingIds: Set<Int> = emptySet(),

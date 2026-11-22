@@ -443,7 +443,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         // Prune carry: keep only keys present in the current frame.
         translationCarry.keys.retainAll(carryKeys)
 
-        return built.copy(busy = false)
+        // isCapture=false is a no-op for the live path and makes the shared
+        // helper a safe exit for the capture path (banner gate resets here).
+        return built.copy(busy = false, isCapture = false)
     }
 
     fun processLensFrame(bitmap: Bitmap): Boolean {
@@ -529,12 +531,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         captureInFlight = true
         // DF3: busy=true on the caller thread so the indicator appears before
         // launchLens schedules the coroutine. StateFlow.value is thread-safe.
-        _lensState.value = _lensState.value.copy(busy = true, error = null)
+        // isCapture=true gates the banner to real captures only.
+        _lensState.value = _lensState.value.copy(busy = true, isCapture = true, error = null)
         jobs.launchLens {
             try {
                 val engine = ensureOcrEngine()
                 if (engine == null) {
-                    _lensState.value = _lensState.value.copy(busy = false)
+                    _lensState.value = _lensState.value.copy(busy = false, isCapture = false)
                     return@launchLens
                 }
                 val result = withContext(Dispatchers.Default) {
@@ -544,6 +547,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 if (result.blocks.isEmpty()) {
                     _lensState.value = _lensState.value.copy(
                         busy = false,
+                        isCapture = false,
                         rotationHint = LensStateBuilder.isSideways(
                             result.detBoxes, result.imageWidth, result.imageHeight,
                         ),
@@ -559,16 +563,18 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         "blocks=${result.blocks.size} (recognition only)",
                 )
             } catch (e: CancellationException) {
-                _lensState.value = _lensState.value.copy(busy = false)
+                _lensState.value = _lensState.value.copy(busy = false, isCapture = false)
                 throw e
             } catch (e: OutOfMemoryError) {
                 _lensState.value = _lensState.value.copy(
                     busy = false,
+                    isCapture = false,
                     error = app.getString(R.string.error_image_too_large),
                 )
             } catch (e: Exception) {
                 _lensState.value = _lensState.value.copy(
                     busy = false,
+                    isCapture = false,
                     error = app.getString(R.string.lens_camera_error),
                 )
             } finally {

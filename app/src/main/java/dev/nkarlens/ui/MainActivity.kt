@@ -183,15 +183,17 @@ class MainActivity : AppCompatActivity() {
                         state.rotationHint,
                         state.translatingIds,
                     )
-                    // DF3: render the new busy indicator. Error wins over busy
-                    // (matches the previous "error takes priority" behaviour);
-                    // otherwise busy=true shows the capture-in-flight banner.
+                    // DF3: render the capture-in-progress banner. Error wins over
+                    // busy (matches the previous "error takes priority" behaviour).
+                    // isCapture gates the banner: the live path also flips busy=true
+                    // during every OCR cycle, and that must not show «Стоп-кадр»
+                    // (battery feedback: «слишком часто пишется стоп-кадр»).
                     when {
                         state.error != null -> {
                             binding.lensStatus.text = state.error
                             binding.lensStatus.visibility = View.VISIBLE
                         }
-                        state.busy -> {
+                        state.busy && state.isCapture -> {
                             binding.lensStatus.text = getString(R.string.lens_capture_busy)
                             binding.lensStatus.visibility = View.VISIBLE
                         }
