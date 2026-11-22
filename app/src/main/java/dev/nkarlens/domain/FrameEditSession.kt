@@ -1,0 +1,304 @@
+package dev.nkarlens.domain
+
+import dev.nkarlens.ocr.BoundingBox
+import dev.nkarlens.ocr.OcrLine
+import kotlin.math.min
+import kotlin.math.max
+
+/**
+ * События жестов редактора рамок. Координаты — image-space (Float).
+ */
+sealed interface EditEvent {
+    data class Down(val x: Float, val y: Float) : EditEvent
+    data class Move(val x: Float, val y: Float) : EditEvent
+    data class Up(val x: Float, val y: Float) : EditEvent
+    data object Cancel : EditEvent
+}
+
+/** Углы рамки для resize-ручек. */
+enum class Corner { TL, TR, BL, BR }
+
+/**
+ * Активный жест. Move/Resize несут originalRect для восстановления по Cancel.
+ */
+sealed interface Drag {
+    data class Move(
+        val startFrameId: Int,
+        val grabDx: Float,
+        val grabDy: Float,
+        val originalRect: BoundingBox,
+    ) : Drag
+
+    data class Resize(
+        val startFrameId: Int,
+        val corner: Corner,
+        val originalRect: BoundingBox,
+    ) : Drag
+
+    data class Create(
+        val tempId: Int,
+        val startX: Float,
+        val startY: Float,
+        val rect: BoundingBox,
+    ) : Drag
+}
+
+/**
+ * Состояние сеанса правки рамок. Чистые данные без Android:
+ * ViewModel сводит жесты через [FrameEditSession.reduce], вид только рисует.
+ */
+data class FrameEditState(
+    val active: Boolean = false,
+    val imageWidth: Int = 0,
+    val imageHeight: Int = 0,
+    /** Пул строк сеанса: членство рамок живёт по центрам этих строк. */
+    val lines: List<OcrLine> = emptyList(),
+    /** Селекторные прямоугольники. В покое вид рисует union членов. */
+    val frames: List<EditFrame> = emptyList(),
+    val selectedFrameId: Int? = null,
+    /** Рамка, на которой идёт «распознать заново»: жесты на ней игнорируются. */
+    val busyFrameId: Int? = null,
+    val handleRadiusPx: Float = 0f,
+    val drag: Drag? = null,
+    /** Временные id новых рамок: −1, −2, … (Ruling 6). */
+    val nextFrameId: Int = -1,
+)
+
+/**
+ * Редьюсер сеанса правки рамок (чистая JVM-логика).
+ *
+ * Правила соответствуют дизайну §«Режим правки» и плану Task 5:
+ * ручка → Resize, тело → выбор + Move, пустое → Create (фиксация на Up),
+ * сжатие < 4 px → удаление, кламп к границам изображения, Cancel откатывает.
+ */
+object FrameEditSession {
+
+    private const val MIN_SIZE_PX = 4
+
+    fun start(
+        membership: Map<Int, List<OcrLine>>,
+        lines: List<OcrLine>,
+        imageWidth: Int,
+        imageHeight: Int,
+        handleRadiusPx: Float,
+    ): FrameEditState = FrameEditState(
+        active = true,
+        imageWidth = imageWidth,
+        imageHeight = imageHeight,
+        lines = lines,
+        frames = membership.map { (id, ls) -> EditFrame(id, unionOf(ls)) },
+        handleRadiusPx = handleRadiusPx,
+    )
+
+    fun reduce(state: FrameEditState, event: EditEvent): FrameEditState = when (event) {
+        is EditEvent.Down -> onDown(state, event)
+        is EditEvent.Move -> onMove(state, event)
+        is EditEvent.Up -> onUp(state, event)
+        EditEvent.Cancel -> onCancel(state)
+    }
+
+    fun deleteFrame(state: FrameEditState, frameId: Int): FrameEditState = state.copy(
+        frames = state.frames.filterNot { it.id == frameId },
+        selectedFrameId = null,
+    )
+
+    fun replaceLines(state: FrameEditState, frameId: Int, fresh: List<OcrLine>): FrameEditState {
+        val updated = state.frames.map {
+            if (it.id == frameId) it.copy(forcedLines = fresh) else it
+        }
+        return state.copy(frames = updated, lines = (state.lines + fresh).distinct())
+    }
+
+    fun setBusy(state: FrameEditState, frameId: Int?): FrameEditState =
+        state.copy(busyFrameId = frameId)
+
+    /** Предпросмотр состава: forced-строки или строки с центром внутри rect. */
+    fun memberLines(state: FrameEditState, frameId: Int): List<OcrLine> {
+        val frame = state.frames.firstOrNull { it.id == frameId } ?: return emptyList()
+        val forced = frame.forcedLines
+        if (forced != null) return forced
+        val rect = frame.rect
+        return state.lines.filter {
+            rect.left <= it.bbox.centerX && it.bbox.centerX < rect.right &&
+                rect.top <= it.bbox.centerY && it.bbox.centerY < rect.bottom
+        }
+    }
+
+    /** Составленный текст рамки: члены, отсортированные (top, left), join "\\n". */
+    fun composedText(state: FrameEditState, frameId: Int): String? {
+        val frame = state.frames.firstOrNull { it.id == frameId } ?: return null
+        val members = memberLines(state, frameId)
+        if (members.isEmpty()) return ""
+        return members.sortedWith(compareBy({ it.bbox.top }, { it.bbox.left }))
+            .joinToString("\n") { it.text }
+    }
+
+    fun plan(state: FrameEditState, existing: Map<Int, List<OcrLine>>): EditPlan =
+        BlockEditPlanner.plan(state.frames, state.lines, existing)
+
+    // --- reduce internals -------------------------------------------------
+
+    private fun onDown(state: FrameEditState, e: EditEvent.Down): FrameEditState {
+        if (state.drag != null) return state
+        val hit = hitFrame(state.frames, e.x, e.y)
+        // Рамка в busy игнорирует жесты (Review Focus: «распознаётся…»).
+        if (hit != null && hit.id == state.busyFrameId) return state
+        // Ручка выбранной рамки имеет приоритет над телом.
+        val selected = state.frames.firstOrNull { it.id == state.selectedFrameId }
+        if (selected != null && selected.id != state.busyFrameId) {
+            handleCorner(selected.rect, e.x, e.y, state.handleRadiusPx)?.let { corner ->
+                return state.copy(drag = Drag.Resize(selected.id, corner, selected.rect))
+            }
+        }
+        if (hit != null) {
+            return state.copy(
+                selectedFrameId = hit.id,
+                drag = Drag.Move(
+                    startFrameId = hit.id,
+                    grabDx = e.x - hit.rect.left,
+                    grabDy = e.y - hit.rect.top,
+                    originalRect = hit.rect,
+                ),
+            )
+        }
+        return state.copy(
+            drag = Drag.Create(
+                tempId = state.nextFrameId,
+                startX = e.x,
+                startY = e.y,
+                rect = pointRect(e.x, e.y),
+            ),
+        )
+    }
+
+    private fun onMove(state: FrameEditState, e: EditEvent.Move): FrameEditState {
+        val drag = state.drag ?: return state
+        return when (drag) {
+            is Drag.Move -> {
+                val width = drag.originalRect.width
+                val height = drag.originalRect.height
+                val left = (e.x - drag.grabDx).toInt().coerceIn(0, state.imageWidth - width)
+                val top = (e.y - drag.grabDy).toInt().coerceIn(0, state.imageHeight - height)
+                val rect = BoundingBox(left, top, left + width, top + height)
+                state.copy(frames = state.frames.withRect(drag.startFrameId, rect))
+            }
+            is Drag.Resize -> {
+                val o = drag.originalRect
+                val x = e.x.coerceIn(0f, state.imageWidth.toFloat()).toInt()
+                val y = e.y.coerceIn(0f, state.imageHeight.toFloat()).toInt()
+                val rect = when (drag.corner) {
+                    Corner.TL -> BoundingBox(x, y, o.right, o.bottom)
+                    Corner.TR -> BoundingBox(o.left, y, x, o.bottom)
+                    Corner.BL -> BoundingBox(x, o.top, o.right, y)
+                    Corner.BR -> BoundingBox(o.left, o.top, x, y)
+                }.normalized()
+                state.copy(frames = state.frames.withRect(drag.startFrameId, rect))
+            }
+            is Drag.Create -> state.copy(
+                drag = drag.copy(rect = normalized(drag.startX, drag.startY, e.x, e.y)),
+            )
+        }
+    }
+
+    private fun onUp(state: FrameEditState, e: EditEvent.Up): FrameEditState {
+        val drag = state.drag ?: return state
+        return when (drag) {
+            is Drag.Move -> state.copy(drag = null)
+            is Drag.Resize -> {
+                val frame = state.frames.firstOrNull { it.id == drag.startFrameId }
+                if (frame != null &&
+                    frame.rect.width < MIN_SIZE_PX && frame.rect.height < MIN_SIZE_PX
+                ) {
+                    state.copy(
+                        frames = state.frames.filterNot { it.id == drag.startFrameId },
+                        selectedFrameId = null,
+                        drag = null,
+                    )
+                } else {
+                    state.copy(drag = null)
+                }
+            }
+            is Drag.Create -> {
+                val r = drag.rect
+                if (r.width < MIN_SIZE_PX || r.height < MIN_SIZE_PX) {
+                    // Тап по пустому месту — просто снять выделение.
+                    state.copy(selectedFrameId = null, drag = null)
+                } else {
+                    state.copy(
+                        frames = state.frames + EditFrame(drag.tempId, r),
+                        selectedFrameId = drag.tempId,
+                        nextFrameId = state.nextFrameId - 1,
+                        drag = null,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun onCancel(state: FrameEditState): FrameEditState {
+        val drag = state.drag ?: return state
+        return when (drag) {
+            is Drag.Move -> state.copy(
+                frames = state.frames.withRect(drag.startFrameId, drag.originalRect),
+                drag = null,
+            )
+            is Drag.Resize -> state.copy(
+                frames = state.frames.withRect(drag.startFrameId, drag.originalRect),
+                drag = null,
+            )
+            is Drag.Create -> state.copy(drag = null)
+        }
+    }
+
+    // --- helpers ----------------------------------------------------------
+
+    private fun hitFrame(frames: List<EditFrame>, x: Float, y: Float): EditFrame? =
+        frames.filter { f ->
+            f.rect.left <= x && x <= f.rect.right && f.rect.top <= y && y <= f.rect.bottom
+        }.minByOrNull { it.rect.width * it.rect.height }
+
+    private fun handleCorner(
+        rect: BoundingBox,
+        x: Float,
+        y: Float,
+        radius: Float,
+    ): Corner? {
+        val r2 = radius * radius
+        return Corner.entries
+            .map { corner ->
+                val (cx, cy) = when (corner) {
+                    Corner.TL -> rect.left.toFloat() to rect.top.toFloat()
+                    Corner.TR -> rect.right.toFloat() to rect.top.toFloat()
+                    Corner.BL -> rect.left.toFloat() to rect.bottom.toFloat()
+                    Corner.BR -> rect.right.toFloat() to rect.bottom.toFloat()
+                }
+                val dx = x - cx
+                val dy = y - cy
+                corner to dx * dx + dy * dy
+            }
+            .filter { it.second <= r2 }
+            .minByOrNull { it.second }
+            ?.first
+    }
+
+    private fun pointRect(x: Float, y: Float): BoundingBox {
+        val ix = x.toInt()
+        val iy = y.toInt()
+        return BoundingBox(ix, iy, ix, iy)
+    }
+
+    private fun normalized(l: Float, t: Float, r: Float, b: Float): BoundingBox = BoundingBox(
+        min(l, r).toInt(), min(t, b).toInt(), max(l, r).toInt(), max(t, b).toInt(),
+    )
+
+    private fun unionOf(lines: List<OcrLine>): BoundingBox = lines
+        .map { it.bbox }
+        .reduce { acc, box -> acc.union(box) }
+
+    private fun List<EditFrame>.withRect(id: Int, rect: BoundingBox): List<EditFrame> =
+        map { if (it.id == id) it.copy(rect = rect) else it }
+}
+
+private fun BoundingBox.normalized(): BoundingBox = BoundingBox(
+    min(left, right), min(top, bottom), max(left, right), max(top, bottom),
+)
