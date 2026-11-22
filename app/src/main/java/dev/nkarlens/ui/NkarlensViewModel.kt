@@ -512,9 +512,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * F4: full translation of a stop-frame capture. Recognizes with the Lens config (960),
-     * runs NMT on every block under engineMutex (same discipline as the photo path),
-     * and emits a LensState with all translations ready. busy=true during translation.
+     * F4: recognition-only stop-frame capture (user ruling: no NMT here).
+     * Recognizes with the Lens config (960) and emits an untranslated LensState
+     * (tap translations already in the carry are re-attached). Translation stays
+     * on-demand via tap-to-translate. busy=true during recognition only.
      */
     fun processCapturedFrame(bitmap: Bitmap) {
         // DF3: drop repeat shutter taps while a capture is already running.
