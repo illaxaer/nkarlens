@@ -435,9 +435,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         val carried = untranslated.map { block ->
             val key = TextNormalizer.toSingleLine(block.originalText)
             val carriedTranslation = translationCarry[key]
-                ?: translationCarry[LensCarryMatcher.bestKey(key, carryKeyList)]
+                ?: LensCarryMatcher.bestKey(key, carryKeyList)?.let { translationCarry[it] }
             if (carriedTranslation != null) {
                 carryKeys.add(key)
+                // A2 fix: migrate the translation to the CURRENT key. On a fuzzy
+                // hit the translation lives under an old (soon-pruned) key; without
+                // this re-key the very next frame loses it.
+                translationCarry[key] = carriedTranslation
                 block.copy(translation = carriedTranslation)
             } else {
                 block

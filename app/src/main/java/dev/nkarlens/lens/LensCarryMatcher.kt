@@ -37,7 +37,6 @@ object LensCarryMatcher {
         if (a == b) return true
         val la = a.length
         val lb = b.length
-        if (la == 0 && lb == 0) return true
         if (la == 0 || lb == 0) return false
         val minLen = minOf(la, lb)
         val maxLen = maxOf(la, lb)
@@ -61,7 +60,6 @@ object LensCarryMatcher {
         val tLen = text.length
         for (candidate in candidates) {
             val cLen = candidate.length
-            if (tLen == 0 && cLen == 0) return candidate
             if (tLen == 0 || cLen == 0) continue
             val minLen = minOf(tLen, cLen)
             val maxLen = maxOf(tLen, cLen)
