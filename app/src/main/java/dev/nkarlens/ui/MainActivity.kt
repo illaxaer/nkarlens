@@ -38,6 +38,7 @@ import dev.nkarlens.tts.SystemTtsEngine
 import dev.nkarlens.tts.TtsController
 import dev.nkarlens.tts.TtsEngineRegistry
 import dev.nkarlens.tts.TtsState
+import dev.nkarlens.text.ArmenianTransliterator
 import java.io.File
 import kotlinx.coroutines.launch
 
@@ -49,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     private var cameraUri: android.net.Uri? = null
     private lateinit var ttsController: TtsController
     private var selectedBlockText: String? = null
+    private var latinShown = false
     private var lastBlocks: List<TranslatedBlock> = emptyList()
     private var toggleModeItem: MenuItem? = null
 
@@ -157,6 +159,10 @@ class MainActivity : AppCompatActivity() {
         binding.ttsStop.setOnClickListener { ttsController.stop() }
         binding.ttsRefresh.setOnClickListener { lifecycleScope.launch { ttsController.refresh() } }
         binding.ttsSettings.setOnClickListener { openTtsSettings() }
+        binding.ttsLatinToggle.setOnClickListener {
+            latinShown = !latinShown
+            renderTts(ttsController.state.value)
+        }
         binding.ttsVoice.setOnClickListener { showVoiceDialog() }
 
         lifecycleScope.launch {
@@ -257,9 +263,14 @@ class MainActivity : AppCompatActivity() {
         val selected = selectedBlockText
         if (selected == null) {
             binding.ttsPanel.visibility = View.GONE
+            binding.ttsLatin.visibility = View.GONE
         } else {
             binding.ttsPanel.visibility = View.VISIBLE
             binding.ttsOriginal.text = selected
+            binding.ttsLatin.visibility = if (latinShown) View.VISIBLE else View.GONE
+            if (latinShown) {
+                binding.ttsLatin.text = ArmenianTransliterator.transliterate(selected)
+            }
         }
 
         binding.ttsMissingBanner.visibility = View.GONE
@@ -366,7 +377,9 @@ class MainActivity : AppCompatActivity() {
         updateLanguageButtons(state.language)
 
 
-        selectedBlockText = state.blocks.firstOrNull { it.isSelected }?.originalText
+        val newSelectedText = state.blocks.firstOrNull { it.isSelected }?.originalText
+        if (newSelectedText != selectedBlockText) latinShown = false
+        selectedBlockText = newSelectedText
         renderTts(ttsController.state.value)
 
         syncLensVisibility()
