@@ -19,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -157,12 +158,17 @@ class NkarlensLensModeTest {
     ) : LensTapController.StateAccessor {
         @Volatile var currentState: LensState = initial
         @Volatile var ensureCount: Int = 0
+        /** Records every carryTranslation() call as (normalizedText, translation). */
+        val carryCalls: MutableList<Pair<String, String>> = mutableListOf()
         override fun getState() = currentState
         override fun setState(value: LensState) { currentState = value }
         override fun getBlockTranslator() = translator
         override suspend fun ensureTranslator() {
             ensureCount++
             ensureAction()
+        }
+        override fun carryTranslation(normalizedText: String, translation: String) {
+            carryCalls.add(normalizedText to translation)
         }
     }
 
@@ -410,6 +416,120 @@ class NkarlensLensModeTest {
             accessor.currentState.translatingIds.contains(tapItem.id),
         )
         assertFalse("job must not be cancelled after a caught exception", job.isCancelled)
+        scope.cancel()
+    }
+
+    // --- Fix: fuzzy verify keeps tap translations across frame wobble ---------
+
+    /**
+     * Long-enough text that a 1-char substitution yields similarity ~ 0.96
+     * (well above the 0.78 threshold) — i.e. the kind of OCR wobble the
+     * fuzzy verify is meant to tolerate.
+     *
+     * The leading character is an Armenian letter (Ա, U+0531) so BlockTranslator
+     * does NOT short-circuit via isLatinOnly → the FakeTranslator is actually called.
+     */
+    private val longTapItem = LensOverlayItem(
+        id = 42,
+        bbox = BoundingBox(1, 2, 3, 4),
+        words = emptyList(),
+        originalText = "ԱABCDEFabcdefABCDEFabcdef12", // 27 chars, Armenian Ա + ASCII
+        translatedText = "ԱABCDEFabcdefABCDEFabcdef12",
+        strategy = BlockStrategy.NMT_ONLY,
+        isProperNoun = false,
+    )
+
+    @Test
+    fun midTapRebuildWithSimilarTextAppliesAndCarries() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Default + Job())
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val fake = FakeTranslator {
+            started.countDown()
+            release.await(5, TimeUnit.SECONDS)
+            "Привет"
+        }
+        val accessor = RecordingAccessor(
+            initial = LensState(items = listOf(longTapItem), translatingIds = setOf(longTapItem.id)),
+            translator = BlockTranslator(translator = fake),
+        )
+        val controller = LensTapController(accessor, Mutex(), scope)
+
+        val job = controller.translateAsync(longTapItem, Language.RU)
+        assertTrue("translator body never started", started.await(5, TimeUnit.SECONDS))
+
+        // Simulate a frame rebuild with OCR wobble: same id, 1-char-different
+        // text (similarity 1 - 1/27 ≈ 0.96). The fuzzy verify must ACCEPT.
+        // The wobble: Ա (U+0531, uppercase AYB) → delays (U+0561, lowercase ayb).
+        val wobbledText = "\u0561ABCDEFabcdefABCDEFabcdef12"
+        val wobbledItem = longTapItem.copy(originalText = wobbledText, translatedText = wobbledText)
+        accessor.currentState = accessor.currentState.copy(items = listOf(wobbledItem))
+
+        release.countDown()
+        job.join()
+
+        assertEquals(
+            "fuzzy match must apply the translation to the wobbled item",
+            "Привет",
+            accessor.currentState.items.single().translatedText,
+        )
+        assertFalse(
+            "completed translations must be removed from translatingIds",
+            accessor.currentState.translatingIds.contains(longTapItem.id),
+        )
+        // Carry must record the NEW (current) key so the next frame re-attaches.
+        val carries = accessor.carryCalls
+        assertEquals(
+            "must carry exactly one entry: ${carries}",
+            1, carries.size,
+        )
+        assertEquals(wobbledText, carries.single().first)
+        assertEquals("Привет", carries.single().second)
+        scope.cancel()
+    }
+
+    @Test
+    fun midTapRebuildWithDissimilarTextIsDiscarded() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Default + Job())
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val fake = FakeTranslator {
+            started.countDown()
+            release.await(5, TimeUnit.SECONDS)
+            "Привет"
+        }
+        val accessor = RecordingAccessor(
+            initial = LensState(items = listOf(longTapItem), translatingIds = setOf(longTapItem.id)),
+            translator = BlockTranslator(translator = fake),
+        )
+        val controller = LensTapController(accessor, Mutex(), scope)
+
+        val job = controller.translateAsync(longTapItem, Language.RU)
+        assertTrue("translator body never started", started.await(5, TimeUnit.SECONDS))
+
+        // Completely different text at the same id (similarity well below 0.78).
+        // Must discard — applying would show a translation for the wrong text.
+        val differentText = "ZZZZZZZZZZZZZZZZZZZZZZZZZZZ" // 27 chars
+        val differentItem = longTapItem.copy(originalText = differentText, translatedText = differentText)
+        accessor.currentState = accessor.currentState.copy(items = listOf(differentItem))
+
+        release.countDown()
+        job.join()
+
+        assertNotEquals(
+            "dissimilar text must NOT have the translation applied",
+            "Привет",
+            accessor.currentState.items.single().translatedText,
+        )
+        assertEquals(
+            "dissimilar text must leave the item's translatedText as it was pre-verify",
+            differentText,
+            accessor.currentState.items.single().translatedText,
+        )
+        assertTrue(
+            "dissimilar text must not carry",
+            accessor.carryCalls.isEmpty(),
+        )
         scope.cancel()
     }
 }

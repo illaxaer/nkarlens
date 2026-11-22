@@ -8,7 +8,7 @@ import androidx.camera.core.ImageProxy
 class FrameAnalyzer(
     private val onFrame: (Bitmap) -> Boolean,
     private val onCapture: ((Bitmap) -> Unit)? = null,
-    private val throttle: OcrThrottle = OcrThrottle(),
+    private val throttle: OcrThrottle = OcrThrottle(minIntervalMs = 8000),
     private val changeDetector: FrameChangeDetector = FrameChangeDetector(),
 ) : ImageAnalysis.Analyzer {
 

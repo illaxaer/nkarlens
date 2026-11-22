@@ -28,6 +28,12 @@ import kotlinx.coroutines.withContext
  *
  * Exception policy: any non-cancellation failure clears the id and is logged (tag "LENS")
  * so the block never gets stuck showing "переводится…".
+ *
+ * Verify policy (exact-or-similar): after the translation returns, the text at the
+ * same positional id is re-read. Exact match → apply. Dissimilar text → discard
+ * (would attach the wrong translation). Similar text (OCR wobble, per
+ * [LensCarryMatcher.isSimilar]) → apply AND carry under the new key so the next
+ * frame rebuild re-attaches the translation.
  */
 class LensTapController(
     private val state: StateAccessor,
@@ -76,15 +82,26 @@ class LensTapController(
                 }
             }
             // Verify that the item at this id still has the same text before applying.
+            // A1/A3: tolerate OCR wobble — if the frame rebuilt with a SIMILAR text
+            // (same content, a few case/substitution diffs) we APPLY the translation
+            // and carry it under the NEW key so the next frame re-attaches. Dissimilar
+            // text still discards: applying would show a translation for the wrong text.
             val current = state.getState()
             val currentItem = current.items.firstOrNull { it.id == item.id }
             val currentKey = currentItem?.let { TextNormalizer.toSingleLine(it.originalText) }
             if (currentKey != expectedKey) {
-                // Text at this position changed while translation was in flight.
-                // Discard the result — applying it would show a translation for the wrong text.
-                state.setState(LensStateBuilder.clearTranslating(current, item.id))
-                AppLog.i("LENS", "tap result discarded: text changed at id=${item.id} " +
-                    "(expected '${expectedKey.take(20)}', got '${currentKey?.take(20)}')")
+                val similar = currentKey != null && LensCarryMatcher.isSimilar(currentKey, expectedKey)
+                if (!similar) {
+                    // Text at this position changed while translation was in flight.
+                    // Discard the result — applying it would show a translation for the wrong text.
+                    state.setState(LensStateBuilder.clearTranslating(current, item.id))
+                    AppLog.i("LENS", "tap result discarded: text changed at id=${item.id} " +
+                        "(expected '${expectedKey.take(20)}', got '${currentKey?.take(20)}')")
+                    return@launch
+                }
+                // Similar text: apply and carry under the new (current) key.
+                state.setState(LensStateBuilder.applyTranslation(current, translated))
+                state.carryTranslation(currentKey!!, translated.translation)
                 return@launch
             }
             state.setState(LensStateBuilder.applyTranslation(current, translated))

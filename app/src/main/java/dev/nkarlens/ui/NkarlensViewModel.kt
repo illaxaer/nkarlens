@@ -21,6 +21,7 @@ import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.domain.UiState
 import dev.nkarlens.image.BitmapLoader
 import dev.nkarlens.image.BitmapRotator
+import dev.nkarlens.lens.LensCarryMatcher
 import dev.nkarlens.lens.LensStateBuilder
 import dev.nkarlens.lens.LensTapController
 import dev.nkarlens.ocr.OcrResult
@@ -96,6 +97,21 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     @Volatile
     private var blockTranslator: BlockTranslator? = BlockTranslator(translator = null)
 
+    // Fix B: preload the NLLB translator in the background at VM init so the
+    // first tap translation is not delayed by a cold engine load. ensureTranslator
+    // has its own engineMutex + translatorChecked guard, so this is safe to run
+    // concurrently with later analyze/tap calls. Failure (e.g. no pack installed)
+    // is silent (logged only) — it must not surface as a user-visible error.
+    init {
+        viewModelScope.launch(Dispatchers.Default) {
+            try {
+                ensureTranslator()
+            } catch (e: Exception) {
+                AppLog.i("TRANSLATE", "preload failed: ${e.message}")
+            }
+        }
+    }
+
     fun analyze(uri: Uri) {
         synchronized(blockInputs) { blockInputs.clear() }
         ocrResult = null
@@ -117,10 +133,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 // "the photo opened" while the rotation gate runs in the
                 // background. Status is set to "распознаю…" for the same
                 // reason — the spinner text tracks what is actually happening.
+                // Fix C: also clear blocks so a newly picked photo does not
+                // briefly display the previous photo's translated blocks.
                 update {
                     copy(
                         image = loaded,
                         status = app.getString(R.string.status_ocr),
+                        blocks = emptyList(),
                     )
                 }
 
@@ -407,11 +426,16 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
 
         // F3: carry translations from the previous frame. Match by normalized text
         // so a translation for "Բարև" stays attached even if the frame rebuilt and
-        // the block moved to a different id. Prune carry entries not in this frame.
+        // the block moved to a different id. A2: fuzzy fallback — OCR wobble across
+        // frames produces a slightly different key; when exact misses, fall back to
+        // the best similar key in the carry map. Prune carry entries not matched
+        // (either exactly or fuzzily) in this frame.
         val carryKeys = mutableSetOf<String>()
+        val carryKeyList = translationCarry.keys.toList() // memoize once per frame
         val carried = untranslated.map { block ->
             val key = TextNormalizer.toSingleLine(block.originalText)
             val carriedTranslation = translationCarry[key]
+                ?: translationCarry[LensCarryMatcher.bestKey(key, carryKeyList)]
             if (carriedTranslation != null) {
                 carryKeys.add(key)
                 block.copy(translation = carriedTranslation)
@@ -421,14 +445,16 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
 
         // F3: drop translatingIds whose text changed (the pending translation
-        // will be discarded by LensTapController when it returns).
+        // will be discarded by LensTapController when it returns). A2: tolerate
+        // OCR wobble — if the new text is similar to the old text, keep the id
+        // in translatingIds (the pending translation is still for this content).
         val previousItems = _lensState.value.items
         val previousTextById = previousItems.associate { it.id to TextNormalizer.toSingleLine(it.originalText) }
         val staleIds = mutableSetOf<Int>()
         for (block in carried) {
             val prevText = previousTextById[block.id]
             val newText = TextNormalizer.toSingleLine(block.originalText)
-            if (prevText != null && prevText != newText) {
+            if (prevText != null && prevText != newText && !LensCarryMatcher.isSimilar(prevText, newText)) {
                 staleIds.add(block.id)
             }
         }
