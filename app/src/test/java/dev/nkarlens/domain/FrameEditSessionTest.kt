@@ -3,6 +3,7 @@ package dev.nkarlens.domain
 import dev.nkarlens.ocr.BoundingBox
 import dev.nkarlens.ocr.OcrLine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -227,7 +228,9 @@ class FrameEditSessionTest {
         val state = start(1 to listOf(l1))
         val after = FrameEditSession.replaceLines(state, 1, listOf(fresh))
         assertEquals(listOf(fresh), FrameEditSession.memberLines(after, 1))
-        assertTrue(after.lines.containsAll(listOf(l1, fresh)))
+        // Device finding 2026-11-22: старый член (центр внутри перераспознанной
+        // области) уходит из пула — область объявлена новой истиной.
+        assertEquals(listOf(fresh), after.lines)
         assertEquals("beta", FrameEditSession.composedText(after, 1))
     }
 
@@ -304,7 +307,7 @@ class FrameEditSessionTest {
         val state = start(1 to listOf(l1))
         val once = FrameEditSession.replaceLines(state, 1, listOf(f1))
         val twice = FrameEditSession.replaceLines(once, 1, listOf(f2))
-        assertEquals(listOf(l1, f2), twice.lines)
+        assertEquals(listOf(f2), twice.lines)
         assertEquals(listOf(f2), FrameEditSession.memberLines(twice, 1))
     }
 
@@ -375,5 +378,46 @@ class FrameEditSessionTest {
         assertEquals(fresh, block.lines)
         assertEquals(BlockChange.NEW, plan.blocks.first { it.lines == listOf(garbage) }.change)
         assertTrue(plan.removedIds.isEmpty())
+    }
+
+    // 20 — device finding (2026-11-22): перераспознанная область — новая
+    // истина; старые строки внутри рамки уходят из пула, а не воскресают
+    // сиротами на «Готово».
+    @Test
+    fun `replaceLines consumes old lines inside the frame rect`() {
+        val a = line("a", 10, 10, 50, 50)
+        val g = line("g", 20, 20, 40, 40) // центр (30,30) внутри rect рамки 1
+        val b = line("b", 200, 200, 250, 250)
+        val state = FrameEditSession.start(
+            membership = mapOf(1 to listOf(a), 2 to listOf(b)),
+            lines = listOf(a, g, b),
+            imageWidth = w, imageHeight = h, handleRadiusPx = handle,
+        )
+        val fresh = listOf(line("fresh", 12, 12, 48, 48))
+        val updated = FrameEditSession.replaceLines(state, 1, fresh)
+        val poolTexts = updated.lines.map { it.text }
+        assertFalse(poolTexts.contains("a")) // центр внутри перераспознанной области
+        assertFalse(poolTexts.contains("g")) // мусор области не воскреснет сиротой
+        assertTrue(poolTexts.contains("b")) // соседняя рамка не тронута
+        assertTrue(poolTexts.contains("fresh"))
+        assertEquals(listOf(b), FrameEditSession.memberLines(updated, 2))
+    }
+
+    // 21 — device finding 1 (2026-11-22): кнопка «+ рамка» для тех, кто не
+    // нашёл жест «потянуть от пустого места».
+    @Test
+    fun `addDefaultFrame creates centered selectable frame with temp id`() {
+        val state = FrameEditSession.start(
+            membership = emptyMap(), lines = emptyList(),
+            imageWidth = w, imageHeight = h, handleRadiusPx = handle,
+        )
+        val updated = FrameEditSession.addDefaultFrame(state)
+        val fr = updated.frames.single()
+        assertEquals(-1, fr.id)
+        assertNull(fr.forcedLines)
+        // центрированная треть изображения (1000 / 3 = 333)
+        assertEquals(BoundingBox(333, 333, 666, 666), fr.rect)
+        assertEquals(-1, updated.selectedFrameId)
+        assertEquals(-2, updated.nextFrameId)
     }
 }

@@ -108,7 +108,13 @@ class EditFramesView @JvmOverloads constructor(
         canvas.drawBitmap(image, null, imageRect, bitmapPaint)
 
         // Line pool: faint boxes so the user sees what can be bucketed.
+        // Device finding 3/4: lines already claimed by a frame are not pool
+        // noise — draw only the free lines.
+        val claimed = session.frames
+            .flatMap { FrameEditSession.memberLines(session, it.id) }
+            .toSet()
         for (line in session.lines) {
+            if (line in claimed) continue
             setRect(line.bbox, scale)
             canvas.drawRect(rect, linePaint)
         }
@@ -124,9 +130,12 @@ class EditFramesView @JvmOverloads constructor(
 
         for (frame in session.frames) {
             val members = FrameEditSession.memberLines(session, frame.id)
-            val display: BoundingBox = if (dragging(frame.id) || members.isEmpty()) {
+            val display: BoundingBox = if (frame.forcedLines != null || dragging(frame.id) || members.isEmpty()) {
                 // Raw selector rect while a gesture owns the frame (Ruling 4);
-                // an empty frame has no union to snap to (dashed).
+                // an empty frame has no union to snap to (dashed); a forced
+                // (re-recognized) frame keeps the user-drawn rect — it is the
+                // truth for that region, not the union of fresh lines
+                // (device finding 3).
                 frame.rect
             } else {
                 members.fold(members[0].bbox) { acc, line -> acc.union(line.bbox) }

@@ -108,17 +108,45 @@ object FrameEditSession {
         selectedFrameId = null,
     )
 
+    // Device finding 1 (2026-11-22): рамка по кнопке — центрированная треть
+    // изображения, сразу выделена; дальше пользователь тащит/растягивает её
+    // на место. Временный отрицательный id (Ruling 6).
+    fun addDefaultFrame(state: FrameEditState): FrameEditState {
+        if (!state.active || state.imageWidth <= 0 || state.imageHeight <= 0) return state
+        val left = state.imageWidth / 3
+        val top = state.imageHeight / 3
+        val rect = BoundingBox(
+            left = left,
+            top = top,
+            right = left + state.imageWidth / 3,
+            bottom = top + state.imageHeight / 3,
+        )
+        val id = state.nextFrameId
+        return state.copy(
+            frames = state.frames + EditFrame(id = id, rect = rect),
+            selectedFrameId = id,
+            nextFrameId = id - 1,
+        )
+    }
+
     fun replaceLines(state: FrameEditState, frameId: Int, fresh: List<OcrLine>): FrameEditState {
         // Final review I5: прежнее поколение forced-строк уходит из пула —
         // повторное «распознать заново» не плодит дубликаты-сироты.
-        val oldForced = state.frames.firstOrNull { it.id == frameId }?.forcedLines.orEmpty()
+        // Device finding (2026-11-22): перераспознанная область — новая
+        // истина: все старые строки с центром внутри рамки тоже уходят из
+        // пула, чтобы мусор не воскресал сиротами на «Готово» и не рисовался
+        // серым внутри рамки. Форс-члены соседних рамок не страдают: их
+        // членство живёт в forcedLines самой рамки, а не в пуле.
+        val target = state.frames.firstOrNull { it.id == frameId } ?: return state
+        val oldForced = target.forcedLines.orEmpty()
         val updated = state.frames.map {
             if (it.id == frameId) it.copy(forcedLines = fresh) else it
         }
-        val pool = if (oldForced.isEmpty()) {
-            state.lines
-        } else {
-            state.lines.filterNot { it in oldForced }
+        val rect = target.rect
+        val pool = state.lines.filterNot { line ->
+            line in oldForced ||
+                (rect.left <= line.bbox.centerX && line.bbox.centerX < rect.right &&
+                    rect.top <= line.bbox.centerY && line.bbox.centerY < rect.bottom)
         }
         return state.copy(frames = updated, lines = (pool + fresh).distinct())
     }

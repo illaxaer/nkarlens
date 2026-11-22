@@ -321,32 +321,103 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 }
                 currentReceiptContext = result.blocks.any { parser.looksLikeReceipt(it.text) }
 
-                update { copy(status = app.getString(R.string.status_translate)) }
-                ensureTranslator()
+                // Device finding 2: emit recognized blocks immediately with
+                // per-block «переводится…» — frames are visible while the
+                // translation runs, each card flips on its own result.
                 val target = _state.value?.language ?: Language.RU
-                val translated = withContext(Dispatchers.Default) { translateInputs(target) }
-
+                val pending = synchronized(blockInputs) { blockInputs.toList() }
                 update {
                     copy(
-                        blocks = translated,
-                        busy = false,
-                        status = buildDoneStatus(result, target, rotationAngle),
+                        blocks = pending.map {
+                            TranslatedBlock(
+                                id = it.id,
+                                originalText = it.text,
+                                translation = "",
+                                confidence = it.confidence,
+                                bbox = it.bbox,
+                                strategy = BlockStrategy.NMT_ONLY,
+                                isProperNoun = properNounDetector.isProperNoun(it.text),
+                            )
+                        },
+                        status = app.getString(R.string.status_translate),
                         lowConfidence = result.lines.any {
                             it.confidence < TranslatedBlock.LOW_CONFIDENCE
                         },
                         ocrEngine = result.engineName,
                         ocrMs = result.elapsedMs,
-                        translateMs = lastTranslateMs,
-                        translationAvailable = isTranslationAvailable(target),
                         ocrLines = result.lines,
-                        translatingIds = emptySet(),
+                        translatingIds = pending.map { it.id }.toSet(),
                     )
                 }
                 AppLog.i(
                     "JOB",
-                    "photo done ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
-                        "translateMs=$lastTranslateMs target=$target blocks=${result.blocks.size}",
+                    "photo recognized ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
+                        "blocks=${pending.size} — translating",
                 )
+                // The staggered loop lives in the retranslate slot, NOT in
+                // this analysis job: a language switch cancels it through
+                // jobs.launchRetranslate and replaces the pass wholesale
+                // (Review Focus 3 semantics preserved).
+                jobs.launchRetranslate {
+                    try {
+                        ensureTranslator()
+                        val inputsToTranslate = synchronized(blockInputs) { blockInputs.toList() }
+                        val started = System.currentTimeMillis()
+                        for (input in inputsToTranslate) {
+                            val translated = withContext(Dispatchers.Default) {
+                                engineMutex.withLock {
+                                    val active = if (isTranslationAvailable(target)) {
+                                        blockTranslator ?: BlockTranslator(translator = null)
+                                    } else {
+                                        BlockTranslator(translator = null)
+                                    }
+                                    active.translate(
+                                        id = input.id,
+                                        text = input.text,
+                                        confidence = input.confidence,
+                                        bbox = input.bbox,
+                                        target = target,
+                                        receiptContext = currentReceiptContext,
+                                    )
+                                }
+                            }
+                            // Per-block substitution, same as an edit commit.
+                            update {
+                                copy(
+                                    blocks = blocks.map { block ->
+                                        if (block.id == translated.id) translated else block
+                                    },
+                                    translatingIds = translatingIds - translated.id,
+                                )
+                            }
+                        }
+                        lastTranslateMs = System.currentTimeMillis() - started
+                        update {
+                            copy(
+                                busy = false,
+                                status = buildDoneStatus(result, target, rotationAngle),
+                                translateMs = lastTranslateMs,
+                                translationAvailable = isTranslationAvailable(target),
+                                translatingIds = emptySet(),
+                            )
+                        }
+                        AppLog.i(
+                            "JOB",
+                            "photo done ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
+                                "translateMs=$lastTranslateMs target=$target blocks=${result.blocks.size}",
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        update {
+                            copy(
+                                busy = false,
+                                status = app.getString(R.string.error_translate, e.message ?: ""),
+                                translatingIds = emptySet(),
+                            )
+                        }
+                    }
+                }
             } catch (e: CancellationException) {
                 _lensState.value = _lensState.value.copy(busy = false)
                 throw e
@@ -435,6 +506,15 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
+     * «+ рамка» (device finding 1): a centered default frame for when
+     * drawing from empty space is hard to discover. addDefaultFrame
+     * guards the inactive session / empty image itself.
+     */
+    fun addEditFrame() {
+        _editState.value = FrameEditSession.addDefaultFrame(_editState.value)
+    }
+
+    /**
      * «Распознать заново»: det+rec on the frame's crop of the source
      * bitmap. Frame coordinates already live in bitmap space (Ruling 3 —
      * the bitmap is rotated before display), so the crop origin is the
@@ -464,7 +544,11 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 }
                 try {
                     val result = withContext(Dispatchers.Default) {
-                        engine.recognize(crop, OcrConfig())
+                        // Device finding 3: crops go through the same det long
+                        // side as the main photo (2000, not the default 960) —
+                        // big crops no longer lose words to downsampling; small
+                        // crops are untouched (DetPreprocess only downscales).
+                        engine.recognize(crop, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE))
                     }
                     val offsetLines = result.lines.map { line ->
                         line.copy(

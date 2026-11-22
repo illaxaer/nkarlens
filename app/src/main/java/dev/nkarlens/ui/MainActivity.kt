@@ -195,6 +195,7 @@ class MainActivity : AppCompatActivity() {
         binding.editDelete.setOnClickListener {
             viewModel.editState.value.selectedFrameId?.let(viewModel::deleteEditFrame)
         }
+        binding.editCreate.setOnClickListener { viewModel.addEditFrame() }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -206,10 +207,18 @@ class MainActivity : AppCompatActivity() {
                         binding.editFrameText.text =
                             composed?.takeIf { it.isNotBlank() }
                                 ?: getString(R.string.edit_frame_empty)
-                        binding.editPanel.visibility = View.VISIBLE
+                        binding.editRerecognize.visibility = View.VISIBLE
+                        binding.editDelete.visibility = View.VISIBLE
+                        binding.editCreate.visibility = View.GONE
                     } else {
-                        binding.editPanel.visibility = View.GONE
+                        // Device finding 1: empty selection is a hint plus a
+                        // button, not a dead end for gesture discovery.
+                        binding.editFrameText.text = getString(R.string.edit_hint)
+                        binding.editRerecognize.visibility = View.GONE
+                        binding.editDelete.visibility = View.GONE
+                        binding.editCreate.visibility = View.VISIBLE
                     }
+                    binding.editPanel.visibility = View.VISIBLE
                     // Review Focus 2: commit is blocked while a re-recognition
                     // is in flight; cancel stays available.
                     binding.editDone.isEnabled = state.busyFrameId == null
