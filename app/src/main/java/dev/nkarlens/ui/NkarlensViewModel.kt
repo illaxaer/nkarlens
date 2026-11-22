@@ -30,6 +30,7 @@ import dev.nkarlens.image.BitmapRotator
 import dev.nkarlens.lens.LensCarryMatcher
 import dev.nkarlens.lens.LensStateBuilder
 import dev.nkarlens.lens.LensTapController
+import dev.nkarlens.ocr.BoundingBox
 import dev.nkarlens.ocr.OcrLine
 import dev.nkarlens.ocr.OcrResult
 import dev.nkarlens.ocr.OcrConfig
@@ -425,6 +426,71 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     fun deleteEditFrame(frameId: Int) {
         if (!_editState.value.active) return
         _editState.value = FrameEditSession.deleteFrame(_editState.value, frameId)
+    }
+
+    /**
+     * «Распознать заново»: det+rec on the frame's crop of the source
+     * bitmap. Frame coordinates already live in bitmap space (Ruling 3 —
+     * the bitmap is rotated before display), so the crop origin is the
+     * only offset needed. Gestures on the frame are blocked while it is
+     * busy; «Отмена» cancels through jobs.cancelEdit and the finally
+     * clears the flag.
+     */
+    fun rerecognizeFrame(frameId: Int) {
+        val session = _editState.value
+        if (!session.active || session.busyFrameId != null) return
+        val frame = session.frames.firstOrNull { it.id == frameId } ?: return
+        val bitmap = sourceBitmap ?: return
+        val engine = ocrEngine ?: return
+        // Review Focus 4: clamp the selector rect to the bitmap, min 1px.
+        val left = frame.rect.left.coerceIn(0, bitmap.width - 1)
+        val top = frame.rect.top.coerceIn(0, bitmap.height - 1)
+        val right = frame.rect.right.coerceIn(left + 1, bitmap.width)
+        val bottom = frame.rect.bottom.coerceIn(top + 1, bitmap.height)
+        _editState.value = FrameEditSession.setBusy(session, frameId)
+        jobs.launchEdit {
+            try {
+                val full = left == 0 && top == 0 && right == bitmap.width && bottom == bitmap.height
+                val crop = if (full) {
+                    bitmap
+                } else {
+                    Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
+                }
+                try {
+                    val result = withContext(Dispatchers.Default) {
+                        engine.recognize(crop, OcrConfig())
+                    }
+                    val offsetLines = result.lines.map { line ->
+                        line.copy(
+                            bbox = BoundingBox(
+                                line.bbox.left + left,
+                                line.bbox.top + top,
+                                line.bbox.right + left,
+                                line.bbox.bottom + top,
+                            )
+                        )
+                    }
+                    _editState.value =
+                        FrameEditSession.replaceLines(_editState.value, frameId, offsetLines)
+                    AppLog.i(
+                        "JOB",
+                        "rerecognize frame=$frameId lines=${offsetLines.size} " +
+                            "crop=${right - left}x${bottom - top}"
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Recognition failed: un-busy and keep the session as-is;
+                    // the user can retry or cancel. Matches the applyEditPlan
+                    // error posture (no crash inside a launch).
+                    AppLog.i("JOB", "rerecognize failed: ${e.message}")
+                } finally {
+                    if (!full) crop.recycle()
+                }
+            } finally {
+                _editState.value = FrameEditSession.setBusy(_editState.value, null)
+            }
+        }
     }
 
     fun exitEdit(commit: Boolean) {

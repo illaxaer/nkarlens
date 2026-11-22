@@ -30,6 +30,7 @@ import dev.nkarlens.R
 import dev.nkarlens.common.AppLog
 import dev.nkarlens.common.LogFileStore
 import dev.nkarlens.databinding.ActivityMainBinding
+import dev.nkarlens.domain.FrameEditSession
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.TranslatedBlock
@@ -180,6 +181,39 @@ class MainActivity : AppCompatActivity() {
 
             override fun onSpeakBlock(item: LensOverlayItem) {
                 speak(item.originalText)
+            }
+        }
+
+        // v1.4 frame editor wiring: touches go through the pure session
+        // reducer in the ViewModel; buttons commit / cancel / re-recognize.
+        binding.editView.onEditEvent = viewModel::editTouch
+        binding.editDone.setOnClickListener { viewModel.exitEdit(true) }
+        binding.editCancel.setOnClickListener { viewModel.exitEdit(false) }
+        binding.editRerecognize.setOnClickListener {
+            viewModel.editState.value.selectedFrameId?.let(viewModel::rerecognizeFrame)
+        }
+        binding.editDelete.setOnClickListener {
+            viewModel.editState.value.selectedFrameId?.let(viewModel::deleteEditFrame)
+        }
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.editState.collect { state ->
+                    binding.editView.setSession(state, viewModel.state.value?.image)
+                    val selected = state.selectedFrameId
+                    if (selected != null) {
+                        val composed = FrameEditSession.composedText(state, selected)
+                        binding.editFrameText.text =
+                            composed?.takeIf { it.isNotBlank() }
+                                ?: getString(R.string.edit_frame_empty)
+                        binding.editPanel.visibility = View.VISIBLE
+                    } else {
+                        binding.editPanel.visibility = View.GONE
+                    }
+                    // Review Focus 2: commit is blocked while a re-recognition
+                    // is in flight; cancel stays available.
+                    binding.editDone.isEnabled = state.busyFrameId == null
+                }
             }
         }
 
@@ -648,6 +682,7 @@ class MainActivity : AppCompatActivity() {
         val lensActive = state?.lensActive == true
         val editActive = state?.editActive == true
         binding.lensContainer.visibility = if (lensActive) View.VISIBLE else View.GONE
+        binding.editContainer.visibility = if (editActive) View.VISIBLE else View.GONE
 
         val listViews = listOf(
             binding.headerRow,
