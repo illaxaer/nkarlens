@@ -80,11 +80,7 @@
     <string name="lens_shutter">Снимок</string>
     <string name="lens_translating">переводится…</string>
     <string name="lens_capture_busy">Стоп-кадр: распознаю…</string>
-    <string name="selection_toggle_lat">латиница</string>
-    <string name="selection_toggle_ru">русский</string>
-    <string name="selection_speak">Прослушать</string>
-    <string name="selection_copy">Копировать</string>
-    <string name="selection_original_label">Оригинал</string>
+    <string name="edit_frames">Править рамки</string>
     <string name="about_title">О приложении</string>
     <string name="about_message">Nkarlens — офлайн распознавание армянского текста и перевод.\n\nРаспознавание: PP-OCRv5 mobile (детекция, Apache 2.0) + Calfa tiny (распознавание, CC BY-NC 4.0, © Calfa).\n\nИсточники моделей:\n- https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx\n- https://github.com/calfa-co/hye-paddle (v1.0.0)\n\nCalfa tiny распространяется по лицензии CC BY-NC 4.0 (Attribution-NonCommercial):\nhttps://creativecommons.org/licenses/by-nc/4.0/\nКоммерческое использование запрещено.\n\nСм. THIRD_PARTY_NOTICES.md.</string>
 </resources>

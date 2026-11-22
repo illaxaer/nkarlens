@@ -25,14 +25,12 @@ import dev.nkarlens.lens.LensCarryMatcher
 import dev.nkarlens.lens.LensStateBuilder
 import dev.nkarlens.lens.LensTapController
 import dev.nkarlens.ocr.OcrResult
-import dev.nkarlens.ocr.OcrWord
 import dev.nkarlens.ocr.OcrConfig
 import dev.nkarlens.ocr.OcrEngine
 import dev.nkarlens.ocr.paddle.PaddleOcrEngine
 import dev.nkarlens.ocr.rotation.RotationGate
 import dev.nkarlens.ocr.rotation.RotationProber
 import dev.nkarlens.text.ProperNounDetector
-import dev.nkarlens.text.TransliterationTarget
 import dev.nkarlens.text.ReceiptParser
 import dev.nkarlens.text.TextNormalizer
 import dev.nkarlens.translate.BlockTranslator
@@ -230,7 +228,6 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         lowConfidence = false,
                         translationAvailable = true,
                         ocrLines = emptyList(),
-                        selectedWord = null,
                         rotationDegrees = rotationAngle,
                     )
                 }
@@ -371,14 +368,6 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 block.copy(isSelected = block.id == id)
             })
         }
-    }
-
-    fun selectWord(word: OcrWord?) {
-        update { copy(selectedWord = word) }
-    }
-
-    fun setSelectionTarget(target: TransliterationTarget) {
-        update { copy(selectionTarget = target) }
     }
 
     fun setLensMode(active: Boolean) {

@@ -33,8 +33,6 @@ import dev.nkarlens.databinding.ActivityMainBinding
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.TranslatedBlock
-import dev.nkarlens.text.ArmenianTransliterator
-import dev.nkarlens.text.TransliterationTarget
 import dev.nkarlens.tts.SharedPreferencesTtsPreferences
 import dev.nkarlens.tts.SystemTtsEngine
 import dev.nkarlens.tts.TtsController
@@ -135,8 +133,6 @@ class MainActivity : AppCompatActivity() {
         binding.copyAll.setOnClickListener { copyText(viewModel.buildShareText()) }
         binding.shareAll.setOnClickListener { shareText(viewModel.buildShareText()) }
 
-        binding.photoBox.onWordTap = { word -> viewModel.selectWord(word) }
-        binding.photoBox.onEmptyTap = { viewModel.selectWord(null) }
         binding.lensToggle.setOnClickListener { enterLens() }
         binding.lensExit.setOnClickListener { exitLens() }
         binding.lensTorch.setOnClickListener { toggleTorch() }
@@ -201,25 +197,6 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-        }
-
-        binding.selectionToggleLat.setOnClickListener {
-            val current = viewModel.state.value?.selectionTarget ?: TransliterationTarget.ISO_9985
-            val next = if (current == TransliterationTarget.ISO_9985) {
-                TransliterationTarget.RU_PRACTICAL
-            } else {
-                TransliterationTarget.ISO_9985
-            }
-            viewModel.setSelectionTarget(next)
-        }
-        binding.selectionSpeak.setOnClickListener {
-            val word = viewModel.state.value?.selectedWord ?: return@setOnClickListener
-            speak(word.text)
-        }
-        binding.selectionCopy.setOnClickListener {
-            val state = viewModel.state.value ?: return@setOnClickListener
-            val word = state.selectedWord ?: return@setOnClickListener
-            copyText(ArmenianTransliterator.transliterate(word.text, state.selectionTarget))
         }
 
         viewModel.state.observe(this) { render(it) }
@@ -378,8 +355,6 @@ class MainActivity : AppCompatActivity() {
             boxes = state.blocks.map { it.id to it.bbox },
             selectedId = state.blocks.firstOrNull { it.isSelected }?.id,
         )
-        binding.photoBox.setLines(state.ocrLines)
-        binding.photoBox.selectedWord = state.selectedWord
         adapter.submitList(state.blocks)
         updateLanguageButtons(state.language)
 
@@ -387,20 +362,6 @@ class MainActivity : AppCompatActivity() {
         selectedBlockText = state.blocks.firstOrNull { it.isSelected }?.originalText
         renderTts(ttsController.state.value)
 
-        val word = state.selectedWord
-        if (word == null) {
-            binding.selectionPanel.visibility = View.GONE
-        } else {
-            binding.selectionPanel.visibility = View.VISIBLE
-            binding.selectionOriginal.text = word.text
-            binding.selectionTranslit.text =
-                ArmenianTransliterator.transliterate(word.text, state.selectionTarget)
-            binding.selectionToggleLat.text = if (state.selectionTarget == TransliterationTarget.ISO_9985) {
-                getString(R.string.selection_toggle_lat)
-            } else {
-                getString(R.string.selection_toggle_ru)
-            }
-        }
         syncLensVisibility()
     }
 
@@ -659,21 +620,33 @@ class MainActivity : AppCompatActivity() {
             binding.photoFrame,
             binding.statusRow,
             binding.actionRow,
+            binding.editFrames,
             binding.installModel,
             binding.copyShareRow,
             binding.lensToggle,
             binding.blocksList,
             binding.lowConfidenceBanner,
             binding.ttsPanel,
-            binding.selectionPanel,
         )
+        val density = resources.displayMetrics.density
         if (active) {
             listViews.forEach { it.visibility = View.GONE }
+            // Ruling 1: lens keeps the legacy fixed photo frame params.
+            (binding.photoFrame.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
+                height = (260 * density).toInt()
+                weight = 0f
+            }
         } else {
+            // Ruling 1: list mode — photo takes ~60% of the split (weight 3 vs 2).
+            (binding.photoFrame.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
+                height = 0
+                weight = 3f
+            }
             binding.headerRow.visibility = View.VISIBLE
             binding.photoFrame.visibility = View.VISIBLE
             binding.statusRow.visibility = View.VISIBLE
             binding.actionRow.visibility = View.VISIBLE
+            binding.editFrames.visibility = View.VISIBLE
             binding.installModel.visibility = View.VISIBLE
             binding.copyShareRow.visibility = View.VISIBLE
             binding.lensToggle.visibility = View.VISIBLE
@@ -682,8 +655,6 @@ class MainActivity : AppCompatActivity() {
                 if (state?.lowConfidence == true) View.VISIBLE else View.GONE
             binding.ttsPanel.visibility =
                 if (state?.blocks?.any { it.isSelected } == true) View.VISIBLE else View.GONE
-            binding.selectionPanel.visibility =
-                if (state?.selectedWord != null) View.VISIBLE else View.GONE
         }
     }
 

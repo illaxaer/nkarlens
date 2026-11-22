@@ -13,9 +13,6 @@ import android.view.View
 import androidx.core.content.ContextCompat
 import dev.nkarlens.R
 import dev.nkarlens.ocr.BoundingBox
-import dev.nkarlens.ocr.OcrLine
-import dev.nkarlens.ocr.OcrWord
-import dev.nkarlens.selection.SelectionController
 import kotlin.math.max
 import kotlin.math.min
 
@@ -37,13 +34,6 @@ class PhotoBoxView @JvmOverloads constructor(
     private var selectedId: Int? = null
     private val imageRect = RectF()
     private val boxRect = RectF()
-
-    private var lines: List<OcrLine> = emptyList()
-    private val selectionController = SelectionController()
-    var selectedWord: OcrWord? = null
-        set(value) { field = value; invalidate() }
-    var onWordTap: ((OcrWord) -> Unit)? = null
-    var onEmptyTap: (() -> Unit)? = null
 
     private var transform: Transform? = null
 
@@ -79,32 +69,7 @@ class PhotoBoxView @JvmOverloads constructor(
         invalidate()
     }
 
-    fun setLines(lines: List<OcrLine>) {
-        this.lines = lines
-        selectionController.setLines(lines)
-        invalidate()
-    }
-
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.action == MotionEvent.ACTION_UP) {
-            val t = transform
-            val image = bitmap
-            if (t != null && image != null && !image.isRecycled) {
-                val word = selectionController.wordAt(event.x, event.y, t)
-                if (word == null) {
-                    onEmptyTap?.invoke()
-                } else {
-                    val current = selectedWord
-                    if (current != null && current.text == word.text && current.bbox == word.bbox) {
-                        selectionController.lineAt(event.x, event.y, t)?.let { line ->
-                            onWordTap?.invoke(OcrWord(line.text, line.confidence, line.bbox))
-                        }
-                    } else {
-                        onWordTap?.invoke(word)
-                    }
-                }
-            }
-        }
         return true
     }
 
@@ -143,13 +108,6 @@ class PhotoBoxView @JvmOverloads constructor(
             drawIndex(canvas, index + 1, boxRect)
         }
 
-        selectedWord?.let { word ->
-            val mapped = t.mapBox(word.bbox)
-            boxRect.set(mapped.left, mapped.top, mapped.right, mapped.bottom)
-            boxRect.inset(-framePadding, -framePadding)
-            canvas.drawRect(boxRect, selectedFillPaint)
-            canvas.drawRect(boxRect, boxPaint)
-        }
     }
 
     private fun drawIndex(canvas: Canvas, index: Int, rect: RectF) {
