@@ -98,7 +98,7 @@ class FrameEditSessionTest {
             }
             val down = FrameEditSession.reduce(state, EditEvent.Down(hx, hy))
             val moved = FrameEditSession.reduce(down, EditEvent.Move(mx, my))
-            val up = FrameEditSession.reduce(moved, EditEvent.Up(mx, my))
+            // механика resize: rect тянется за ручку (snap к union — в отд. тесте)
             assertEquals(
                 when (corner) {
                     Corner.TL -> BoundingBox(100, 100, 160, 160)
@@ -106,8 +106,9 @@ class FrameEditSessionTest {
                     Corner.BL -> BoundingBox(100, 140, 160, 200)
                     Corner.BR -> BoundingBox(140, 140, 200, 200)
                 },
-                frame(up, 1).rect,
+                frame(moved, 1).rect,
             )
+            val up = FrameEditSession.reduce(moved, EditEvent.Up(mx, my))
             assertNull(up.drag)
         }
     }
@@ -119,14 +120,15 @@ class FrameEditSessionTest {
             .let { FrameEditSession.reduce(it, EditEvent.Down(50f, 50f)) }
             .let { FrameEditSession.reduce(it, EditEvent.Up(50f, 50f)) }
 
-        val up = FrameEditSession.reduce(
-            FrameEditSession.reduce(
-                FrameEditSession.reduce(state, EditEvent.Down(40f, 40f)),
-                EditEvent.Move(-500f, -500f),
-            ),
-            EditEvent.Up(-500f, -500f),
+        val moved = FrameEditSession.reduce(
+            FrameEditSession.reduce(state, EditEvent.Down(40f, 40f)),
+            EditEvent.Move(-500f, -500f),
         )
-        assertEquals(BoundingBox(0, 0, 60, 60), frame(up, 1).rect)
+        // кламп в границы изображения (не -500)
+        assertEquals(BoundingBox(0, 0, 60, 60), frame(moved, 1).rect)
+        // в покое — прилипание к union членов
+        val up = FrameEditSession.reduce(moved, EditEvent.Up(-500f, -500f))
+        assertEquals(BoundingBox(40, 40, 60, 60), frame(up, 1).rect)
     }
 
     // 6
@@ -266,6 +268,112 @@ class FrameEditSessionTest {
         val plan = FrameEditSession.plan(state, membership)
         assertEquals(2, plan.blocks.size)
         assertTrue(plan.blocks.all { it.change == BlockChange.UNCHANGED })
+        assertTrue(plan.removedIds.isEmpty())
+    }
+
+    // 15 (final review C1): рамка, нарисованная за краем фото, не роняет
+    // приложение при последующем переносе.
+    @Test
+    fun `create beyond image clamps and later move does not throw`() {
+        val state = start(1 to listOf(line("alpha", 140, 140, 160, 160)))
+        val up = FrameEditSession.reduce(
+            FrameEditSession.reduce(
+                FrameEditSession.reduce(state, EditEvent.Down(-500f, -500f)),
+                EditEvent.Move(1500f, 1500f),
+            ),
+            EditEvent.Up(1500f, 1500f),
+        )
+        val created = up.frames.first { it.id == -1 }
+        assertTrue(created.rect.left >= 0 && created.rect.top >= 0)
+        assertTrue(created.rect.right <= w && created.rect.bottom <= h)
+        val moved = FrameEditSession.reduce(
+            FrameEditSession.reduce(up, EditEvent.Down(0f, 0f)),
+            EditEvent.Move(500f, 500f),
+        )
+        val rect = frame(moved, -1).rect
+        assertTrue(rect.left >= 0 && rect.top >= 0 && rect.right <= w && rect.bottom <= h)
+    }
+
+    // 16 (final review I5): повторное «распознать заново» не плодит
+    // дубликаты-сироты — в пуле живёт только последнее поколение строк.
+    @Test
+    fun `replaceLines twice keeps only latest generation in pool`() {
+        val l1 = line("alpha", 140, 140, 160, 160)
+        val f1 = line("fresh1", 800, 800, 820, 820)
+        val f2 = line("fresh2", 810, 810, 830, 830)
+        val state = start(1 to listOf(l1))
+        val once = FrameEditSession.replaceLines(state, 1, listOf(f1))
+        val twice = FrameEditSession.replaceLines(once, 1, listOf(f2))
+        assertEquals(listOf(l1, f2), twice.lines)
+        assertEquals(listOf(f2), FrameEditSession.memberLines(twice, 1))
+    }
+
+    // 17 (final review I3): в покое селекторный rect снапится к union
+    // выживших членов — видимые ручки и hit-test совпадают.
+    @Test
+    fun `move snap returns rect to union of surviving members`() {
+        val state = start(1 to listOf(line("alpha", 140, 140, 160, 160)))
+        val up = FrameEditSession.reduce(
+            FrameEditSession.reduce(
+                FrameEditSession.reduce(state, EditEvent.Down(150f, 150f)),
+                EditEvent.Move(155f, 155f),
+            ),
+            EditEvent.Up(155f, 155f),
+        )
+        assertEquals(BoundingBox(140, 140, 160, 160), frame(up, 1).rect)
+    }
+
+    // 18 (final review I3): растяжка-слияние — после Up рамка прилипает
+    // к union обеих строк.
+    @Test
+    fun `resize merge snaps to union of both members`() {
+        val l1 = line("alpha", 140, 140, 160, 160)
+        val l2 = line("beta", 340, 140, 360, 160)
+        val state = start(1 to listOf(l1), 2 to listOf(l2))
+        val selected = FrameEditSession.reduce(
+            FrameEditSession.reduce(state, EditEvent.Down(150f, 150f)),
+            EditEvent.Up(150f, 150f),
+        )
+        val up = FrameEditSession.reduce(
+            FrameEditSession.reduce(
+                FrameEditSession.reduce(selected, EditEvent.Down(160f, 160f)),
+                EditEvent.Move(400f, 200f),
+            ),
+            EditEvent.Up(400f, 200f),
+        )
+        assertEquals(BoundingBox(140, 140, 360, 160), frame(up, 1).rect)
+        assertEquals(listOf(l1, l2), FrameEditSession.memberLines(up, 1))
+    }
+
+    // 19 (final review C2): перераспознанное членство переживает второй сеанс —
+    // start(forced) строит forced-рамку, форс выигрывает предпросмотр у геометрии,
+    // коммит без правок = UNCHANGED; старый мусор остаётся сиротой (Ruling 8).
+    @Test
+    fun `start with forced map preserves re-recognized membership`() {
+        val f1 = line("f1", 100, 100, 150, 110)
+        val f2 = line("f2", 100, 130, 150, 140)
+        val fresh = listOf(f1, f2)
+        val garbage = line("garbage", 100, 105, 150, 135) // центр внутри union(fresh)
+        val membership = mapOf(1 to fresh)
+        val state = FrameEditSession.start(
+            membership = membership,
+            forced = mapOf(1 to fresh),
+            lines = fresh + garbage,
+            imageWidth = 1000,
+            imageHeight = 1000,
+            handleRadiusPx = handle,
+        )
+        val fr = state.frames.single()
+        assertEquals(1, fr.id)
+        assertEquals(fresh, fr.forcedLines)
+        assertEquals(f1.bbox.union(f2.bbox), fr.rect)
+        // форс выигрывает предпросмотр: мусор с центром внутри rect не член
+        assertEquals(fresh, FrameEditSession.memberLines(state, 1))
+        val plan = FrameEditSession.plan(state, membership)
+        val block = plan.blocks.first { it.id == 1 }
+        assertEquals(BlockChange.UNCHANGED, block.change)
+        assertEquals(fresh, block.lines)
+        assertEquals(BlockChange.NEW, plan.blocks.first { it.lines == listOf(garbage) }.change)
         assertTrue(plan.removedIds.isEmpty())
     }
 }

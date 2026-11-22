@@ -77,6 +77,7 @@ object FrameEditSession {
 
     fun start(
         membership: Map<Int, List<OcrLine>>,
+        forced: Map<Int, List<OcrLine>> = emptyMap(),
         lines: List<OcrLine>,
         imageWidth: Int,
         imageHeight: Int,
@@ -86,7 +87,12 @@ object FrameEditSession {
         imageWidth = imageWidth,
         imageHeight = imageHeight,
         lines = lines,
-        frames = membership.map { (id, ls) -> EditFrame(id, unionOf(ls)) },
+        // Final review C2: forced-рамки (перераспознанные) переживают сеанс —
+        // rect от форс-строк, форс-членство сохраняется.
+        frames = membership.map { (id, ls) ->
+            val f = forced[id]
+            EditFrame(id, unionOf(f ?: ls), f)
+        },
         handleRadiusPx = handleRadiusPx,
     )
 
@@ -103,10 +109,18 @@ object FrameEditSession {
     )
 
     fun replaceLines(state: FrameEditState, frameId: Int, fresh: List<OcrLine>): FrameEditState {
+        // Final review I5: прежнее поколение forced-строк уходит из пула —
+        // повторное «распознать заново» не плодит дубликаты-сироты.
+        val oldForced = state.frames.firstOrNull { it.id == frameId }?.forcedLines.orEmpty()
         val updated = state.frames.map {
             if (it.id == frameId) it.copy(forcedLines = fresh) else it
         }
-        return state.copy(frames = updated, lines = (state.lines + fresh).distinct())
+        val pool = if (oldForced.isEmpty()) {
+            state.lines
+        } else {
+            state.lines.filterNot { it in oldForced }
+        }
+        return state.copy(frames = updated, lines = (pool + fresh).distinct())
     }
 
     fun setBusy(state: FrameEditState, frameId: Int?): FrameEditState =
@@ -164,9 +178,14 @@ object FrameEditSession {
         return state.copy(
             drag = Drag.Create(
                 tempId = state.nextFrameId,
-                startX = e.x,
-                startY = e.y,
-                rect = pointRect(e.x, e.y),
+                // Final review C1: события из letterbox-полей клампим в
+                // границы изображения — рамка не может родиться за фото.
+                startX = e.x.coerceIn(0f, state.imageWidth.toFloat()),
+                startY = e.y.coerceIn(0f, state.imageHeight.toFloat()),
+                rect = pointRect(
+                    e.x.coerceIn(0f, state.imageWidth.toFloat()),
+                    e.y.coerceIn(0f, state.imageHeight.toFloat()),
+                ),
             ),
         )
     }
@@ -177,8 +196,10 @@ object FrameEditSession {
             is Drag.Move -> {
                 val width = drag.originalRect.width
                 val height = drag.originalRect.height
-                val left = (e.x - drag.grabDx).toInt().coerceIn(0, state.imageWidth - width)
-                val top = (e.y - drag.grabDy).toInt().coerceIn(0, state.imageHeight - height)
+                // Final review C1: maxOf(0, …) — защита от рамки шире
+                // изображения (иначе coerceIn бросает на пустом диапазоне).
+                val left = (e.x - drag.grabDx).toInt().coerceIn(0, maxOf(0, state.imageWidth - width))
+                val top = (e.y - drag.grabDy).toInt().coerceIn(0, maxOf(0, state.imageHeight - height))
                 val rect = BoundingBox(left, top, left + width, top + height)
                 state.copy(frames = state.frames.withRect(drag.startFrameId, rect))
             }
@@ -195,7 +216,15 @@ object FrameEditSession {
                 state.copy(frames = state.frames.withRect(drag.startFrameId, rect))
             }
             is Drag.Create -> state.copy(
-                drag = drag.copy(rect = normalized(drag.startX, drag.startY, e.x, e.y)),
+                // Final review C1: rubber-rect живёт внутри изображения.
+                drag = drag.copy(
+                    rect = normalized(
+                        drag.startX,
+                        drag.startY,
+                        e.x.coerceIn(0f, state.imageWidth.toFloat()),
+                        e.y.coerceIn(0f, state.imageHeight.toFloat()),
+                    ),
+                ),
             )
         }
     }
@@ -203,7 +232,7 @@ object FrameEditSession {
     private fun onUp(state: FrameEditState, e: EditEvent.Up): FrameEditState {
         val drag = state.drag ?: return state
         return when (drag) {
-            is Drag.Move -> state.copy(drag = null)
+            is Drag.Move -> snapToMembers(state.copy(drag = null), drag.startFrameId)
             is Drag.Resize -> {
                 val frame = state.frames.firstOrNull { it.id == drag.startFrameId }
                 if (frame != null &&
@@ -215,7 +244,7 @@ object FrameEditSession {
                         drag = null,
                     )
                 } else {
-                    state.copy(drag = null)
+                    snapToMembers(state.copy(drag = null), drag.startFrameId)
                 }
             }
             is Drag.Create -> {
@@ -251,6 +280,23 @@ object FrameEditSession {
     }
 
     // --- helpers ----------------------------------------------------------
+
+    /**
+     * Final review I3: в покое селекторный rect снапится к union членов —
+     * видимые ручки, hit-test и отрисовка совпадают. Forced-рамки не
+     * снапим (их состав фиксирован, rect — выбор пользователя); пустые
+     * рамки не снапим (нечему прилипать).
+     */
+    private fun snapToMembers(state: FrameEditState, frameId: Int): FrameEditState {
+        val frame = state.frames.firstOrNull { it.id == frameId } ?: return state
+        if (frame.forcedLines != null) return state
+        val members = state.lines.filter {
+            frame.rect.left <= it.bbox.centerX && it.bbox.centerX < frame.rect.right &&
+                frame.rect.top <= it.bbox.centerY && it.bbox.centerY < frame.rect.bottom
+        }
+        if (members.isEmpty()) return state
+        return state.copy(frames = state.frames.withRect(frameId, unionOf(members)))
+    }
 
     private fun hitFrame(frames: List<EditFrame>, x: Float, y: Float): EditFrame? =
         frames.filter { f ->
