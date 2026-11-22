@@ -112,6 +112,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     val editState: StateFlow<FrameEditState> = _editState.asStateFlow()
     private val blockMembership = mutableMapOf<Int, List<OcrLine>>()
 
+    // Final review C2: forced (re-recognized) line sets per block id, kept
+    // across edit sessions; cleared on new analysis.
+    private val blockForced = mutableMapOf<Int, List<OcrLine>>()
+
     // Fix B: preload the NLLB translator in the background at VM init so the
     // first tap translation is not delayed by a cold engine load. ensureTranslator
     // has its own engineMutex + translatorChecked guard, so this is safe to run
@@ -130,6 +134,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     fun analyze(uri: Uri) {
         synchronized(blockInputs) { blockInputs.clear() }
         blockMembership.clear()
+        blockForced.clear()
         ocrResult = null
         currentReceiptContext = false
         jobs.launchAnalysis {
@@ -410,6 +415,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         val handleRadiusPx = minOf(bitmap.width, bitmap.height) * 0.03f
         _editState.value = FrameEditSession.start(
             membership = blockMembership.toMap(),
+            forced = blockForced.toMap(),
             lines = current.ocrLines,
             imageWidth = bitmap.width,
             imageHeight = bitmap.height,
@@ -470,13 +476,21 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                             )
                         )
                     }
-                    _editState.value =
-                        FrameEditSession.replaceLines(_editState.value, frameId, offsetLines)
-                    AppLog.i(
-                        "JOB",
-                        "rerecognize frame=$frameId lines=${offsetLines.size} " +
-                            "crop=${right - left}x${bottom - top}"
-                    )
+                    // Orphan guard (final review I1): if the session was left
+                    // while recognize was running, the job's result belongs to
+                    // a dead session — drop it instead of forcing lines into
+                    // whatever session the state now holds.
+                    if (_editState.value.busyFrameId == frameId) {
+                        _editState.value =
+                            FrameEditSession.replaceLines(_editState.value, frameId, offsetLines)
+                        AppLog.i(
+                            "JOB",
+                            "rerecognize frame=$frameId lines=${offsetLines.size} " +
+                                "crop=${right - left}x${bottom - top}"
+                        )
+                    } else {
+                        AppLog.i("JOB", "rerecognize orphaned frame=$frameId — dropped")
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -488,14 +502,23 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     if (!full) crop.recycle()
                 }
             } finally {
-                _editState.value = FrameEditSession.setBusy(_editState.value, null)
+                // Orphan guard (final review I1): a cancelled job must not
+                // clear the busy flag of a NEW session's recognition.
+                if (_editState.value.busyFrameId == frameId) {
+                    _editState.value = FrameEditSession.setBusy(_editState.value, null)
+                }
             }
         }
     }
 
     fun exitEdit(commit: Boolean) {
         val session = _editState.value
+        // Final review I1: both exits cancel a running re-recognize job; its
+        // completion writes are orphan-guarded in rerecognizeFrame, so a
+        // new session is never touched by a job from the old one.
+        jobs.cancelEdit()
         if (commit && session.active) {
+            if (session.busyFrameId != null) return // recognition in flight
             val plan = FrameEditSession.plan(session, blockMembership.toMap())
             val changed = plan.blocks.filter { it.change != BlockChange.UNCHANGED }
             if (changed.isEmpty() && plan.removedIds.isEmpty()) {
@@ -566,10 +589,25 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
+        // Final review C2: keep forced membership across sessions, keyed by
+        // the planned block id (temp frame ids may be reassigned by the
+        // planner — match by ordered line-set equality). The pool for the
+        // next session is exactly the committed lines: the planner consumed
+        // every pool line into some planned block (or dropped it letter-less),
+        // so stale garbage can no longer be geometrically recaptured.
+        val lineOrder = compareBy<OcrLine>({ it.bbox.top }, { it.bbox.left })
+        blockForced.clear()
+        for (frame in _editState.value.frames) {
+            val forcedLines = frame.forcedLines ?: continue
+            val match = plan.blocks.firstOrNull { it.lines == forcedLines.sortedWith(lineOrder) }
+            if (match != null) blockForced[match.id] = forcedLines
+        }
+        val committedLines = plan.blocks.flatMap { it.lines }
         resetEditSession()
         update {
             copy(
                 blocks = newBlocks,
+                ocrLines = committedLines,
                 translatingIds = changedIds,
                 editActive = false,
                 busy = true,

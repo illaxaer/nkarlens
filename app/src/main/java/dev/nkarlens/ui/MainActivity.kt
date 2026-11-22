@@ -411,7 +411,13 @@ class MainActivity : AppCompatActivity() {
             selectedId = state.blocks.firstOrNull { it.isSelected }?.id,
         )
         adapter.translatingIds = state.translatingIds
-        adapter.submitList(state.blocks)
+        // Final review I2: номер едет в элементе — DiffUtil перерисовывает
+        // карточки, у которых сдвинулась позиция.
+        adapter.submitList(
+            state.blocks.mapIndexed { index, block ->
+                NumberedBlock(index + 1, block)
+            }
+        )
         lastBlocks = state.blocks
         updateLanguageButtons(state.language)
 

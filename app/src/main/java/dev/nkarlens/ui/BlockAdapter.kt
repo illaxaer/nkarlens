@@ -12,9 +12,17 @@ import dev.nkarlens.R
 import dev.nkarlens.databinding.ItemBlockBinding
 import dev.nkarlens.domain.TranslatedBlock
 
+/**
+ * Final review I2: позиционный номер едет В элементе списка — DiffUtil
+ * видит смену номера (contents differ) и перерисовывает карточку после
+ * вставок/удалений выше, а нетронутый блок с тем же экземпляром и тем же
+ * номером не перебиндовывается и не «мигает».
+ */
+data class NumberedBlock(val number: Int, val block: TranslatedBlock)
+
 class BlockAdapter(
     private val callbacks: Callbacks,
-) : ListAdapter<TranslatedBlock, BlockAdapter.BlockViewHolder>(DiffCallback) {
+) : ListAdapter<NumberedBlock, BlockAdapter.BlockViewHolder>(DiffCallback) {
 
     interface Callbacks {
         fun onSelect(id: Int)
@@ -37,18 +45,17 @@ class BlockAdapter(
     }
 
     override fun onBindViewHolder(holder: BlockViewHolder, position: Int) {
-        // Positional numbering: the badge on the photo frame and the card title
-        // both show list position + 1, so the pair always matches visually.
-        holder.bind(getItem(position), position + 1)
+        holder.bind(getItem(position))
     }
 
     inner class BlockViewHolder(
         private val binding: ItemBlockBinding,
     ) : RecyclerView.ViewHolder(binding.root) {
 
-        fun bind(block: TranslatedBlock, number: Int) {
+        fun bind(item: NumberedBlock) {
+            val block = item.block
             val context = binding.root.context
-            binding.blockTitle.text = context.getString(R.string.block_title_format, number)
+            binding.blockTitle.text = context.getString(R.string.block_title_format, item.number)
             binding.confidence.text = context.getString(R.string.confidence_format, block.confidence)
             binding.confidence.setTextColor(
                 if (block.lowConfidence) {
@@ -99,11 +106,11 @@ class BlockAdapter(
         }
     }
 
-    private object DiffCallback : DiffUtil.ItemCallback<TranslatedBlock>() {
-        override fun areItemsTheSame(oldItem: TranslatedBlock, newItem: TranslatedBlock): Boolean =
-            oldItem.id == newItem.id
+    private object DiffCallback : DiffUtil.ItemCallback<NumberedBlock>() {
+        override fun areItemsTheSame(oldItem: NumberedBlock, newItem: NumberedBlock): Boolean =
+            oldItem.block.id == newItem.block.id
 
-        override fun areContentsTheSame(oldItem: TranslatedBlock, newItem: TranslatedBlock): Boolean =
+        override fun areContentsTheSame(oldItem: NumberedBlock, newItem: NumberedBlock): Boolean =
             oldItem == newItem
     }
 }

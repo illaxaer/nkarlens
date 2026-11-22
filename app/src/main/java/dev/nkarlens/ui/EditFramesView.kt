@@ -149,6 +149,24 @@ class EditFramesView @JvmOverloads constructor(
                 )
             }
         }
+
+        // Final review I4: live preview of the frame being created — the
+        // rubber rect plus the lines it would capture, before Up commits it.
+        val drag = session.drag
+        if (drag is Drag.Create) {
+            setRect(drag.rect, scale)
+            canvas.drawRect(rect, frameDragPaint)
+            for (line in session.lines) {
+                val cx = line.bbox.centerX
+                val cy = line.bbox.centerY
+                if (cx >= drag.rect.left && cx < drag.rect.right &&
+                    cy >= drag.rect.top && cy < drag.rect.bottom
+                ) {
+                    setRect(line.bbox, scale)
+                    canvas.drawRect(rect, memberFillPaint)
+                }
+            }
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
