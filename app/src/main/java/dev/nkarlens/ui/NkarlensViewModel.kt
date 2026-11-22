@@ -381,6 +381,71 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     // only include texts present in the current frame so it doesn't grow unboundedly.
     private val translationCarry = mutableMapOf<String, String>()
 
+    /**
+     * Shared pipeline: build untranslated overlay state from OCR result, apply translation carry,
+     * prune stale translatingIds, prune carry map. Used by BOTH processLensFrame (live) and
+     * processCapturedFrame (stop-frame). Returns LensState with busy=false.
+     *
+     * This is the recognition-only path — no NMT here. Translation happens on-demand via tap
+     * (LensTapController) or not at all (stop-frame).
+     */
+    private fun buildLensOverlayState(result: OcrResult): LensState {
+        // Build untranslated blocks (pattern: id=index, originalText=normalize, translation="",
+        // confidence, bbox, NMT_ONLY, isProperNoun).
+        val properFlags = result.blocks.map { properNounDetector.isProperNoun(it.text) }
+        val untranslated = result.blocks.mapIndexed { index, ocrBlock ->
+            TranslatedBlock(
+                id = index,
+                originalText = TextNormalizer.normalize(ocrBlock.text),
+                translation = "",
+                confidence = ocrBlock.confidence,
+                bbox = ocrBlock.bbox,
+                strategy = BlockStrategy.NMT_ONLY,
+                isProperNoun = properFlags[index],
+            )
+        }
+
+        // F3: carry translations from the previous frame. Match by normalized text
+        // so a translation for "Բարև" stays attached even if the frame rebuilt and
+        // the block moved to a different id. Prune carry entries not in this frame.
+        val carryKeys = mutableSetOf<String>()
+        val carried = untranslated.map { block ->
+            val key = TextNormalizer.toSingleLine(block.originalText)
+            val carriedTranslation = translationCarry[key]
+            if (carriedTranslation != null) {
+                carryKeys.add(key)
+                block.copy(translation = carriedTranslation)
+            } else {
+                block
+            }
+        }
+
+        // F3: drop translatingIds whose text changed (the pending translation
+        // will be discarded by LensTapController when it returns).
+        val previousItems = _lensState.value.items
+        val previousTextById = previousItems.associate { it.id to TextNormalizer.toSingleLine(it.originalText) }
+        val staleIds = mutableSetOf<Int>()
+        for (block in carried) {
+            val prevText = previousTextById[block.id]
+            val newText = TextNormalizer.toSingleLine(block.originalText)
+            if (prevText != null && prevText != newText) {
+                staleIds.add(block.id)
+            }
+        }
+        val liveTranslatingIds = _lensState.value.translatingIds - staleIds
+
+        val built = LensStateBuilder.build(
+            result,
+            carried,
+            translatingIds = liveTranslatingIds,
+        )
+
+        // Prune carry: keep only keys present in the current frame.
+        translationCarry.keys.retainAll(carryKeys)
+
+        return built.copy(busy = false)
+    }
+
     fun processLensFrame(bitmap: Bitmap): Boolean {
         if (jobs.isLensActive) {
             bitmap.recycle()
@@ -415,62 +480,16 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 // Task 8: no live NMT — recognition-only. Build overlay items from the OCR
                 // result with untranslated text (translatedText falls back to originalText
                 // when translation is blank). The user taps to translate on demand.
-                val properFlags = result.blocks.map { properNounDetector.isProperNoun(it.text) }
-                val untranslated = result.blocks.mapIndexed { index, ocrBlock ->
-                    TranslatedBlock(
-                        id = index,
-                        originalText = TextNormalizer.normalize(ocrBlock.text),
-                        translation = "",
-                        confidence = ocrBlock.confidence,
-                        bbox = ocrBlock.bbox,
-                        strategy = BlockStrategy.NMT_ONLY,
-                        isProperNoun = properFlags[index],
-                    )
-                }
+                val built = buildLensOverlayState(result)
+                _lensState.value = built
 
-                // F3: carry translations from the previous frame. Match by normalized text
-                // so a translation for "Բարև" stays attached even if the frame rebuilt and
-                // the block moved to a different id. Prune carry entries not in this frame.
-                val carryKeys = mutableSetOf<String>()
-                val carried = untranslated.map { block ->
-                    val key = TextNormalizer.toSingleLine(block.originalText)
-                    val carriedTranslation = translationCarry[key]
-                    if (carriedTranslation != null) {
-                        carryKeys.add(key)
-                        block.copy(translation = carriedTranslation)
-                    } else {
-                        block
-                    }
-                }
-
-                // F3: drop translatingIds whose text changed (the pending translation
-                // will be discarded by LensTapController when it returns).
-                val previousItems = _lensState.value.items
-                val previousTextById = previousItems.associate { it.id to TextNormalizer.toSingleLine(it.originalText) }
-                val staleIds = mutableSetOf<Int>()
-                for (block in carried) {
-                    val prevText = previousTextById[block.id]
-                    val newText = TextNormalizer.toSingleLine(block.originalText)
-                    if (prevText != null && prevText != newText) {
-                        staleIds.add(block.id)
-                    }
-                }
-                val liveTranslatingIds = _lensState.value.translatingIds - staleIds
-
-                val built = LensStateBuilder.build(
-                    result,
-                    carried,
-                    translatingIds = liveTranslatingIds,
-                )
-                _lensState.value = built.copy(busy = false)
-
-                // Prune carry: keep only keys present in the current frame.
-                translationCarry.keys.retainAll(carryKeys)
+                // Compute carry size for logging (items with non-blank translation).
+                val carrySize = built.items.count { it.translatedText != it.originalText }
 
                 AppLog.i(
                     "JOB",
                     "lens done ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
-                        "blocks=${result.blocks.size} carry=${carryKeys.size} (recognition only, NMT on tap)",
+                        "blocks=${result.blocks.size} carry=$carrySize (recognition only, NMT on tap)",
                 )
             } catch (e: CancellationException) {
                 _lensState.value = _lensState.value.copy(busy = false)
@@ -531,43 +550,12 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     return@launchLens
                 }
 
-                ensureTranslator()
-                val target = _state.value?.language ?: Language.RU
-                val properFlags = result.blocks.map { properNounDetector.isProperNoun(it.text) }
-                val translated = withContext(Dispatchers.Default) {
-                    engineMutex.withLock {
-                        val active = blockTranslator ?: BlockTranslator(translator = null)
-                        result.blocks.mapIndexed { index, ocrBlock ->
-                            active.translate(
-                                id = index,
-                                text = TextNormalizer.normalize(ocrBlock.text),
-                                confidence = ocrBlock.confidence,
-                                bbox = ocrBlock.bbox,
-                                target = target,
-                                receiptContext = false,
-                                isProperNoun = properFlags[index],
-                            )
-                        }
-                    }
-                }
-
-                // Record all translations in the carry so subsequent frames preserve them.
-                for (block in translated) {
-                    if (block.translation.isNotBlank()) {
-                        translationCarry[TextNormalizer.toSingleLine(block.originalText)] = block.translation
-                    }
-                }
-
-                val built = LensStateBuilder.build(
-                    result,
-                    translated,
-                    translatingIds = emptySet(),
-                )
-                _lensState.value = built.copy(busy = false)
+                val built = buildLensOverlayState(result)
+                _lensState.value = built
                 AppLog.i(
                     "JOB",
                     "capture done ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
-                        "blocks=${result.blocks.size} target=$target (full NMT)",
+                        "blocks=${result.blocks.size} (recognition only)",
                 )
             } catch (e: CancellationException) {
                 _lensState.value = _lensState.value.copy(busy = false)
