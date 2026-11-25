@@ -9,6 +9,7 @@ import dev.nkarlens.text.ParseStrategy
 import dev.nkarlens.text.ProtectedText
 import dev.nkarlens.text.ReceiptParser
 import dev.nkarlens.text.ReceiptRenderer
+import dev.nkarlens.text.SentenceSplitter
 import dev.nkarlens.text.TextNormalizer
 import dev.nkarlens.text.TransliterationTarget
 
@@ -42,6 +43,7 @@ class BlockTranslator(
         target: Language,
         receiptContext: Boolean = false,
         isProperNoun: Boolean = false,
+        onProgress: ((String) -> Unit)? = null,
     ): TranslatedBlock {
         val normalized = TextNormalizer.normalize(text)
         if (normalized.isBlank()) {
@@ -83,14 +85,15 @@ class BlockTranslator(
         }
 
         val parse = parser.parse(normalized, receiptContext)
+        val chunks = SentenceSplitter.split(normalized).ifEmpty { listOf(normalized) }
         val outcome = when (parse.strategy) {
             ParseStrategy.PARSER_ONLY -> Outcome(
                 text = ReceiptRenderer.render(parse, target),
                 strategy = BlockStrategy.PARSER_ONLY,
             )
 
-            ParseStrategy.PROTECT_AND_NMT -> translateProtected(normalized, target)
-            ParseStrategy.NMT_ONLY -> translatePlain(normalized, target)
+            ParseStrategy.PROTECT_AND_NMT -> translateProtected(chunks, target, onProgress)
+            ParseStrategy.NMT_ONLY -> translatePlain(chunks, target, onProgress)
         }
 
         val note = outcome.note ?: if (
@@ -113,50 +116,70 @@ class BlockTranslator(
         )
     }
 
-    private fun translateProtected(text: String, target: Language): Outcome {
-        val singleLine = TextNormalizer.toSingleLine(text)
-        val protected = ProtectedText.protect(singleLine, parser.findProtectedSpans(singleLine))
-        val nmt = when (val result = translateCached(protected.text, target)) {
-            is TranslationResult.Success -> result.text
-            TranslationResult.Unavailable -> return Outcome(
-                singleLine,
-                BlockStrategy.NO_TRANSLATION,
-                NOTE_TRANSLATION_UNAVAILABLE,
-            )
-            TranslationResult.Failed -> return Outcome(
-                singleLine,
-                BlockStrategy.NO_TRANSLATION,
-                NOTE_TRANSLATION_FAILED,
-            )
-        }
+    private fun translateProtected(
+        chunks: List<String>,
+        target: Language,
+        onProgress: ((String) -> Unit)?,
+    ): Outcome {
+        val translated = mutableListOf<String>()
+        var restoreFailed = false
+        for (chunk in chunks) {
+            val singleLine = TextNormalizer.toSingleLine(chunk)
+            val protected = ProtectedText.protect(singleLine, parser.findProtectedSpans(singleLine))
+            val nmt = when (val result = translateCached(protected.text, target)) {
+                is TranslationResult.Success -> result.text
+                TranslationResult.Unavailable -> return Outcome(
+                    singleLine,
+                    BlockStrategy.NO_TRANSLATION,
+                    NOTE_TRANSLATION_UNAVAILABLE,
+                )
+                TranslationResult.Failed -> return Outcome(
+                    singleLine,
+                    BlockStrategy.NO_TRANSLATION,
+                    NOTE_TRANSLATION_FAILED,
+                )
+            }
 
-        val restored = ProtectedText.restore(nmt, protected.replacements)
-        return if (restored != null) {
-            Outcome(restored, BlockStrategy.PROTECT_AND_NMT)
-        } else {
-            Outcome(
-                text = "$singleLine\n---\n$nmt",
-                strategy = BlockStrategy.PROTECT_AND_NMT,
-                note = NOTE_RESTORE_FAILED,
-            )
+            val restored = ProtectedText.restore(nmt, protected.replacements)
+            if (restored != null) {
+                translated += restored
+            } else {
+                translated += "$singleLine\n---\n$nmt"
+                restoreFailed = true
+            }
+            onProgress?.invoke(translated.joinToString(" "))
         }
+        return Outcome(
+            text = translated.joinToString(" "),
+            strategy = BlockStrategy.PROTECT_AND_NMT,
+            note = if (restoreFailed) NOTE_RESTORE_FAILED else null,
+        )
     }
 
-    private fun translatePlain(text: String, target: Language): Outcome {
-        val singleLine = TextNormalizer.toSingleLine(text)
-        return when (val result = translateCached(singleLine, target)) {
-            is TranslationResult.Success -> Outcome(result.text, BlockStrategy.NMT_ONLY)
-            TranslationResult.Unavailable -> Outcome(
-                singleLine,
-                BlockStrategy.NO_TRANSLATION,
-                NOTE_TRANSLATION_UNAVAILABLE,
-            )
-            TranslationResult.Failed -> Outcome(
-                singleLine,
-                BlockStrategy.NO_TRANSLATION,
-                NOTE_TRANSLATION_FAILED,
-            )
+    private fun translatePlain(
+        chunks: List<String>,
+        target: Language,
+        onProgress: ((String) -> Unit)?,
+    ): Outcome {
+        val translated = mutableListOf<String>()
+        for (chunk in chunks) {
+            val singleLine = TextNormalizer.toSingleLine(chunk)
+            when (val result = translateCached(singleLine, target)) {
+                is TranslationResult.Success -> translated += result.text
+                TranslationResult.Unavailable -> return Outcome(
+                    singleLine,
+                    BlockStrategy.NO_TRANSLATION,
+                    NOTE_TRANSLATION_UNAVAILABLE,
+                )
+                TranslationResult.Failed -> return Outcome(
+                    singleLine,
+                    BlockStrategy.NO_TRANSLATION,
+                    NOTE_TRANSLATION_FAILED,
+                )
+            }
+            onProgress?.invoke(translated.joinToString(" "))
         }
+        return Outcome(translated.joinToString(" "), BlockStrategy.NMT_ONLY)
     }
 
     /**

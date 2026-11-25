@@ -172,6 +172,24 @@ class BlockTranslatorTest {
     }
 
     @Test
+    fun translatesBlockSentenceBySentence() {
+        val translator = FakeTranslator()
+        val progress = mutableListOf<String>()
+        val block = BlockTranslator(translator).translate(
+            0,
+            "Ա. Բ. Գ.",
+            90,
+            bbox,
+            Language.RU,
+            onProgress = { progress += it },
+        )
+        assertEquals(3, translator.calls)
+        assertEquals(3, progress.size)
+        assertEquals("RU:Ա. RU:Բ. RU:Գ.", block.translation)
+        assertEquals(listOf("RU:Ա.", "RU:Ա. RU:Բ.", "RU:Ա. RU:Բ. RU:Գ."), progress)
+    }
+
+    @Test
     fun cacheAvoidsSecondTranslation() {
         val translator = FakeTranslator()
         val blockTranslator = BlockTranslator(translator)
