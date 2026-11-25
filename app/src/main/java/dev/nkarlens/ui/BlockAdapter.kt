@@ -65,7 +65,7 @@ class BlockAdapter(
                 },
             )
             val translating = block.id in translatingIds
-            binding.translation.text = if (translating) {
+            binding.translation.text = if (translating && block.translation.isBlank()) {
                 context.getString(R.string.block_translating)
             } else {
                 block.translation.ifBlank {

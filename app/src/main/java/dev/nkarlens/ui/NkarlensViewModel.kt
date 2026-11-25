@@ -41,6 +41,7 @@ import dev.nkarlens.ocr.rotation.RotationGate
 import dev.nkarlens.ocr.rotation.RotationProber
 import dev.nkarlens.text.ProperNounDetector
 import dev.nkarlens.text.ReceiptParser
+import dev.nkarlens.text.SentenceSplitter
 import dev.nkarlens.text.TextNormalizer
 import dev.nkarlens.translate.BlockTranslator
 import dev.nkarlens.translate.ModelLocator
@@ -386,32 +387,54 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         val inputsToTranslate = synchronized(blockInputs) { blockInputs.toList() }
                         val started = System.currentTimeMillis()
                         for (input in inputsToTranslate) {
-                            val translated = withContext(Dispatchers.Default) {
+                            val sentenceCount =
+                                SentenceSplitter.split(TextNormalizer.normalize(input.text)).size
+                                    .coerceAtLeast(1)
+                            var translated: TranslatedBlock? = null
+                            withContext(Dispatchers.Default) {
                                 engineMutex.withLock {
                                     val active = if (isTranslationAvailable(target)) {
                                         blockTranslator ?: BlockTranslator(translator = null)
                                     } else {
                                         BlockTranslator(translator = null)
                                     }
-                                    active.translate(
+                                    translated = active.translate(
                                         id = input.id,
                                         text = input.text,
                                         confidence = input.confidence,
                                         bbox = input.bbox,
                                         target = target,
                                         receiptContext = currentReceiptContext,
+                                        onProgress = { partial ->
+                                            update {
+                                                copy(
+                                                    blocks = blocks.map { block ->
+                                                        if (block.id == input.id) {
+                                                            block.copy(translation = partial)
+                                                        } else {
+                                                            block
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                        },
                                     )
                                 }
                             }
+                            val done = translated!!
                             // Per-block substitution, same as an edit commit.
                             update {
                                 copy(
                                     blocks = blocks.map { block ->
-                                        if (block.id == translated.id) translated else block
+                                        if (block.id == done.id) done else block
                                     },
-                                    translatingIds = translatingIds - translated.id,
+                                    translatingIds = translatingIds - done.id,
                                 )
                             }
+                            AppLog.i(
+                                "JOB",
+                                "block ${done.id} translated sentences=$sentenceCount",
+                            )
                         }
                         lastTranslateMs = System.currentTimeMillis() - started
                         update {
@@ -844,31 +867,46 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
         val started = System.currentTimeMillis()
         for (input in inputsToTranslate) {
-            val translated = withContext(Dispatchers.Default) {
+            var translated: TranslatedBlock? = null
+            withContext(Dispatchers.Default) {
                 engineMutex.withLock {
                     val active = if (isTranslationAvailable(target)) {
                         blockTranslator ?: BlockTranslator(translator = null)
                     } else {
                         BlockTranslator(translator = null)
                     }
-                    active.translate(
+                    translated = active.translate(
                         id = input.id,
                         text = input.text,
                         confidence = input.confidence,
                         bbox = input.bbox,
                         target = target,
                         receiptContext = currentReceiptContext,
+                        onProgress = { partial ->
+                            update {
+                                copy(
+                                    blocks = blocks.map { block ->
+                                        if (block.id == input.id) {
+                                            block.copy(translation = partial)
+                                        } else {
+                                            block
+                                        }
+                                    },
+                                )
+                            }
+                        },
                     )
                 }
             }
+            val done = translated!!
             // Per-block substitution: the card flips from «переводится…»
             // to its translation the moment that block is done.
             update {
                 copy(
                     blocks = blocks.map { block ->
-                        if (block.id == translated.id) translated else block
+                        if (block.id == done.id) done else block
                     },
-                    translatingIds = translatingIds - translated.id,
+                    translatingIds = translatingIds - done.id,
                 )
             }
         }
