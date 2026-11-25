@@ -303,6 +303,16 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     return@launchAnalysis
                 }
 
+                // Device round 4 (2026-11-25): per-block evidence for the
+                // nested-block-at-analysis decision — raw vs kept blocks.
+                result.blocks.forEachIndexed { i, b ->
+                    AppLog.i(
+                        "OCR",
+                        "raw id=$i bbox=[${b.bbox.left},${b.bbox.top},${b.bbox.right},${b.bbox.bottom}] " +
+                            "conf=${b.confidence} lines=${b.lines.size} " +
+                            "text=${b.text.replace("\n", "|").take(32)}",
+                    )
+                }
                 synchronized(blockInputs) {
                     blockInputs.clear()
                     // Решение 2026-11-25: 1-символьный блок, целиком
@@ -311,6 +321,12 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     // консистентны (зеркалит 1-символьное правило планера).
                     val displayBlocks = NestedBlockFilter.filter(result.blocks)
                     displayBlocks.forEachIndexed { index, block ->
+                        AppLog.i(
+                            "OCR",
+                            "keep id=$index bbox=[${block.bbox.left},${block.bbox.top},${block.bbox.right},${block.bbox.bottom}] " +
+                                "conf=${block.confidence} lines=${block.lines.size} " +
+                                "text=${block.text.replace("\n", "|").take(32)}",
+                        )
                         val normalized = TextNormalizer.normalize(block.text)
                         // DF4: drop letter-less blocks (digits/punctuation noise
                         // like "300.00") from the display+translate pipeline. The
@@ -410,7 +426,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         AppLog.i(
                             "JOB",
                             "photo done ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
-                                "translateMs=$lastTranslateMs target=$target blocks=${result.blocks.size}",
+                                "translateMs=$lastTranslateMs target=$target blocks=${pending.size}",
                         )
                     } catch (e: CancellationException) {
                         throw e
@@ -636,9 +652,63 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             return
         }
         // Cancel: revert to the membership snapshot — in-session re-recognized
-        // lines and frame moves are discarded, no translation runs.
+        // lines and frame moves are discarded. Device round 4 (2026-11-25):
+        // blanks left by the interrupted staggered pass are finished here —
+        // «Отмена» reverts frame edits but never leaves the photo hanging
+        // with a stale «Перевожу…».
         resetEditSession()
-        update { copy(editActive = false) }
+        val blocksNow = _state.value?.blocks ?: emptyList()
+        val blankIds = blocksNow.filter { it.translation.isBlank() }.map { it.id }.toSet()
+        if (blankIds.isNotEmpty()) {
+            update {
+                copy(
+                    editActive = false,
+                    busy = true,
+                    status = app.getString(R.string.status_translate),
+                    translatingIds = blankIds,
+                )
+            }
+            jobs.launchRetranslate {
+                try {
+                    translateIdsSequentially(blankIds)
+                    AppLog.i(
+                        "JOB",
+                        "edit resume blanks=${blankIds.size} " +
+                            "translateMs=$lastTranslateMs",
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val target = _state.value?.language ?: Language.RU
+                    update {
+                        copy(
+                            busy = false,
+                            status = app.getString(R.string.error_translate, e.message ?: ""),
+                            error = e.message,
+                            translationAvailable = isTranslationAvailable(target),
+                            translatingIds = emptySet(),
+                        )
+                    }
+                }
+            }
+        } else if (blocksNow.isNotEmpty()) {
+            // No blanks: recompute an honest done status instead of leaving
+            // the stale «Перевожу…» from the interrupted pass.
+            update {
+                copy(
+                    editActive = false,
+                    busy = false,
+                    translatingIds = emptySet(),
+                    status = buildDoneStatus(
+                        ocrResult,
+                        _state.value?.language ?: Language.RU,
+                        _state.value?.rotationDegrees ?: 0,
+                    ),
+                )
+            }
+        } else {
+            update { copy(editActive = false) }
+        }
     }
 
     private fun resetEditSession() {
@@ -726,52 +796,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
         jobs.launchRetranslate {
             try {
-                ensureTranslator()
+                translateIdsSequentially(toTranslateIds)
                 val target = _state.value?.language ?: Language.RU
-                val inputsToTranslate = synchronized(blockInputs) {
-                    blockInputs.filter { it.id in toTranslateIds }
-                }
-                val started = System.currentTimeMillis()
-                for (input in inputsToTranslate) {
-                    val translated = withContext(Dispatchers.Default) {
-                        engineMutex.withLock {
-                            val active = if (isTranslationAvailable(target)) {
-                                blockTranslator ?: BlockTranslator(translator = null)
-                            } else {
-                                BlockTranslator(translator = null)
-                            }
-                            active.translate(
-                                id = input.id,
-                                text = input.text,
-                                confidence = input.confidence,
-                                bbox = input.bbox,
-                                target = target,
-                                receiptContext = currentReceiptContext,
-                            )
-                        }
-                    }
-                    // Per-block substitution: the card flips from «переводится…»
-                    // to its translation the moment that block is done.
-                    update {
-                        copy(
-                            blocks = blocks.map { block ->
-                                if (block.id == translated.id) translated else block
-                            },
-                            translatingIds = translatingIds - translated.id,
-                        )
-                    }
-                }
-                lastTranslateMs = System.currentTimeMillis() - started
-                val currentRotation = _state.value?.rotationDegrees ?: 0
-                update {
-                    copy(
-                        busy = false,
-                        status = buildDoneStatus(ocrResult, target, currentRotation),
-                        translateMs = lastTranslateMs,
-                        translationAvailable = isTranslationAvailable(target),
-                        translatingIds = emptySet(),
-                    )
-                }
                 AppLog.i(
                     "JOB",
                     "edit commit changed=${changedIds.size} " +
@@ -793,6 +819,61 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
             }
+        }
+    }
+
+    /**
+     * Sequential selective-translate pass shared by «Готово» (applyEditPlan)
+     * and the «Отмена»-resume path (device round 4, 2026-11-25): translates
+     * exactly [toTranslateIds] through the standard BlockTranslator path,
+     * substituting each block as it finishes, then lands the done status.
+     */
+    private suspend fun translateIdsSequentially(toTranslateIds: Set<Int>) {
+        ensureTranslator()
+        val target = _state.value?.language ?: Language.RU
+        val inputsToTranslate = synchronized(blockInputs) {
+            blockInputs.filter { it.id in toTranslateIds }
+        }
+        val started = System.currentTimeMillis()
+        for (input in inputsToTranslate) {
+            val translated = withContext(Dispatchers.Default) {
+                engineMutex.withLock {
+                    val active = if (isTranslationAvailable(target)) {
+                        blockTranslator ?: BlockTranslator(translator = null)
+                    } else {
+                        BlockTranslator(translator = null)
+                    }
+                    active.translate(
+                        id = input.id,
+                        text = input.text,
+                        confidence = input.confidence,
+                        bbox = input.bbox,
+                        target = target,
+                        receiptContext = currentReceiptContext,
+                    )
+                }
+            }
+            // Per-block substitution: the card flips from «переводится…»
+            // to its translation the moment that block is done.
+            update {
+                copy(
+                    blocks = blocks.map { block ->
+                        if (block.id == translated.id) translated else block
+                    },
+                    translatingIds = translatingIds - translated.id,
+                )
+            }
+        }
+        lastTranslateMs = System.currentTimeMillis() - started
+        val currentRotation = _state.value?.rotationDegrees ?: 0
+        update {
+            copy(
+                busy = false,
+                status = buildDoneStatus(ocrResult, target, currentRotation),
+                translateMs = lastTranslateMs,
+                translationAvailable = isTranslationAvailable(target),
+                translatingIds = emptySet(),
+            )
         }
     }
 

@@ -7,46 +7,124 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Решение 2026-11-25 (device round 3): вложенные 1-символьные блоки
- * существуют ещё ДО правки рамок — фильтр убирает их на уровне анализа.
+ * Round 4 (2026-11-25): рамки-вложения сливаются, а не выбрасываются.
+ * Обрезки фраз — дополнительные слова реальных строк (десктоп-доказательство
+ * на IMG20261121123813), выбрасывание теряло текст («և»).
  */
 class NestedBlockFilterTest {
     private fun line(text: String, l: Int, t: Int, r: Int, b: Int) =
         OcrLine(text, 90, BoundingBox(l, t, r, b))
 
     @Test
-    fun `single-char block inside another block bbox is dropped`() {
-        val big = OcrBlock.fromLines(listOf(line("տեքստ", 100, 100, 400, 140)))
-        val tiny = OcrBlock.fromLines(listOf(line("ր", 200, 110, 210, 130)))
-        val kept = NestedBlockFilter.filter(listOf(big, tiny))
-        assertEquals(listOf(big), kept)
+    fun `nested block merges into container in reading order`() {
+        val container = OcrBlock.fromLines(
+            listOf(
+                line("տեքստ", 100, 100, 400, 140),
+                line("վերջ", 100, 200, 400, 240)
+            )
+        )
+        val nested = OcrBlock.fromLines(listOf(line("ր", 200, 110, 210, 130)))
+
+        val result = NestedBlockFilter.filter(listOf(container, nested))
+
+        assertEquals(1, result.size)
+        assertEquals(listOf("տեքստ", "ր", "վերջ"), result[0].lines.map { it.text })
+    }
+
+    @Test
+    fun `complementary row fragments merge in reading order`() {
+        // Реальный ряд с фото: կրթական նորարարությունն ու անձամբ —
+        // «ու» вырезан детектором в отдельный блок внутри контейнера.
+        val container = OcrBlock.fromLines(
+            listOf(
+                line("կրթական", 560, 983, 968, 1081),
+                line("նորարարությունն", 1061, 980, 1811, 1109),
+                line("անձամբ", 2104, 1014, 2461, 1136)
+            )
+        )
+        val fragment = OcrBlock.fromLines(listOf(line("ու", 1903, 1018, 2014, 1101)))
+
+        val result = NestedBlockFilter.filter(listOf(container, fragment))
+
+        assertEquals(1, result.size)
+        assertEquals(
+            listOf("կրթական", "նորարարությունն", "ու", "անձամբ"),
+            result[0].lines.map { it.text }
+        )
+    }
+
+    @Test
+    fun `single-char block merges instead of dropping`() {
+        // «և» — реальный союз; прежнее правило выбрасывало его и теряло слово.
+        val container = OcrBlock.fromLines(
+            listOf(
+                line("սովորելու", 1858, 1184, 2264, 1299),
+                line("փորձառությունը", 539, 1239, 2474, 1390)
+            )
+        )
+        val ew = OcrBlock.fromLines(listOf(line("և", 2386, 1209, 2457, 1286)))
+
+        val result = NestedBlockFilter.filter(listOf(container, ew))
+
+        assertEquals(1, result.size)
+        assertEquals(
+            listOf("սովորելու", "և", "փորձառությունը"),
+            result[0].lines.map { it.text }
+        )
     }
 
     @Test
     fun `standalone single-char block is kept`() {
-        val lone = OcrBlock.fromLines(listOf(line("և", 700, 700, 710, 720)))
-        assertEquals(listOf(lone), NestedBlockFilter.filter(listOf(lone)))
+        val solo = OcrBlock.fromLines(listOf(line("և", 700, 700, 710, 720)))
+
+        val result = NestedBlockFilter.filter(listOf(solo))
+
+        assertEquals(listOf(solo), result)
     }
 
     @Test
     fun `single-char block outside other blocks is kept`() {
-        val big = OcrBlock.fromLines(listOf(line("տեքստ", 100, 100, 400, 140)))
-        val lone = OcrBlock.fromLines(listOf(line("և", 700, 700, 710, 720)))
-        assertEquals(listOf(big, lone), NestedBlockFilter.filter(listOf(big, lone)))
-    }
+        val big = OcrBlock.fromLines(listOf(line("մեծ", 100, 100, 400, 140)))
+        val far = OcrBlock.fromLines(listOf(line("ր", 900, 900, 910, 920)))
 
-    @Test
-    fun `multi-char nested block is kept`() {
-        val big = OcrBlock.fromLines(listOf(line("մեծ բլոկ", 100, 100, 400, 200)))
-        val nested = OcrBlock.fromLines(listOf(line("ներս", 150, 130, 250, 160)))
-        assertEquals(listOf(big, nested), NestedBlockFilter.filter(listOf(big, nested)))
+        val result = NestedBlockFilter.filter(listOf(big, far))
+
+        assertEquals(2, result.size)
     }
 
     @Test
     fun `partially overlapping single-char block is kept`() {
-        val big = OcrBlock.fromLines(listOf(line("տեքստ", 100, 100, 400, 140)))
-        // Торчит правым краем за пределы большого блока — не «целиком внутри».
+        val big = OcrBlock.fromLines(listOf(line("մեծ", 100, 100, 400, 140)))
         val partial = OcrBlock.fromLines(listOf(line("ր", 380, 120, 420, 135)))
-        assertEquals(listOf(big, partial), NestedBlockFilter.filter(listOf(big, partial)))
+
+        val result = NestedBlockFilter.filter(listOf(big, partial))
+
+        assertEquals(2, result.size)
+    }
+
+    @Test
+    fun `chain containment merges into outermost block`() {
+        val outer = OcrBlock.fromLines(listOf(line("արտաքին", 0, 0, 1000, 1000)))
+        val middle = OcrBlock.fromLines(listOf(line("միջին", 100, 100, 900, 900)))
+        val inner = OcrBlock.fromLines(listOf(line("ներս", 400, 400, 600, 600)))
+
+        val result = NestedBlockFilter.filter(listOf(outer, middle, inner))
+
+        assertEquals(1, result.size)
+        assertEquals(
+            setOf("արտաքին", "միջին", "ներս"),
+            result[0].lines.map { it.text }.toSet()
+        )
+    }
+
+    @Test
+    fun `equal rects merge later into earlier`() {
+        val first = OcrBlock.fromLines(listOf(line("առաջին", 100, 100, 400, 140)))
+        val second = OcrBlock.fromLines(listOf(line("երկրորդ", 100, 100, 400, 140)))
+
+        val result = NestedBlockFilter.filter(listOf(first, second))
+
+        assertEquals(1, result.size)
+        assertEquals(listOf("առաջին", "երկրորդ"), result[0].lines.map { it.text })
     }
 }
