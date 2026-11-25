@@ -538,4 +538,21 @@ class FrameEditSessionTest {
         assertEquals(listOf(1, 3), ids)
         assertEquals(3, state.selectedFrameId)
     }
+
+    // M2 — предпросмотр исключает форс-строки соседей
+    @Test
+    fun `preview excludes forced lines of other frames`() {
+        val a = line("a", 150, 150, 170, 170)
+        val b = line("b", 600, 100, 700, 120)
+        val state = FrameEditSession.start(
+            membership = mapOf(1 to listOf(a), 2 to listOf(a, b)),
+            forced = mapOf(1 to listOf(a)),
+            lines = listOf(a, b),
+            imageWidth = 1000,
+            imageHeight = 1000,
+            handleRadiusPx = handle,
+        )
+        assertEquals(listOf(b), FrameEditSession.memberLines(state, 2))
+        assertEquals(listOf(a), FrameEditSession.memberLines(state, 1))
+    }
 }

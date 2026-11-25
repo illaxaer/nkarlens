@@ -60,7 +60,7 @@
     <string name="tts_voice">Голос</string>
     <string name="tts_settings">Настройки TTS</string>
     <string name="tts_latin">латиница</string>
-<string name="block_translating">переводится…</string>
+    <string name="block_translating">переводится…</string>
     <string name="tts_refresh">Повторить поиск</string>
     <string name="tts_initializing">Поиск TTS-движка…</string>
     <string name="tts_speaking">Озвучивание…</string>

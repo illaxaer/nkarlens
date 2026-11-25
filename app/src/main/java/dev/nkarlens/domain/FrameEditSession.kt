@@ -160,7 +160,9 @@ object FrameEditSession {
         val forced = frame.forcedLines
         if (forced != null) return forced
         val rect = frame.rect
-        return state.lines.filter {
+        val othersForced = state.frames.filter { it.id != frameId }
+            .flatMap { it.forcedLines ?: emptyList() }.toSet()
+        return state.lines.filterNot { it in othersForced }.filter {
             rect.left <= it.bbox.centerX && it.bbox.centerX < rect.right &&
                 rect.top <= it.bbox.centerY && it.bbox.centerY < rect.bottom
         }
