@@ -61,6 +61,10 @@
     <string name="tts_settings">Настройки TTS</string>
     <string name="tts_latin">латиница</string>
     <string name="block_translating">переводится…</string>
+    <string name="edit_back_title">Выйти из правки?</string>
+    <string name="edit_back_message">Несохранённые правки рамок будут потеряны.</string>
+    <string name="edit_back_exit">Выйти</string>
+    <string name="edit_back_stay">Остаться</string>
     <string name="tts_refresh">Повторить поиск</string>
     <string name="tts_initializing">Поиск TTS-движка…</string>
     <string name="tts_speaking">Озвучивание…</string>

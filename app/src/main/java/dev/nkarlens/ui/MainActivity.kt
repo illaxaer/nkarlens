@@ -15,6 +15,7 @@ import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AlertDialog
@@ -51,9 +52,11 @@ class MainActivity : AppCompatActivity() {
     private var cameraUri: android.net.Uri? = null
     private lateinit var ttsController: TtsController
     private var selectedBlockText: String? = null
+    private var selectedBlockId: Int? = null
     private var latinShown = false
     private var lastBlocks: List<TranslatedBlock> = emptyList()
     private var toggleModeItem: MenuItem? = null
+    private lateinit var editBackCallback: OnBackPressedCallback
 
     private val takePicture = registerForActivityResult(
         ActivityResultContracts.TakePicture(),
@@ -92,6 +95,11 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         setSupportActionBar(binding.toolbar)
+
+        editBackCallback = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() { showEditBackDialog() }
+        }
+        onBackPressedDispatcher.addCallback(this, editBackCallback)
 
         AppLog.init(
             LogFileStore(File(filesDir, "logs"), "nkarlens.log", 2_000_000, System::currentTimeMillis),
@@ -436,10 +444,12 @@ class MainActivity : AppCompatActivity() {
 
 
         val newSelectedText = state.blocks.firstOrNull { it.isSelected }?.originalText
-        if (newSelectedText != selectedBlockText) latinShown = false
+        val newSelectedId = state.blocks.firstOrNull { it.isSelected }?.id
+        if (newSelectedId != selectedBlockId) { latinShown = false; selectedBlockId = newSelectedId }
         selectedBlockText = newSelectedText
         renderTts(ttsController.state.value)
 
+        editBackCallback.isEnabled = state.editActive
         syncViewVisibility()
     }
 
@@ -694,6 +704,15 @@ class MainActivity : AppCompatActivity() {
         binding.lensStatus.text = getString(R.string.lens_starting)
         binding.lensStatus.visibility = View.VISIBLE
         syncViewVisibility()
+    }
+
+    private fun showEditBackDialog() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.edit_back_title)
+            .setMessage(R.string.edit_back_message)
+            .setPositiveButton(R.string.edit_back_exit) { _, _ -> viewModel.exitEdit(false) }
+            .setNegativeButton(R.string.edit_back_stay, null)
+            .show()
     }
 
     private fun syncViewVisibility() {

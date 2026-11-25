@@ -38,6 +38,7 @@ class EditFramesView @JvmOverloads constructor(
 
     private var session = FrameEditState()
     private var bitmap: Bitmap? = null
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var transform: Transform? = null
 
     private val imageRect = RectF()
@@ -182,12 +183,30 @@ class EditFramesView @JvmOverloads constructor(
         val t = transform ?: return false
         val onEdit = onEditEvent ?: return false
         if (!session.active) return false
-        val (ix, iy) = t.unmapPoint(event.x, event.y)
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> onEdit(EditEvent.Down(ix, iy))
-            MotionEvent.ACTION_MOVE -> onEdit(EditEvent.Move(ix, iy))
-            MotionEvent.ACTION_UP -> onEdit(EditEvent.Up(ix, iy))
-            MotionEvent.ACTION_CANCEL -> onEdit(EditEvent.Cancel)
+            MotionEvent.ACTION_DOWN -> {
+                activePointerId = event.getPointerId(0)
+                val (ix, iy) = t.unmapPoint(event.getX(0), event.getY(0))
+                onEdit(EditEvent.Down(ix, iy))
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val index = event.findPointerIndex(activePointerId)
+                if (index < 0) return true
+                val (ix, iy) = t.unmapPoint(event.getX(index), event.getY(index))
+                onEdit(EditEvent.Move(ix, iy))
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                if (event.getPointerId(event.actionIndex) != activePointerId) {
+                    return true
+                }
+                val (ix, iy) = t.unmapPoint(event.getX(event.actionIndex), event.getY(event.actionIndex))
+                onEdit(EditEvent.Up(ix, iy))
+                activePointerId = MotionEvent.INVALID_POINTER_ID
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                activePointerId = MotionEvent.INVALID_POINTER_ID
+                onEdit(EditEvent.Cancel)
+            }
             else -> return false
         }
         return true
