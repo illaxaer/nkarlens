@@ -532,6 +532,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun deleteEditFrame(frameId: Int) {
+        if (_editState.value.busyFrameId == frameId) return
         if (!_editState.value.active) return
         _editState.value = FrameEditSession.deleteFrame(_editState.value, frameId)
     }
@@ -608,6 +609,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     }
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: OutOfMemoryError) {
+                    AppLog.i("JOB", "rerecognize OOM frame=$frameId crop=${right - left}x${bottom - top}")
                 } catch (e: Exception) {
                     // Recognition failed: un-busy and keep the session as-is;
                     // the user can retry or cancel. Matches the applyEditPlan
@@ -616,6 +619,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 } finally {
                     if (!full) crop.recycle()
                 }
+            } catch (e: OutOfMemoryError) {
+                AppLog.i("JOB", "rerecognize OOM frame=$frameId crop=${right - left}x${bottom - top}")
             } finally {
                 // Orphan guard (final review I1): a cancelled job must not
                 // clear the busy flag of a NEW session's recognition.
@@ -791,6 +796,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 translatingIds = toTranslateIds,
                 editActive = false,
                 busy = true,
+                lowConfidence = plan.blocks.any { b ->
+                    b.lines.any { it.confidence < TranslatedBlock.LOW_CONFIDENCE }
+                },
                 status = app.getString(R.string.status_translate),
             )
         }
