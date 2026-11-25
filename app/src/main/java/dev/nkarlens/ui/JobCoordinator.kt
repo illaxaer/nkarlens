@@ -14,6 +14,8 @@ import kotlin.jvm.Volatile
  * - retranslate cancels retranslate
  * - setLensMode(false) cancels lens (launchLens replaces any previous lens job)
  * - launchEdit cancels the previous edit job (edit re-recognize runs one at a time)
+ * - cancelRetranslate cancels the staggered translation pass («Править рамки»
+ *   mid-translation interrupt, device round 3 2026-11-25)
  *
  * Post-clear contract: `launch*` still launches and stores jobs after [clear]; the class does
  * not refuse post-clear launches. [joinAll] snapshots the job fields at call time and joins
@@ -79,6 +81,10 @@ class JobCoordinator(private val scope: CoroutineScope) {
 
     fun cancelEdit() {
         synchronized(lock) { edit?.cancel() }
+    }
+
+    fun cancelRetranslate() {
+        synchronized(lock) { retranslate?.cancel() }
     }
 
     fun cancelAll() {

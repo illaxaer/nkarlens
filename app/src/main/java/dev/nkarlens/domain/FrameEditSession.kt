@@ -260,7 +260,7 @@ object FrameEditSession {
     private fun onUp(state: FrameEditState, e: EditEvent.Up): FrameEditState {
         val drag = state.drag ?: return state
         return when (drag) {
-            is Drag.Move -> snapToMembers(state.copy(drag = null), drag.startFrameId)
+            is Drag.Move -> absorbContained(snapToMembers(state.copy(drag = null), drag.startFrameId))
             is Drag.Resize -> {
                 val frame = state.frames.firstOrNull { it.id == drag.startFrameId }
                 if (frame != null &&
@@ -272,7 +272,7 @@ object FrameEditSession {
                         drag = null,
                     )
                 } else {
-                    snapToMembers(state.copy(drag = null), drag.startFrameId)
+                    absorbContained(snapToMembers(state.copy(drag = null), drag.startFrameId))
                 }
             }
             is Drag.Create -> {
@@ -281,11 +281,13 @@ object FrameEditSession {
                     // Тап по пустому месту — просто снять выделение.
                     state.copy(selectedFrameId = null, drag = null)
                 } else {
-                    state.copy(
-                        frames = state.frames + EditFrame(drag.tempId, r),
-                        selectedFrameId = drag.tempId,
-                        nextFrameId = state.nextFrameId - 1,
-                        drag = null,
+                    absorbContained(
+                        state.copy(
+                            frames = state.frames + EditFrame(drag.tempId, r),
+                            selectedFrameId = drag.tempId,
+                            nextFrameId = state.nextFrameId - 1,
+                            drag = null,
+                        ),
                     )
                 }
             }
@@ -325,6 +327,46 @@ object FrameEditSession {
         if (members.isEmpty()) return state
         return state.copy(frames = state.frames.withRect(frameId, unionOf(members)))
     }
+
+    /**
+     * Решение пользователя 2026-11-25 (device round 3): рамок внутри рамок
+     * не бывает. После жеста (Up) рамка, целиком лежащая внутри другой,
+     * поглощается: удаляется, её строки остаются в пуле и достаются
+     * объемлющей рамке по центрам. Forced-рамки тоже поглощаются (свежие
+     * строки остаются в пуле). Поглощённая выбранная рамка снимает
+     * выделение. Равные прямоугольники (с жестов недостижимы) —
+     * детерминированно поглощаем более позднюю по списку.
+     */
+    private fun absorbContained(state: FrameEditState): FrameEditState {
+        if (state.frames.size < 2) return state
+        val kept = state.frames.filterIndexed { index, frame ->
+            state.frames.none { other ->
+                if (other === frame) return@none false
+                // other целиком содержит frame → frame поглощается…
+                if (!containsRect(other.rect, frame.rect)) return@none false
+                // …кроме случая равных прямоугольников: тогда поглощаем
+                // только более позднюю по списку.
+                if (containsRect(frame.rect, other.rect)) {
+                    state.frames.indexOf(other) < index
+                } else {
+                    true
+                }
+            }
+        }
+        if (kept.size == state.frames.size) return state
+        val keptIds = kept.map { it.id }.toSet()
+        val selected = state.selectedFrameId
+        val selectedAbsorbed = selected != null && selected !in keptIds
+        return state.copy(
+            frames = kept,
+            selectedFrameId = if (selectedAbsorbed) null else state.selectedFrameId,
+        )
+    }
+
+    /** Целиком внутри (границы включительно). */
+    private fun containsRect(outer: BoundingBox, inner: BoundingBox): Boolean =
+        outer.left <= inner.left && inner.right <= outer.right &&
+            outer.top <= inner.top && inner.bottom <= outer.bottom
 
     private fun hitFrame(frames: List<EditFrame>, x: Float, y: Float): EditFrame? =
         frames.filter { f ->

@@ -234,16 +234,18 @@ class FrameEditSessionTest {
         assertEquals("beta", FrameEditSession.composedText(after, 1))
     }
 
-    // 13
+    // 13 — переписан 2026-11-25 (белый список + абсорбция): рамку 2 втащили
+    // внутрь рамки 1 → поглощена; её прежняя строка gamma теперь вне рамок —
+    // выбрасывается (рамки = белый список).
     @Test
-    fun `plan commit of moved line marks both blocks changed`() {
+    fun `plan after frame absorbed keeps line with container and drops unclaimed`() {
         val l1 = line("alpha", 140, 140, 160, 160)
         val l2 = line("beta", 340, 140, 360, 160)
         val l3 = line("gamma", 740, 140, 760, 160)
         val membership = mapOf(1 to listOf(l1, l2), 2 to listOf(l3))
         val state = start(1 to listOf(l1, l2), 2 to listOf(l3))
 
-        // рамка 2 (740..760) тащим телом влево: захват beta (центр 350)
+        // рамку 2 (740..760) тащим телом влево, внутрь рамки 1
         val up = FrameEditSession.reduce(
             FrameEditSession.reduce(
                 FrameEditSession.reduce(state, EditEvent.Down(750f, 150f)),
@@ -251,7 +253,40 @@ class FrameEditSessionTest {
             ),
             EditEvent.Up(360f, 150f),
         )
+        assertTrue(up.frames.none { it.id == 2 }) // поглощена рамкой 1
         val plan = FrameEditSession.plan(up, membership)
+        val block1 = plan.blocks.single()
+        assertEquals(1, block1.id)
+        assertEquals(BlockChange.UNCHANGED, block1.change)
+        assertEquals(listOf(l1, l2), block1.lines)
+        assertEquals(listOf(2), plan.removedIds)
+    }
+
+    // 13a — новый сценарий переноса строки (2026-11-25): чтобы отдать строку
+    // другому блоку, СНАЧАЛА сжимаем рамку-источник (внутри другой рамки
+    // рамка существовать не может — абсорбция), затем тащим рамку 2 на
+    // освободившуюся строку.
+    @Test
+    fun `stealing a line requires shrinking the source frame first`() {
+        val l1 = line("alpha", 140, 140, 160, 160)
+        val l2 = line("beta", 340, 140, 360, 160)
+        val l3 = line("gamma", 740, 140, 760, 160)
+        val membership = mapOf(1 to listOf(l1, l2), 2 to listOf(l3))
+        var state = start(1 to listOf(l1, l2), 2 to listOf(l3))
+
+        // тап-выбор рамки 1, затем сжатие BR-ручкой до ширины alpha
+        state = FrameEditSession.reduce(state, EditEvent.Down(150f, 150f))
+        state = FrameEditSession.reduce(state, EditEvent.Up(150f, 150f))
+        state = FrameEditSession.reduce(state, EditEvent.Down(350f, 155f)) // BR-ручка рамки 1
+        state = FrameEditSession.reduce(state, EditEvent.Move(240f, 160f))
+        state = FrameEditSession.reduce(state, EditEvent.Up(240f, 160f))
+
+        // перетащить рамку 2 на освободившуюся beta
+        state = FrameEditSession.reduce(state, EditEvent.Down(750f, 150f))
+        state = FrameEditSession.reduce(state, EditEvent.Move(350f, 150f))
+        state = FrameEditSession.reduce(state, EditEvent.Up(350f, 150f))
+
+        val plan = FrameEditSession.plan(state, membership)
         val block1 = plan.blocks.first { it.id == 1 }
         val block2 = plan.blocks.first { it.id == 2 }
         assertEquals(BlockChange.CHANGED, block1.change)
@@ -350,7 +385,8 @@ class FrameEditSessionTest {
 
     // 19 (final review C2): перераспознанное членство переживает второй сеанс —
     // start(forced) строит forced-рамку, форс выигрывает предпросмотр у геометрии,
-    // коммит без правок = UNCHANGED; старый мусор остаётся сиротой (Ruling 8).
+    // коммит без правок = UNCHANGED; мусор вне рамок выбрасывается
+    // (рамки = белый список, решение пользователя 2026-11-25).
     @Test
     fun `start with forced map preserves re-recognized membership`() {
         val f1 = line("f1", 100, 100, 150, 110)
@@ -376,7 +412,7 @@ class FrameEditSessionTest {
         val block = plan.blocks.first { it.id == 1 }
         assertEquals(BlockChange.UNCHANGED, block.change)
         assertEquals(fresh, block.lines)
-        assertEquals(BlockChange.NEW, plan.blocks.first { it.lines == listOf(garbage) }.change)
+        assertTrue(plan.blocks.none { it.lines == listOf(garbage) }) // не воскрешается
         assertTrue(plan.removedIds.isEmpty())
     }
 
@@ -419,5 +455,87 @@ class FrameEditSessionTest {
         assertEquals(BoundingBox(333, 333, 666, 666), fr.rect)
         assertEquals(-1, updated.selectedFrameId)
         assertEquals(-2, updated.nextFrameId)
+    }
+
+    // 22 — device round 3 (2026-11-25), решение пользователя: рамок внутри
+    // рамок не бывает — после жеста вложенные рамки поглощаются.
+    @Test
+    fun `create big frame over tiny absorbs the tiny frame`() {
+        val a = line("a", 150, 150, 250, 170)
+        var state = start(1 to listOf(a))
+        state = FrameEditSession.reduce(state, EditEvent.Down(100f, 100f)) // пусто → Create
+        state = FrameEditSession.reduce(state, EditEvent.Move(900f, 900f))
+        state = FrameEditSession.reduce(state, EditEvent.Up(900f, 900f))
+        // осталась только большая рамка; строка a захвачена по центру
+        val fr = state.frames.single()
+        assertEquals(-1, fr.id)
+        assertEquals(BoundingBox(100, 100, 900, 900), fr.rect)
+        assertEquals(-1, state.selectedFrameId)
+        assertEquals(listOf(a), FrameEditSession.memberLines(state, -1))
+    }
+
+    // 23 — растянули рамку 1 так, что она накрыла рамку 2.
+    @Test
+    fun `resize covering absorbs covered frame`() {
+        val a = line("a", 100, 100, 200, 120)
+        val b = line("b", 600, 100, 700, 120)
+        var state = start(1 to listOf(a), 2 to listOf(b))
+        // ручка resize доступна только выбранной рамке: сначала тап-выбор
+        state = FrameEditSession.reduce(state, EditEvent.Down(150f, 110f))
+        state = FrameEditSession.reduce(state, EditEvent.Up(150f, 110f))
+        state = FrameEditSession.reduce(state, EditEvent.Down(200f, 120f)) // BR-ручка рамки 1
+        state = FrameEditSession.reduce(state, EditEvent.Move(750f, 130f))
+        state = FrameEditSession.reduce(state, EditEvent.Up(750f, 130f))
+        // рамка 2 поглощена; снап к union членов a+b = (100,100,700,120)
+        val fr = state.frames.single()
+        assertEquals(1, fr.id)
+        assertEquals(BoundingBox(100, 100, 700, 120), fr.rect)
+        assertEquals(1, state.selectedFrameId)
+        assertEquals(listOf(a, b), FrameEditSession.memberLines(state, 1))
+    }
+
+    // 24 — втащили маленькую рамку внутрь большой — поглощается ТА, что
+    // перетащили; выделение снимается.
+    @Test
+    fun `move small frame into big absorbs the moved frame`() {
+        val a = line("a", 100, 100, 400, 300)
+        val b = line("b", 600, 600, 700, 620)
+        var state = start(1 to listOf(a), 2 to listOf(b))
+        state = FrameEditSession.reduce(state, EditEvent.Down(650f, 610f)) // тело рамки 2
+        state = FrameEditSession.reduce(state, EditEvent.Move(150f, 150f))
+        state = FrameEditSession.reduce(state, EditEvent.Up(150f, 150f))
+        // рамка 2 внутри рамки 1 → поглощена; строки остаются в пуле
+        assertEquals(1, state.frames.single().id)
+        assertNull(state.selectedFrameId)
+        assertTrue(state.lines.contains(b))
+    }
+
+    // 25 — частичное перекрытие: обе рамки остаются.
+    @Test
+    fun `partial overlap keeps both frames`() {
+        val a = line("a", 100, 100, 200, 120)
+        val b = line("b", 300, 100, 400, 120)
+        var state = start(1 to listOf(a), 2 to listOf(b))
+        state = FrameEditSession.reduce(state, EditEvent.Down(350f, 110f)) // тело рамки 2
+        state = FrameEditSession.reduce(state, EditEvent.Move(240f, 110f))
+        state = FrameEditSession.reduce(state, EditEvent.Up(240f, 110f))
+        // rect рамки 2 = (190,100,290,120) — перекрытие без вложенности
+        assertEquals(2, state.frames.size)
+        assertEquals(2, state.selectedFrameId)
+    }
+
+    // 26 — равные прямоугольники: детерминированно поглощаем более позднюю.
+    @Test
+    fun `equal rect absorbs the later frame`() {
+        val a = line("a", 100, 100, 200, 120)
+        val b = line("b", 100, 100, 200, 120) // union совпадает с рамкой 1
+        val c = line("c", 500, 500, 600, 520)
+        var state = start(1 to listOf(a), 2 to listOf(b), 3 to listOf(c))
+        // нулевой жест на рамке 3 запускает абсорбцию по всем рамкам
+        state = FrameEditSession.reduce(state, EditEvent.Down(550f, 510f))
+        state = FrameEditSession.reduce(state, EditEvent.Up(550f, 510f))
+        val ids = state.frames.map { it.id }
+        assertEquals(listOf(1, 3), ids)
+        assertEquals(3, state.selectedFrameId)
     }
 }

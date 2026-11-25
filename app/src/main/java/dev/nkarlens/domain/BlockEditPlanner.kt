@@ -45,8 +45,11 @@ data class EditPlan(
  *   центру строки; далее — первая по списку;
  * - forcedLines: членство рамки = ровно forced, строки форса исключены
  *   из пула (форс выигрывает у геометрии);
- * - строка вне рамок → отдельный блок-NEW из одной строки;
+ * - строка вне рамок выбрасывается: рамки = белый список, пользователь
+ *   указывает, что распознавать и переводить (решение 2026-11-25; раньше
+ *   строка-сирота становилась своим блоком-NEW);
  * - пустая рамка и блок без букв (BlockTextFilter.hasLetters) выбрасываются;
+ * - 1-символьный блок, целиком вложенный в другой текстовый блок, выбрасывается;
  * - строки блока сортируются (top,left);
  * - диф: id в existing и строки упорядоченно равны → UNCHANGED;
  *   id в existing, строки другие → CHANGED; иначе NEW с постоянным id
@@ -71,7 +74,6 @@ object BlockEditPlanner {
             members[f.id] = (f.forcedLines?.toMutableList() ?: mutableListOf())
         }
 
-        val assigned = HashSet<OcrLine>()
         for (l in pool) {
             val winner = frames
                 .filter { it.forcedLines == null && containsCenter(it.rect, l.bbox) }
@@ -80,7 +82,6 @@ object BlockEditPlanner {
                 )
             if (winner != null) {
                 members.getValue(winner.id).add(l)
-                assigned.add(l)
             }
         }
 
@@ -91,18 +92,28 @@ object BlockEditPlanner {
             val lines = members.getValue(f.id).sortedWith(lineOrder)
             if (lines.isEmpty()) null else Draft(f.id, lines, unionOf(lines))
         }
-        val orphanDrafts = pool.filter { it !in assigned }.map { l ->
-            Draft(Int.MIN_VALUE, listOf(l), l.bbox) // id-заглушка сироты: никогда не в existing
-        }
-        val drafts = frameDrafts + orphanDrafts
+        val drafts = frameDrafts
 
         // пустые и безбуквенные выбрасываются (зеркалит DF4)
         val kept = drafts.filter { d ->
             d.lines.isNotEmpty() && BlockTextFilter.hasLetters(d.lines.joinToString("\n") { it.text })
         }.sortedWith(compareBy({ it.bbox.top }, { it.bbox.left }))
 
+        // 1-символьный блок, целиком лежащий внутри другого текстового блока, —
+        // мусор OCR: выбрасывается (решение пользователя 2026-11-25).
+        // Одиночная буква вне чужих блоков остаётся (легитимное слово, напр. «և»).
+        val keptNoiseFree = kept.filterNot { d ->
+            val dText = d.lines.joinToString("\n") { it.text }.trim()
+            dText.length <= 1 && kept.any { o ->
+                o !== d &&
+                    o.lines.joinToString("\n") { it.text }.trim().length > 1 &&
+                    o.bbox.left <= d.bbox.left && o.bbox.top <= d.bbox.top &&
+                    o.bbox.right >= d.bbox.right && o.bbox.bottom >= d.bbox.bottom
+            }
+        }
+
         var nextId = (existing.keys.maxOrNull() ?: -1) + 1
-        val blocks = kept.map { d ->
+        val blocks = keptNoiseFree.map { d ->
             if (d.id in existing) PlannedBlock(d.id, d.lines, d.bbox, changeOf(d.id, d.lines, existing))
             else PlannedBlock(nextId++, d.lines, d.bbox, BlockChange.NEW)
         }

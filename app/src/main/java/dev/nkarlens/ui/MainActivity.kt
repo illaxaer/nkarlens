@@ -411,8 +411,12 @@ class MainActivity : AppCompatActivity() {
         binding.copyAll.isEnabled = state.blocks.isNotEmpty() && !state.busy
         binding.shareAll.isEnabled = state.blocks.isNotEmpty() && !state.busy
         binding.photoHint.visibility = if (state.image == null) View.VISIBLE else View.GONE
+        // Device round 3: во время перевода кнопка активна (вход прерывает
+        // выборочный проход, бланки добьются на «Готово»); во время
+        // распознавания — нет.
         binding.editFrames.isEnabled =
-            state.blocks.isNotEmpty() && !state.busy && !state.lensActive
+            state.blocks.isNotEmpty() && !state.lensActive &&
+                (!state.busy || state.status == getString(R.string.status_translate))
 
         binding.photoBox.setContent(
             image = state.image,

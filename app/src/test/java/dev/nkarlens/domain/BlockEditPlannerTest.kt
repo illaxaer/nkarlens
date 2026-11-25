@@ -28,9 +28,9 @@ class BlockEditPlannerTest {
             listOf(a, b),
             emptyMap(),
         )
-        assertEquals(2, plan.blocks.size)
-        assertEquals(listOf(a), plan.blocks.first { it.lines == listOf(a) }.lines)
-        assertEquals(listOf(b), plan.blocks.first { it.lines == listOf(b) }.lines)
+        assertEquals(1, plan.blocks.size)
+        assertEquals(listOf(a), plan.blocks.single().lines)
+        // b вне рамок выбрасывается: рамки = белый список (решение 2026-11-25)
     }
 
     @Test
@@ -100,17 +100,48 @@ class BlockEditPlannerTest {
         )
         assertEquals(listOf(x), plan.blocks.first { it.lines == listOf(x) }.lines)
         assertTrue("рамка 2 не получает x: он форс рамки 1", plan.blocks.none { it.id == 2 })
-        assertEquals(listOf(y), plan.blocks.first { it.lines == listOf(y) }.lines)
+        // форс-рамка не получает геометрических членов: y не зачислен и,
+        // как непокрытый форсом, выбрасывается (белый список, 2026-11-25)
+        assertTrue(plan.blocks.none { it.lines == listOf(y) })
     }
 
     @Test
-    fun `orphan line becomes its own NEW block`() {
+    fun `unclaimed line is dropped`() {
         val a = line("ա", 900, 900, 990, 990)  // мимо всех рамок
         val plan = BlockEditPlanner.plan(emptyList(), listOf(a), emptyMap())
+        // рамки = белый список: непокрытая строка выбрасывается, а не
+        // становится своим блоком (решение пользователя 2026-11-25)
+        assertTrue(plan.blocks.isEmpty())
+        assertTrue(plan.removedIds.isEmpty())
+    }
+
+    @Test
+    fun `single-char block inside other text block is dropped`() {
+        // 1-символьный блок целиком внутри другого текстового блока — мусор OCR
+        // (решение пользователя 2026-11-25); коллизия отдаёт его в собственную
+        // крошечную рамку, но на выходе он выбрасывается
+        val big = line("տեքստ", 100, 100, 400, 140)
+        val tiny = line("ր", 200, 110, 210, 130)
+        val plan = BlockEditPlanner.plan(
+            listOf(frame(1, 50, 50, 450, 200), frame(2, 195, 105, 215, 135)),
+            listOf(big, tiny),
+            emptyMap(),
+        )
         assertEquals(1, plan.blocks.size)
-        assertEquals(BlockChange.NEW, plan.blocks.single().change)
-        assertEquals(listOf(a), plan.blocks.single().lines)
-        assertEquals(0, plan.blocks.single().id)
+        assertEquals(listOf(big), plan.blocks.single().lines)
+    }
+
+    @Test
+    fun `standalone single-char block is kept`() {
+        // одиночная буква вне чужих рамок — легитимное слово (напр. «և»)
+        val solo = line("և", 700, 700, 710, 720)
+        val plan = BlockEditPlanner.plan(
+            listOf(frame(1, 650, 650, 750, 750)),
+            listOf(solo),
+            emptyMap(),
+        )
+        assertEquals(1, plan.blocks.size)
+        assertEquals(listOf(solo), plan.blocks.single().lines)
     }
 
     @Test
@@ -170,7 +201,11 @@ class BlockEditPlannerTest {
         val a = line("ա", 100, 0, 200, 20)     // top 0
         val b = line("բ", 100, 100, 200, 120)  // top 100
         val plan = BlockEditPlanner.plan(
-            listOf(frame(7, 450, 450, 650, 570)),
+            listOf(
+                frame(7, 450, 450, 650, 570),
+                frame(-1, 50, 0, 250, 50),      // покрывает a
+                frame(-2, 50, 100, 250, 150),   // покрывает b
+            ),
             listOf(x, a, b),
             mapOf(7 to listOf(x)),
         )
@@ -185,7 +220,11 @@ class BlockEditPlannerTest {
     fun `output sorted by top left`() {
         val low = line("ա", 100, 100, 200, 120)   // top 100
         val high = line("բ", 100, 0, 200, 20)     // top 0
-        val plan = BlockEditPlanner.plan(emptyList(), listOf(low, high), emptyMap())
+        val plan = BlockEditPlanner.plan(
+            listOf(frame(1, 50, 100, 250, 150), frame(2, 50, 0, 250, 50)),
+            listOf(low, high),
+            emptyMap(),
+        )
         assertEquals(listOf(high, low), plan.blocks.map { it.lines.single() })
     }
 

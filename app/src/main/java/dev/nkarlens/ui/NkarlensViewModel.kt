@@ -15,6 +15,7 @@ import dev.nkarlens.domain.BlockChange
 import dev.nkarlens.domain.BlockInput
 import dev.nkarlens.domain.BlockStrategy
 import dev.nkarlens.domain.BlockTextFilter
+import dev.nkarlens.domain.NestedBlockFilter
 import dev.nkarlens.domain.EditEvent
 import dev.nkarlens.domain.EditPlan
 import dev.nkarlens.domain.FrameEditSession
@@ -304,7 +305,12 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
 
                 synchronized(blockInputs) {
                     blockInputs.clear()
-                    result.blocks.forEachIndexed { index, block ->
+                    // Решение 2026-11-25: 1-символьный блок, целиком
+                    // вложенный в другой текстовый блок, — мусор детекции;
+                    // убираем ДО сборки blockInputs, чтобы ids/членство были
+                    // консистентны (зеркалит 1-символьное правило планера).
+                    val displayBlocks = NestedBlockFilter.filter(result.blocks)
+                    displayBlocks.forEachIndexed { index, block ->
                         val normalized = TextNormalizer.normalize(block.text)
                         // DF4: drop letter-less blocks (digits/punctuation noise
                         // like "300.00") from the display+translate pipeline. The
@@ -483,6 +489,15 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         val current = _state.value ?: return
         if (current.blocks.isEmpty()) return
         val bitmap = sourceBitmap ?: return
+        if (current.busy) {
+            // Device round 3 (2026-11-25): «Править рамки» доступна во время
+            // ПЕРЕВОДА — прерывает выборочный проход; бланки добьются на
+            // «Готово». Во время распознавания вход запрещён: блоки под новым
+            // фото ещё не показаны.
+            if (current.status != app.getString(R.string.status_translate)) return
+            jobs.cancelRetranslate()
+            update { copy(busy = false, translatingIds = emptySet()) }
+        }
         val handleRadiusPx = minOf(bitmap.width, bitmap.height) * 0.03f
         _editState.value = FrameEditSession.start(
             membership = blockMembership.toMap(),
@@ -605,7 +620,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             if (session.busyFrameId != null) return // recognition in flight
             val plan = FrameEditSession.plan(session, blockMembership.toMap())
             val changed = plan.blocks.filter { it.change != BlockChange.UNCHANGED }
-            if (changed.isEmpty() && plan.removedIds.isEmpty()) {
+            val hasBlanks = (_state.value?.blocks ?: emptyList())
+                .any { it.translation.isBlank() }
+            // Empty diff AND nothing unfinished: exit without translation.
+            // Device round 3 (2026-11-25): interrupted blanks (нетронутые
+            // блоки с пустым переводом) добиваются через applyEditPlan, даже
+            // когда сами рамки не менялись.
+            if (changed.isEmpty() && plan.removedIds.isEmpty() && !hasBlanks) {
                 // Empty diff: nothing changed, nothing is retranslated.
                 resetEditSession()
                 update { copy(editActive = false) }
@@ -673,6 +694,11 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
+        // Device round 3 (2026-11-25): «Готово» добивает и прерванные бланки —
+        // нетронутые блоки с пустым переводом (вход в правку прервал
+        // выборочный проход). Переводятся вместе с изменёнными.
+        val blankIds = newBlocks.filter { it.translation.isBlank() }.map { it.id }.toSet()
+        val toTranslateIds = changedIds + blankIds
         // Final review C2: keep forced membership across sessions, keyed by
         // the planned block id (temp frame ids may be reassigned by the
         // planner — match by ordered line-set equality). The pool for the
@@ -692,7 +718,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             copy(
                 blocks = newBlocks,
                 ocrLines = committedLines,
-                translatingIds = changedIds,
+                translatingIds = toTranslateIds,
                 editActive = false,
                 busy = true,
                 status = app.getString(R.string.status_translate),
@@ -703,7 +729,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 ensureTranslator()
                 val target = _state.value?.language ?: Language.RU
                 val inputsToTranslate = synchronized(blockInputs) {
-                    blockInputs.filter { it.id in changedIds }
+                    blockInputs.filter { it.id in toTranslateIds }
                 }
                 val started = System.currentTimeMillis()
                 for (input in inputsToTranslate) {
@@ -748,7 +774,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 }
                 AppLog.i(
                     "JOB",
-                    "edit commit changed=${changedIds.size} removed=${plan.removedIds.size} " +
+                    "edit commit changed=${changedIds.size} " +
+                        "resumed=${blankIds.size - changedIds.size} " +
+                        "removed=${plan.removedIds.size} " +
                         "translateMs=$lastTranslateMs target=$target",
                 )
             } catch (e: CancellationException) {

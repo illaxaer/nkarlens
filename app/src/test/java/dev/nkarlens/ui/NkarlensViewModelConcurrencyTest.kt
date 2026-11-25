@@ -208,6 +208,22 @@ class NkarlensViewModelConcurrencyTest {
     }
 
     @Test
+    fun cancelRetranslateCancels() = runBlocking {
+        val scope = newScope()
+        val coordinator = JobCoordinator(scope)
+        val started = CountDownLatch(1)
+        val job = coordinator.launchRetranslate {
+            started.countDown()
+            delay(60_000)
+        }
+        assertTrue("retranslate body never started", started.await(5, TimeUnit.SECONDS))
+        coordinator.cancelRetranslate()
+        job.join()
+        assertTrue("cancelRetranslate must cancel the live retranslate job", job.isCancelled)
+        scope.cancel()
+    }
+
+    @Test
     fun clearJoinsEditJobToo() = runBlocking {
         val scope = newScope()
         val coordinator = JobCoordinator(scope)
