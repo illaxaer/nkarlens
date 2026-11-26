@@ -51,6 +51,8 @@ import dev.nkarlens.translate.Translator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -384,11 +386,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 // jobs.launchRetranslate and replaces the pass wholesale
                 // (Review Focus 3 semantics preserved).
                 jobs.launchRetranslate {
+                    val progressScope = this
                     try {
                         ensureTranslator()
                         val inputsToTranslate = synchronized(blockInputs) { blockInputs.toList() }
                         val started = System.currentTimeMillis()
                         for (input in inputsToTranslate) {
+                            currentCoroutineContext().ensureActive()
                             val sentenceCount =
                                 SentenceSplitter.split(TextNormalizer.normalize(input.text)).size
                                     .coerceAtLeast(1)
@@ -415,17 +419,21 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                                             BlockTranslator.LineConfidence(TextNormalizer.normalize(it.text).trim(), it.confidence)
                                         } ?: emptyList(),
                                         onProgress = { partial ->
-                                            viewModelScope.launch(Dispatchers.Main) {
+                                            progressScope.launch(Dispatchers.Main) {
                                                 update {
-                                                    copy(
-                                                        blocks = blocks.map { block ->
-                                                            if (block.id == input.id) {
-                                                                block.copy(translation = partial)
-                                                            } else {
-                                                                block
-                                                            }
-                                                        },
-                                                    )
+                                                    if (input.id !in translatingIds) {
+                                                        this
+                                                    } else {
+                                                        copy(
+                                                            blocks = blocks.map { block ->
+                                                                if (block.id == input.id) {
+                                                                    block.copy(translation = partial)
+                                                                } else {
+                                                                    block
+                                                                }
+                                                            },
+                                                        )
+                                                    }
                                                 }
                                             }
                                         },
@@ -708,8 +716,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 )
             }
             jobs.launchRetranslate {
+                val progressScope = this
                 try {
-                    translateIdsSequentially(blankIds)
+                    translateIdsSequentially(blankIds, progressScope)
                     AppLog.i(
                         "JOB",
                         "edit resume blanks=${blankIds.size} " +
@@ -837,8 +846,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             )
         }
         jobs.launchRetranslate {
+            val progressScope = this
             try {
-                translateIdsSequentially(toTranslateIds)
+                translateIdsSequentially(toTranslateIds, progressScope)
                 val target = _state.value?.language ?: Language.RU
                 AppLog.i(
                     "JOB",
@@ -870,7 +880,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
      * exactly [toTranslateIds] through the standard BlockTranslator path,
      * substituting each block as it finishes, then lands the done status.
      */
-    private suspend fun translateIdsSequentially(toTranslateIds: Set<Int>) {
+    private suspend fun translateIdsSequentially(toTranslateIds: Set<Int>, progressScope: CoroutineScope) {
         ensureTranslator()
         val target = _state.value?.language ?: Language.RU
         val inputsToTranslate = synchronized(blockInputs) {
@@ -878,6 +888,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
         val started = System.currentTimeMillis()
         for (input in inputsToTranslate) {
+            currentCoroutineContext().ensureActive()
             var translated: TranslatedBlock? = null
             withContext(Dispatchers.Default) {
                 engineMutex.withLock {
@@ -901,17 +912,21 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                             BlockTranslator.LineConfidence(TextNormalizer.normalize(it.text).trim(), it.confidence)
                         } ?: emptyList(),
                         onProgress = { partial ->
-                            viewModelScope.launch(Dispatchers.Main) {
+                            progressScope.launch(Dispatchers.Main) {
                                 update {
-                                    copy(
-                                        blocks = blocks.map { block ->
-                                            if (block.id == input.id) {
-                                                block.copy(translation = partial)
-                                            } else {
-                                                block
-                                            }
-                                        },
-                                    )
+                                    if (input.id !in translatingIds) {
+                                        this
+                                    } else {
+                                        copy(
+                                            blocks = blocks.map { block ->
+                                                if (block.id == input.id) {
+                                                    block.copy(translation = partial)
+                                                } else {
+                                                    block
+                                                }
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         },
@@ -1477,6 +1492,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 hybridConfidenceThresholdProvider = { hybridConfidenceThreshold() })
             }
             val translated = inputs.map { input ->
+                currentCoroutineContext().ensureActive()
                 active.translate(
                     id = input.id,
                     text = input.text,

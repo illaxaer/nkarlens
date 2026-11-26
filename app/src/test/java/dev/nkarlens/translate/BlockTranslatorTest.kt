@@ -9,6 +9,9 @@ import dev.nkarlens.ocr.OcrBlock
 import dev.nkarlens.ocr.OcrLine
 import dev.nkarlens.text.ArmenianTransliterator
 import dev.nkarlens.text.TransliterationTarget
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -72,7 +75,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun parserOnlyDoesNotCallTranslator() {
+    fun parserOnlyDoesNotCallTranslator() = runBlocking {
         val translator = FakeTranslator()
         val block = BlockTranslator(translator).translate(
             0,
@@ -87,7 +90,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun freeTextUsesNmt() {
+    fun freeTextUsesNmt() = runBlocking {
         val translator = FakeTranslator(
             mapOf("Բարեւ, ինչպես եք:" to "Привет, как вы?"),
         )
@@ -103,7 +106,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun protectedReceiptRestoresNumbers() {
+    fun protectedReceiptRestoresNumbers() = runBlocking {
         val block = BlockTranslator(FakeTranslator()).translate(
             0,
             "Կաթ 3.2%, 1 լ — 850 դրամ",
@@ -118,7 +121,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun noTranslatorKeepsOriginal() {
+    fun noTranslatorKeepsOriginal() = runBlocking {
         val block = BlockTranslator(null).translate(
             0,
             "Բարեւ",
@@ -132,7 +135,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun translatorFailureShowsFailureNote() {
+    fun translatorFailureShowsFailureNote() = runBlocking {
         val block = BlockTranslator(ThrowingTranslator()).translate(
             0,
             "Բարեւ",
@@ -146,7 +149,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun parserOnlyWorksWithoutTranslator() {
+    fun parserOnlyWorksWithoutTranslator() = runBlocking {
         val block = BlockTranslator(null).translate(
             0,
             "Ընդհանուր գումարը՝ 12 500 դրամ",
@@ -159,7 +162,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun emptyTextIsNotTranslated() {
+    fun emptyTextIsNotTranslated() = runBlocking {
         val block = BlockTranslator(FakeTranslator()).translate(
             0,
             "   ",
@@ -173,7 +176,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun translatesBlockSentenceBySentence() {
+    fun translatesBlockSentenceBySentence() = runBlocking {
         val translator = FakeTranslator()
         val progress = mutableListOf<String>()
         val block = BlockTranslator(translator).translate(
@@ -191,7 +194,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun bulletListItemsJoinWithNewline() {
+    fun bulletListItemsJoinWithNewline() = runBlocking {
         val translator = FakeTranslator()
         val block = BlockTranslator(translator).translate(
             0,
@@ -204,7 +207,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun cacheAvoidsSecondTranslation() {
+    fun cacheAvoidsSecondTranslation() = runBlocking {
         val translator = FakeTranslator()
         val blockTranslator = BlockTranslator(translator)
         blockTranslator.translate(0, "Բարեւ", 90, bbox, Language.RU)
@@ -213,7 +216,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun restoreFailureShowsBothVersions() {
+    fun restoreFailureShowsBothVersions() = runBlocking {
         val block = BlockTranslator(ConstantTranslator("перевод без чисел")).translate(
             0,
             "Կաթ 3.2%, 1 լ — 850 դրամ",
@@ -227,7 +230,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun englishTargetIsLocalized() {
+    fun englishTargetIsLocalized() = runBlocking {
         val block = BlockTranslator(FakeTranslator()).translate(
             0,
             "Ընդհանուր գումարը՝ 12 500 դրամ",
@@ -239,7 +242,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun receiptContextProtectsAmount() {
+    fun receiptContextProtectsAmount() = runBlocking {
         val block = BlockTranslator(FakeTranslator()).translate(
             0,
             "12 500 դրամ",
@@ -253,7 +256,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun properNounBlockIsTransliteratedWithoutNmt() {
+    fun properNounBlockIsTransliteratedWithoutNmt() = runBlocking {
         val translator = FakeTranslator()
         val block = BlockTranslator(translator).translate(
             0,
@@ -273,7 +276,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun mixedBatchOnlyPlainGoesToNmt() {
+    fun mixedBatchOnlyPlainGoesToNmt() = runBlocking {
         val translator = FakeTranslator()
         val blockTranslator = BlockTranslator(translator)
         val proper = blockTranslator.translate(
@@ -292,7 +295,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun englishBlockIsShownWithoutNmt() {
+    fun englishBlockIsShownWithoutNmt() = runBlocking {
         val translator = FakeTranslator()
         val blockTranslator = BlockTranslator(translator)
         val block = blockTranslator.translate(
@@ -308,7 +311,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun latinReceiptLineIsShownWithoutNmt() {
+    fun latinReceiptLineIsShownWithoutNmt() = runBlocking {
         val translator = FakeTranslator()
         val blockTranslator = BlockTranslator(translator)
         val block = blockTranslator.translate(0, "SAS KOMITAS 1250 AMD", 80, bbox, Language.RU)
@@ -318,7 +321,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun armenianBlockWithLatinDigitsIsStillTranslated() {
+    fun armenianBlockWithLatinDigitsIsStillTranslated() = runBlocking {
         val translator = FakeTranslator()
         val blockTranslator = BlockTranslator(translator)
         val block = blockTranslator.translate(0, "Գինը 1250 AMD է", 80, bbox, Language.RU)
@@ -345,7 +348,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun allCapsBlockIsSentenceCasedForNmt() {
+    fun allCapsBlockIsSentenceCasedForNmt() = runBlocking {
         val translator = CapturingTranslator()
         val original = "ԱՐԱԳ, ՀԱՄԵՂ, ՄԱՏՉԵԼԻ,"
         val block = BlockTranslator(translator).translate(0, original, 90, bbox, Language.RU)
@@ -354,7 +357,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun mixedCaseBlockIsNotChangedForNmt() {
+    fun mixedCaseBlockIsNotChangedForNmt() = runBlocking {
         val translator = CapturingTranslator()
         val original = "ԱՐաԳ, ՀամԵՂ"
         BlockTranslator(translator).translate(0, original, 90, bbox, Language.RU)
@@ -362,14 +365,14 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun capsWithPunctuationKeepsPunctuationForNmt() {
+    fun capsWithPunctuationKeepsPunctuationForNmt() = runBlocking {
         val translator = CapturingTranslator()
         BlockTranslator(translator).translate(0, "ՀԱՄԵՑԵՔ ԼԱՆՉԻ :)", 90, bbox, Language.RU)
         assertEquals(listOf("Համեցեք լանչի :)"), translator.inputs)
     }
 
     @Test
-    fun latinOnlyBlockStaysUntouchedWithoutNmt() {
+    fun latinOnlyBlockStaysUntouchedWithoutNmt() = runBlocking {
         val translator = CapturingTranslator()
         val block = BlockTranslator(translator).translate(0, "OKY.AI", 90, bbox, Language.RU)
         assertEquals(BlockStrategy.PASS_THROUGH, block.strategy)
@@ -378,7 +381,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun shortCapsBlocksFollowLetterThreshold() {
+    fun shortCapsBlocksFollowLetterThreshold() = runBlocking {
         val translator = CapturingTranslator()
         val blockTranslator = BlockTranslator(translator)
         blockTranslator.translate(0, "ԵՐԵՎԱՆ", 90, bbox, Language.RU)
@@ -396,7 +399,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun capsCacheKeyIsOriginalText() {
+    fun capsCacheKeyIsOriginalText() = runBlocking {
         val translator = CapturingTranslator()
         val blockTranslator = BlockTranslator(translator)
         blockTranslator.translate(0, "ԱՐԱԳ, ՀԱՄԵՂ", 90, bbox, Language.RU)
@@ -476,5 +479,37 @@ class BlockTranslatorTest {
     fun confidenceForChunkTakesMinOfMatchedLines() {
         val lines = listOf(BlockTranslator.LineConfidence("Նա գնեց", 95), BlockTranslator.LineConfidence("5 կգ", 70))
         assertEquals(70, BlockTranslator.confidenceForChunk("Նա գնեց 5 կգ", lines, 99))
+    }
+
+    @Test
+    fun cancelBetweenChunksStopsBeforeNextEngineCall() = runBlocking {
+        val firstStarted = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val calls = mutableListOf<String>()
+        val translator = object : Translator {
+            override val name = "gated"
+            override fun preload(source: String, target: String) = true
+            override fun translate(text: String, source: String, target: String) = translate(text, source, target, 0)
+            override fun translate(text: String, source: String, target: String, beamSize: Int): String {
+                calls += text
+                if (calls.size == 1) {
+                    firstStarted.complete(Unit)
+                    runBlocking { gate.await() }
+                }
+                return "перевод"
+            }
+            override fun translateLines(lines: List<String>, source: String, target: String) = lines.map { "перевод" }
+            override fun close() {}
+        }
+        val job = launch(Dispatchers.Default) {
+            BlockTranslator(translator).translate(
+                0, "Առաջին նախադասություն է: Երկրորդ նախադասություն է:", 95, bbox, Language.RU,
+            )
+        }
+        firstStarted.await()
+        job.cancel()
+        gate.complete(Unit)
+        job.join()
+        assertEquals(1, calls.size)
     }
 }

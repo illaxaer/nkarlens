@@ -13,6 +13,8 @@ import dev.nkarlens.text.ReceiptRenderer
 import dev.nkarlens.text.SentenceSplitter
 import dev.nkarlens.text.TextNormalizer
 import dev.nkarlens.text.TransliterationTarget
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * Turns one OCR block into a translated block.
@@ -43,7 +45,7 @@ class BlockTranslator(
         val note: String? = null,
     )
 
-    fun translate(
+    suspend fun translate(
         id: Int,
         text: String,
         confidence: Int,
@@ -127,7 +129,7 @@ class BlockTranslator(
         )
     }
 
-    private fun translateProtected(
+    private suspend fun translateProtected(
         chunks: List<String>,
         target: Language,
         confidence: Int,
@@ -140,6 +142,7 @@ class BlockTranslator(
         var restoreFailed = false
         val hybridEnabled = hybridEnabledProvider() && target == Language.RU
         for (chunk in chunks) {
+            currentCoroutineContext().ensureActive()
             val singleLine = TextNormalizer.toSingleLine(chunk)
             val protected = ProtectedText.protect(singleLine, parser.findProtectedSpans(singleLine))
             val chunkConf = confidenceForChunk(chunk, lineConfidences, confidence)
@@ -182,7 +185,7 @@ class BlockTranslator(
         )
     }
 
-    private fun translatePlain(
+    private suspend fun translatePlain(
         chunks: List<String>,
         target: Language,
         confidence: Int,
@@ -194,6 +197,7 @@ class BlockTranslator(
         val originals = mutableListOf<String>()
         val hybridEnabled = hybridEnabledProvider() && target == Language.RU
         for (chunk in chunks) {
+            currentCoroutineContext().ensureActive()
             val singleLine = TextNormalizer.toSingleLine(chunk)
             val chunkConf = confidenceForChunk(chunk, lineConfidences, confidence)
             val beam = selectBeam(
