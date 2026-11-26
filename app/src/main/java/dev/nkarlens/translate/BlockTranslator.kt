@@ -34,6 +34,9 @@ class BlockTranslator(
     private val hybridEnabledProvider: () -> Boolean = { false },
 ) {
 
+    /** OCR confidence of one source line, used to refine beam selection per chunk. */
+    data class LineConfidence(val text: String, val confidence: Int)
+
     private data class Outcome(
         val text: String,
         val strategy: BlockStrategy,
@@ -48,6 +51,7 @@ class BlockTranslator(
         target: Language,
         receiptContext: Boolean = false,
         isProperNoun: Boolean = false,
+        lineConfidences: List<LineConfidence> = emptyList(),
         onProgress: ((String) -> Unit)? = null,
     ): TranslatedBlock {
         val normalized = TextNormalizer.normalize(text)
@@ -99,8 +103,8 @@ class BlockTranslator(
                 strategy = BlockStrategy.PARSER_ONLY,
             )
 
-            ParseStrategy.PROTECT_AND_NMT -> translateProtected(chunks, target, confidence, lineBreaks, onProgress)
-            ParseStrategy.NMT_ONLY -> translatePlain(chunks, target, confidence, lineBreaks, onProgress)
+            ParseStrategy.PROTECT_AND_NMT -> translateProtected(chunks, target, confidence, lineBreaks, lineConfidences, onProgress)
+            ParseStrategy.NMT_ONLY -> translatePlain(chunks, target, confidence, lineBreaks, lineConfidences, onProgress)
         }
 
         val note = outcome.note ?: if (
@@ -128,6 +132,7 @@ class BlockTranslator(
         target: Language,
         confidence: Int,
         lineBreaks: List<Boolean>,
+        lineConfidences: List<LineConfidence>,
         onProgress: ((String) -> Unit)?,
     ): Outcome {
         val translated = mutableListOf<String>()
@@ -137,9 +142,10 @@ class BlockTranslator(
         for (chunk in chunks) {
             val singleLine = TextNormalizer.toSingleLine(chunk)
             val protected = ProtectedText.protect(singleLine, parser.findProtectedSpans(singleLine))
+            val chunkConf = confidenceForChunk(chunk, lineConfidences, confidence)
             val beam = selectBeam(
                 chunk,
-                confidence,
+                chunkConf,
                 beamOverrideProvider(),
                 hybridMinWordsProvider(),
                 hybridConfidenceThresholdProvider(),
@@ -181,6 +187,7 @@ class BlockTranslator(
         target: Language,
         confidence: Int,
         lineBreaks: List<Boolean>,
+        lineConfidences: List<LineConfidence>,
         onProgress: ((String) -> Unit)?,
     ): Outcome {
         val translated = mutableListOf<String>()
@@ -188,9 +195,10 @@ class BlockTranslator(
         val hybridEnabled = hybridEnabledProvider() && target == Language.RU
         for (chunk in chunks) {
             val singleLine = TextNormalizer.toSingleLine(chunk)
+            val chunkConf = confidenceForChunk(chunk, lineConfidences, confidence)
             val beam = selectBeam(
                 chunk,
-                confidence,
+                chunkConf,
                 beamOverrideProvider(),
                 hybridMinWordsProvider(),
                 hybridConfidenceThresholdProvider(),
@@ -253,6 +261,17 @@ class BlockTranslator(
 
     companion object {
         private val BULLET_CHARS = setOf('•', '-', '—', '–', '*', '▪', '◦', '‣')
+
+        /**
+         * Minimum OCR confidence among source lines matching [chunk]; [fallback] when none match.
+         * A noisy line inside an otherwise confident block must still force a robust beam.
+         */
+        internal fun confidenceForChunk(chunk: String, lines: List<LineConfidence>, fallback: Int): Int {
+            val matched = lines.filter {
+                it.text.isNotEmpty() && (chunk.contains(it.text) || it.text.contains(chunk))
+            }
+            return matched.minOfOrNull { it.confidence } ?: fallback
+        }
 
         /** Beam 1 is only for connected prose: at least [MIN_CHARS_FOR_BEAM1] characters. */
         const val MIN_CHARS_FOR_BEAM1 = 20

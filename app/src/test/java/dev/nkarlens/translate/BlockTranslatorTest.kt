@@ -9,6 +9,7 @@ import dev.nkarlens.ocr.OcrBlock
 import dev.nkarlens.ocr.OcrLine
 import dev.nkarlens.text.ArmenianTransliterator
 import dev.nkarlens.text.TransliterationTarget
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -440,5 +441,40 @@ class BlockTranslatorTest {
     fun hybridDisabledFallsBackToImplementationDefault() {
         assertEquals(0, BlockTranslator.selectBeam("Նա գնեց հինգ կիլոգրամ խնձոր", 90, hybridEnabled = false))
         assertEquals(8, BlockTranslator.selectBeam("x", 90, override = 8, hybridEnabled = false)) // override wins
+    }
+
+    private class RecordingTranslator(private val output: String = "перевод") : Translator {
+        val beams = mutableListOf<Int>()
+        override val name = "recording"
+        override fun preload(source: String, target: String) = true
+        override fun translate(text: String, source: String, target: String) = translate(text, source, target, 0)
+        override fun translate(text: String, source: String, target: String, beamSize: Int): String {
+            beams += beamSize
+            return output
+        }
+        override fun translateLines(lines: List<String>, source: String, target: String) = lines.map { output }
+        override fun close() {}
+    }
+
+    @Test
+    fun noisyLineInConfidentBlockGetsBeam4() = runBlocking {
+        val text = "Նա գնեց հինգ կիլոգրամ խնձոր:\nԱՊԱՐԱՆՔ"
+        val lines = listOf(
+            BlockTranslator.LineConfidence("Նա գնեց հինգ կիլոգրամ խնձոր:", 95),
+            BlockTranslator.LineConfidence("ԱՊԱՐԱՆՔ", 60),
+        )
+        val t = RecordingTranslator()
+        BlockTranslator(t, hybridEnabledProvider = { true })
+            .translate(0, text, 95, bbox, Language.RU, lineConfidences = lines)
+        assertEquals(listOf(1, 4), t.beams)
+    }
+    @Test
+    fun confidenceForChunkFallsBackWhenNoMatch() {
+        assertEquals(95, BlockTranslator.confidenceForChunk("совсем другой текст", listOf(BlockTranslator.LineConfidence("ԱԱՀ", 60)), 95))
+    }
+    @Test
+    fun confidenceForChunkTakesMinOfMatchedLines() {
+        val lines = listOf(BlockTranslator.LineConfidence("Նա գնեց", 95), BlockTranslator.LineConfidence("5 կգ", 70))
+        assertEquals(70, BlockTranslator.confidenceForChunk("Նա գնեց 5 կգ", lines, 99))
     }
 }

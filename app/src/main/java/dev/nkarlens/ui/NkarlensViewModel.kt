@@ -411,6 +411,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                                         bbox = input.bbox,
                                         target = target,
                                         receiptContext = currentReceiptContext,
+                                        lineConfidences = blockMembership[input.id]?.map {
+                                            BlockTranslator.LineConfidence(TextNormalizer.normalize(it.text).trim(), it.confidence)
+                                        } ?: emptyList(),
                                         onProgress = { partial ->
                                             viewModelScope.launch(Dispatchers.Main) {
                                                 update {
@@ -894,6 +897,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         bbox = input.bbox,
                         target = target,
                         receiptContext = currentReceiptContext,
+                        lineConfidences = blockMembership[input.id]?.map {
+                            BlockTranslator.LineConfidence(TextNormalizer.normalize(it.text).trim(), it.confidence)
+                        } ?: emptyList(),
                         onProgress = { partial ->
                             viewModelScope.launch(Dispatchers.Main) {
                                 update {
@@ -1478,6 +1484,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     bbox = input.bbox,
                     target = target,
                     receiptContext = currentReceiptContext,
+                    lineConfidences = blockMembership[input.id]?.map {
+                        BlockTranslator.LineConfidence(TextNormalizer.normalize(it.text).trim(), it.confidence)
+                    } ?: emptyList(),
                 )
             }
             lastTranslateMs = System.currentTimeMillis() - started
