@@ -1,6 +1,7 @@
 package dev.nkarlens.text
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SentenceSplitterTest {
@@ -112,5 +113,28 @@ class SentenceSplitterTest {
             listOf("Բարեւ։", "Շնորհակալություն։"),
             SentenceSplitter.split("Բարեւ։ Շնորհակալություն։"),
         )
+    }
+
+    @Test
+    fun proseDigitContinuationGlued() {
+        assertEquals(listOf("Նա գնեց 5 կգ խնձոր"), SentenceSplitter.split("Նա գնեց\n5 կգ խնձոր"))
+    }
+    @Test
+    fun lineSplitClockGlued() {
+        assertEquals(listOf("Ժամը 18: 30 է"), SentenceSplitter.split("Ժամը 18:\n30 է"))
+    }
+    @Test
+    fun lowercaseLabelDigitGlued() {
+        assertEquals(listOf("Խինկալի Խաշած 2500 դրամ"), SentenceSplitter.split("Խինկալի Խաշած\n2500 դրամ"))
+    }
+    @Test
+    fun capsLabelDigitCut() {
+        val chunks = SentenceSplitter.splitDetailed("ՀԱՍՏԱՏՎԱԾ Է\n5 կգ")
+        assertEquals(listOf("ՀԱՍՏԱՏՎԱԾ Է", "5 կգ"), chunks.map { it.text })
+        assertTrue(chunks[1].lineBreak)
+    }
+    @Test
+    fun capsLabelParenCut() {
+        assertEquals(listOf("ԿՈՄԻՏԱՍ ՊՈ", "(15) 219"), SentenceSplitter.split("ԿՈՄԻՏԱՍ ՊՈ\n(15) 219"))
     }
 }

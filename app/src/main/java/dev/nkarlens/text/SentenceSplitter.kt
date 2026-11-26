@@ -12,7 +12,10 @@ package dev.nkarlens.text
  *    does NOT cut.
  *  - A line with no terminator followed by a line whose first non-space char is an
  *    uppercase Armenian letter or a bullet cuts between the lines; otherwise the
- *    lines are joined with a space (skleyka).
+ *    lines are joined with a space (skleyka). A line whose first non-space char is
+ *    a digit or `(` cuts ONLY when the current chunk is an all-caps label (see
+ *    [ArmenianCase]) or ends with a terminator; otherwise glue. This keeps receipt
+ *    rows under ALL-CAPS headers separate without tearing prose or line-split clocks.
  *  - Bullets (`• - — – * ▪ ◦ ‣`, only at line start) start a new chunk.
  *
  * Empty/whitespace-only chunks are dropped.
@@ -81,7 +84,7 @@ object SentenceSplitter {
                 }
                 val cut = curEndsTerm ||
                     (nextChar != null && (isBullet(nextChar) || isArmenianUpper(nextChar) ||
-                        nextChar.isDigit() || nextChar == '('))
+                        ((nextChar.isDigit() || nextChar == '(') && ArmenianCase.isAllCaps(cur.toString()))))
                 if (cut) {
                     pushCur()
                     curBreak = true
