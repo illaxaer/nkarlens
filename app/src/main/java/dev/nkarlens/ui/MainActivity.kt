@@ -120,23 +120,26 @@ class MainActivity : AppCompatActivity() {
             override fun onEdit(block: TranslatedBlock) = showEditDialog(block)
             override fun onCopy(block: TranslatedBlock) =
                 copyText(block.translation.ifBlank { block.originalText })
+            override fun onAccurate(block: TranslatedBlock) = viewModel.retranslateAccurate(block.id)
         })
 
         binding.blocksList.layoutManager = LinearLayoutManager(this)
         binding.blocksList.adapter = adapter
 
-        binding.status.setOnLongClickListener {
-            val items = arrayOf("Debug beam override", "Hybrid settings")
-            AlertDialog.Builder(this)
-                .setTitle("Settings")
-                .setItems(items) { _, which ->
-                    when (which) {
-                        0 -> showDebugBeamDialog()
-                        1 -> showHybridSettingsDialog()
+        if (BuildConfig.DEBUG) {
+            binding.status.setOnLongClickListener {
+                val items = arrayOf("Debug beam override", "Hybrid settings")
+                AlertDialog.Builder(this)
+                    .setTitle("Settings")
+                    .setItems(items) { _, which ->
+                        when (which) {
+                            0 -> showDebugBeamDialog()
+                            1 -> showHybridSettingsDialog()
+                        }
                     }
-                }
-                .show()
-            true
+                    .show()
+                true
+            }
         }
 
         binding.photoBox.onBlockTap = { id ->
@@ -434,10 +437,12 @@ class MainActivity : AppCompatActivity() {
         val minInput = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
             setText(viewModel.hybridMinWords().toString())
+            hint = "min words for beam1"
         }
         val confInput = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
             setText(viewModel.hybridConfidenceThreshold().toString())
+            hint = "confidence threshold for beam4"
         }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -450,8 +455,8 @@ class MainActivity : AppCompatActivity() {
             .setMessage("min words for beam1 / confidence threshold for beam4")
             .setView(layout)
             .setPositiveButton("OK") { _, _ ->
-                viewModel.setHybridMinWords(minInput.text.toString().toIntOrNull() ?: 4)
-                viewModel.setHybridConfidenceThreshold(confInput.text.toString().toIntOrNull() ?: 85)
+                minInput.text.toString().toIntOrNull()?.let { viewModel.setHybridMinWords(it) }
+                confInput.text.toString().toIntOrNull()?.let { viewModel.setHybridConfidenceThreshold(it) }
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -489,6 +494,7 @@ class MainActivity : AppCompatActivity() {
             selectedId = state.blocks.firstOrNull { it.isSelected }?.id,
         )
         adapter.translatingIds = state.translatingIds
+        adapter.accurateBlockId = state.accurateBlockId
         // Final review I2: номер едет в элементе — DiffUtil перерисовывает
         // карточки, у которых сдвинулась позиция.
         adapter.submitList(

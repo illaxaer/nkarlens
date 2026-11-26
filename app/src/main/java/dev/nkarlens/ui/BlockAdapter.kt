@@ -29,11 +29,22 @@ class BlockAdapter(
         fun onToggle(id: Int)
         fun onEdit(block: TranslatedBlock)
         fun onCopy(block: TranslatedBlock)
+        fun onAccurate(block: TranslatedBlock)
     }
 
     // v1.4: ids currently being retranslated after an edit commit — their cards
     // show «переводится…» instead of the (still empty) translation text.
     var translatingIds: Set<Int> = emptySet()
+
+    // The button state depends on this id, not on block contents; force a rebind
+    // when it changes so DiffUtil cannot leave a stale enabled/disabled button.
+    var accurateBlockId: Int? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyDataSetChanged()
+            }
+        }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): BlockViewHolder {
         val binding = ItemBlockBinding.inflate(
@@ -103,6 +114,21 @@ class BlockAdapter(
             binding.toggleOriginal.setOnClickListener { callbacks.onToggle(block.id) }
             binding.editBlock.setOnClickListener { callbacks.onEdit(block) }
             binding.copyBlock.setOnClickListener { callbacks.onCopy(block) }
+
+            when (accurateButtonState(block, translatingIds, accurateBlockId)) {
+                AccurateButtonState.HIDDEN -> binding.accurateBlock.visibility = View.GONE
+                AccurateButtonState.DISABLED -> {
+                    binding.accurateBlock.visibility = View.VISIBLE
+                    binding.accurateBlock.isEnabled = false
+                    binding.accurateBlock.text = context.getString(R.string.block_translating)
+                }
+                AccurateButtonState.ENABLED -> {
+                    binding.accurateBlock.visibility = View.VISIBLE
+                    binding.accurateBlock.isEnabled = true
+                    binding.accurateBlock.text = context.getString(R.string.accurate_translate)
+                }
+            }
+            binding.accurateBlock.setOnClickListener { callbacks.onAccurate(block) }
         }
     }
 

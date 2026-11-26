@@ -117,6 +117,20 @@
             android:text="@string/copy"
             android:textAllCaps="false"
             android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/accurateBlock"
+            style="?attr/borderlessButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="@string/accurate_translate"
+            android:textAllCaps="false"
+            android:textSize="12sp"
+            android:visibility="gone" />
     </LinearLayout>
 
 </LinearLayout>
