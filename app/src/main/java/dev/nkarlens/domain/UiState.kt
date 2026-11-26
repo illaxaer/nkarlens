@@ -25,4 +25,6 @@ data class UiState(
     val editActive: Boolean = false,
     // v1.4: blocks being retranslated after an edit commit («переводится…» cards).
     val translatingIds: Set<Int> = emptySet(),
+    // Manual «Точнее» pass in flight for this block (button shows «переводится…»).
+    val accurateBlockId: Int? = null,
 )

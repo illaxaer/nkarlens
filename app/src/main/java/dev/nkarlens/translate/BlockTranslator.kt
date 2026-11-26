@@ -43,6 +43,7 @@ class BlockTranslator(
         val text: String,
         val strategy: BlockStrategy,
         val note: String? = null,
+        val beamUsed: Int = 0,
     )
 
     suspend fun translate(
@@ -126,6 +127,7 @@ class BlockTranslator(
             strategy = outcome.strategy,
             note = note,
             isProperNoun = isProperNoun,
+            beamUsed = outcome.beamUsed,
         )
     }
 
@@ -140,6 +142,7 @@ class BlockTranslator(
         val translated = mutableListOf<String>()
         val originals = mutableListOf<String>()
         var restoreFailed = false
+        var minBeam = 0
         val hybridEnabled = hybridEnabledProvider() && target == Language.RU
         for (chunk in chunks) {
             currentCoroutineContext().ensureActive()
@@ -154,6 +157,7 @@ class BlockTranslator(
                 hybridConfidenceThresholdProvider(),
                 hybridEnabled,
             )
+            minBeam = if (minBeam == 0) beam else minOf(minBeam, beam)
             val nmt = when (val result = translateCached(protected.text, target, beam)) {
                 is TranslationResult.Success -> result.text
                 TranslationResult.Unavailable -> return Outcome(
@@ -182,6 +186,7 @@ class BlockTranslator(
             text = renderChunks(translated, originals, lineBreaks),
             strategy = BlockStrategy.PROTECT_AND_NMT,
             note = if (restoreFailed) NOTE_RESTORE_FAILED else null,
+            beamUsed = minBeam,
         )
     }
 
@@ -195,6 +200,7 @@ class BlockTranslator(
     ): Outcome {
         val translated = mutableListOf<String>()
         val originals = mutableListOf<String>()
+        var minBeam = 0
         val hybridEnabled = hybridEnabledProvider() && target == Language.RU
         for (chunk in chunks) {
             currentCoroutineContext().ensureActive()
@@ -208,6 +214,7 @@ class BlockTranslator(
                 hybridConfidenceThresholdProvider(),
                 hybridEnabled,
             )
+            minBeam = if (minBeam == 0) beam else minOf(minBeam, beam)
             when (val result = translateCached(singleLine, target, beam)) {
                 is TranslationResult.Success -> translated += result.text
                 TranslationResult.Unavailable -> return Outcome(
@@ -224,7 +231,7 @@ class BlockTranslator(
             originals += chunk
             onProgress?.invoke(renderChunks(translated, originals, lineBreaks))
         }
-        return Outcome(renderChunks(translated, originals, lineBreaks), BlockStrategy.NMT_ONLY)
+        return Outcome(renderChunks(translated, originals, lineBreaks), BlockStrategy.NMT_ONLY, beamUsed = minBeam)
     }
 
     /**

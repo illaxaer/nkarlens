@@ -105,9 +105,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     private val parser = ReceiptParser()
     private val blockInputs = mutableListOf<BlockInput>()
     @Volatile
-    private var blockTranslator: BlockTranslator? = BlockTranslator(translator = null, beamOverrideProvider = { debugBeamOverride() },
-                hybridMinWordsProvider = { hybridMinWords() },
-                hybridConfidenceThresholdProvider = { hybridConfidenceThreshold() })
+    private var blockTranslator: BlockTranslator? = liveBlockTranslator(null)
 
     // v1.4 frame editing: the edit session state machine (pure domain), and the
     // current blocks' line membership. Membership is written in analyze() (id →
@@ -399,15 +397,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                             var translated: TranslatedBlock? = null
                             withContext(Dispatchers.Default) {
                                 engineMutex.withLock {
-                                    val active = if (isTranslationAvailable(target)) {
-                                        blockTranslator ?: BlockTranslator(translator = null, beamOverrideProvider = { debugBeamOverride() },
-                hybridMinWordsProvider = { hybridMinWords() },
-                hybridConfidenceThresholdProvider = { hybridConfidenceThreshold() })
-                                    } else {
-                                        BlockTranslator(translator = null, beamOverrideProvider = { debugBeamOverride() },
-                hybridMinWordsProvider = { hybridMinWords() },
-                hybridConfidenceThresholdProvider = { hybridConfidenceThreshold() })
-                                    }
+                                    val active = snapshotBlockTranslator(if (isTranslationAvailable(target)) translator else null, target)
                                     translated = active.translate(
                                         id = input.id,
                                         text = input.text,
@@ -892,15 +882,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             var translated: TranslatedBlock? = null
             withContext(Dispatchers.Default) {
                 engineMutex.withLock {
-                    val active = if (isTranslationAvailable(target)) {
-                        blockTranslator ?: BlockTranslator(translator = null, beamOverrideProvider = { debugBeamOverride() },
-                hybridMinWordsProvider = { hybridMinWords() },
-                hybridConfidenceThresholdProvider = { hybridConfidenceThreshold() })
-                    } else {
-                        BlockTranslator(translator = null, beamOverrideProvider = { debugBeamOverride() },
-                hybridMinWordsProvider = { hybridMinWords() },
-                hybridConfidenceThresholdProvider = { hybridConfidenceThreshold() })
-                    }
+                    val active = snapshotBlockTranslator(if (isTranslationAvailable(target)) translator else null, target)
                     translated = active.translate(
                         id = input.id,
                         text = input.text,
@@ -1402,9 +1384,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             availableTargets = ModelLocator.availableTargets(root)
             if (availableTargets.isEmpty()) {
                 translator = null
-                blockTranslator = BlockTranslator(translator = null, beamOverrideProvider = { debugBeamOverride() },
-                hybridMinWordsProvider = { hybridMinWords() },
-                hybridConfidenceThresholdProvider = { hybridConfidenceThreshold() })
+                blockTranslator = liveBlockTranslator(null)
                 return@withLock
             }
             var created: Translator? = null
@@ -1414,9 +1394,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     NativeTranslatorFactory.create(root).also { created = it }
                 }
                 if (!jobs.isCleared) {
-                    blockTranslator = BlockTranslator(translator = created, beamOverrideProvider = { debugBeamOverride() },
-                hybridMinWordsProvider = { hybridMinWords() },
-                hybridConfidenceThresholdProvider = { hybridConfidenceThreshold() })
+                    blockTranslator = liveBlockTranslator(created)
                     translator = created
                     published = true
                 }
@@ -1437,13 +1415,99 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             translator = null
             translatorChecked = false
             availableTargets = emptySet()
-            blockTranslator = BlockTranslator(translator = null, beamOverrideProvider = { debugBeamOverride() },
-                hybridMinWordsProvider = { hybridMinWords() },
-                hybridConfidenceThresholdProvider = { hybridConfidenceThreshold() })
+            blockTranslator = liveBlockTranslator(null)
             if (old != null) {
                 withContext(Dispatchers.Default) {
                     runCatching { old.close() }
                 }
+            }
+        }
+    }
+
+    /**
+     * Long-lived translator used by init/ensure/reset and the lens path: its
+     * providers read live debug settings on every call.
+     */
+    private fun liveBlockTranslator(translator: Translator?): BlockTranslator = BlockTranslator(
+        translator = translator,
+        beamOverrideProvider = { debugBeamOverride() },
+        hybridMinWordsProvider = { hybridMinWords() },
+        hybridConfidenceThresholdProvider = { hybridConfidenceThreshold() },
+        hybridEnabledProvider = { this.translator?.supportsHybridBeam == true },
+    )
+
+    /** Per-block snapshot of the settings, so a mid-pass settings change cannot split one block. */
+    private fun snapshotBlockTranslator(
+        translator: Translator?,
+        target: Language,
+        forceBeam: Int = 0,
+    ): BlockTranslator {
+        val override = if (forceBeam > 0) forceBeam else debugBeamOverride()
+        val minWords = hybridMinWords()
+        val confThreshold = hybridConfidenceThreshold()
+        val hybridEnabled = target == Language.RU && translator?.supportsHybridBeam == true
+        return BlockTranslator(
+            translator,
+            beamOverrideProvider = { override },
+            hybridMinWordsProvider = { minWords },
+            hybridConfidenceThresholdProvider = { confThreshold },
+            hybridEnabledProvider = { hybridEnabled },
+        )
+    }
+
+    /** Manual «Точнее» action: re-run one fast block at [BlockTranslator.ACCURATE_BEAM]. */
+    fun retranslateAccurate(id: Int) {
+        val state = _state.value ?: return
+        if (state.accurateBlockId != null) return
+        val block = state.blocks.firstOrNull { it.id == id } ?: return
+        if (block.beamUsed !in 1..3) return
+        val input = synchronized(blockInputs) { blockInputs.firstOrNull { it.id == id } } ?: return
+        val target = state.language
+        update { copy(accurateBlockId = id) }
+        jobs.launchAccurate {
+            val progressScope = this
+            try {
+                ensureTranslator()
+                val lines = blockMembership[id]?.map {
+                    BlockTranslator.LineConfidence(TextNormalizer.normalize(it.text).trim(), it.confidence)
+                } ?: emptyList()
+                val done = withContext(Dispatchers.Default) {
+                    engineMutex.withLock {
+                        snapshotBlockTranslator(
+                            if (isTranslationAvailable(target)) translator else null,
+                            target,
+                            forceBeam = BlockTranslator.ACCURATE_BEAM,
+                        ).translate(
+                            id = input.id,
+                            text = input.text,
+                            confidence = input.confidence,
+                            bbox = input.bbox,
+                            target = target,
+                            receiptContext = currentReceiptContext,
+                            lineConfidences = lines,
+                            onProgress = { partial ->
+                                progressScope.launch(Dispatchers.Main) {
+                                    update {
+                                        if (accurateBlockId != id) {
+                                            this
+                                        } else {
+                                            copy(blocks = blocks.map {
+                                                if (it.id == id) it.copy(translation = partial) else it
+                                            })
+                                        }
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
+                update { copy(blocks = blocks.map { if (it.id == id) done else it }) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.i("JOB", "accurate translate failed id=$id: ${e.message}")
+            } finally {
+                update { copy(accurateBlockId = null) }
             }
         }
     }
@@ -1482,15 +1546,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         val inputs = synchronized(blockInputs) { blockInputs.toList() }
         val started = System.currentTimeMillis()
         return engineMutex.withLock {
-            val active = if (isTranslationAvailable(target)) {
-                blockTranslator ?: BlockTranslator(translator = null, beamOverrideProvider = { debugBeamOverride() },
-                hybridMinWordsProvider = { hybridMinWords() },
-                hybridConfidenceThresholdProvider = { hybridConfidenceThreshold() })
-            } else {
-                BlockTranslator(translator = null, beamOverrideProvider = { debugBeamOverride() },
-                hybridMinWordsProvider = { hybridMinWords() },
-                hybridConfidenceThresholdProvider = { hybridConfidenceThreshold() })
-            }
+            val active = snapshotBlockTranslator(if (isTranslationAvailable(target)) translator else null, target)
             val translated = inputs.map { input ->
                 currentCoroutineContext().ensureActive()
                 active.translate(

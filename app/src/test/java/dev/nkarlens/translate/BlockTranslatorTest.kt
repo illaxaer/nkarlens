@@ -512,4 +512,36 @@ class BlockTranslatorTest {
         job.join()
         assertEquals(1, calls.size)
     }
+
+    @Test
+    fun beamUsedIsMinAcrossChunks() = runBlocking {
+        val t = RecordingTranslator()
+        val result = BlockTranslator(t, hybridEnabledProvider = { true }).translate(
+            0, "Նա գնեց հինգ կիլոգրամ խնձոր:\nԱՊԱՐԱՆՔ", 95, bbox, Language.RU,
+            lineConfidences = listOf(
+                BlockTranslator.LineConfidence("Նա գնեց հինգ կիլոգրամ խնձոր:", 95),
+                BlockTranslator.LineConfidence("ԱՊԱՐԱՆՔ", 60),
+            ),
+        )
+        assertEquals(listOf(1, 4), t.beams)
+        assertEquals(1, result.beamUsed)
+    }
+
+    @Test
+    fun forcedOverrideReachesEngineAndCacheSeparatesBeams() = runBlocking {
+        val t = RecordingTranslator()
+        val cache = TranslationCache()
+        val bt = BlockTranslator(t, cache = cache, beamOverrideProvider = { 4 }, hybridEnabledProvider = { true })
+        bt.translate(0, "Նա գնեց հինգ կիլոգրամ խնձոր", 95, bbox, Language.RU)
+        assertEquals(listOf(4), t.beams)
+        val bt2 = BlockTranslator(t, cache = cache, hybridEnabledProvider = { true })
+        bt2.translate(0, "Նա գնեց հինգ կիլոգրամ խնձոր", 95, bbox, Language.RU)
+        assertEquals(2, t.beams.size)
+    }
+
+    @Test
+    fun nonNmtStrategiesHaveBeamUsedZero() = runBlocking {
+        val result = BlockTranslator(RecordingTranslator()).translate(0, "Hello World", 95, bbox, Language.RU)
+        assertEquals(0, result.beamUsed)
+    }
 }

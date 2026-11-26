@@ -254,4 +254,71 @@ class NkarlensViewModelConcurrencyTest {
         clearJob.await()
         scope.cancel()
     }
+
+    @Test
+    fun accurateCancelledByRetranslate() = runBlocking {
+        val scope = newScope()
+        val coordinator = JobCoordinator(scope)
+        val started = CountDownLatch(1)
+        val accurate = coordinator.launchAccurate {
+            started.countDown()
+            delay(60_000)
+        }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        coordinator.launchRetranslate { }
+        accurate.join()
+        assertTrue(accurate.isCancelled)
+        coordinator.cancelAll()
+        scope.cancel()
+    }
+
+    @Test
+    fun cancelRetranslateCancelsAccurate() = runBlocking {
+        val scope = newScope()
+        val coordinator = JobCoordinator(scope)
+        val started = CountDownLatch(1)
+        val accurate = coordinator.launchAccurate {
+            started.countDown()
+            delay(60_000)
+        }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        coordinator.cancelRetranslate()
+        accurate.join()
+        assertTrue(accurate.isCancelled)
+        scope.cancel()
+    }
+
+    @Test
+    fun launchAccurateReplacesPrevious() = runBlocking {
+        val scope = newScope()
+        val coordinator = JobCoordinator(scope)
+        val started = CountDownLatch(1)
+        val first = coordinator.launchAccurate {
+            started.countDown()
+            delay(60_000)
+        }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        coordinator.launchAccurate { }
+        first.join()
+        assertTrue(first.isCancelled)
+        coordinator.cancelAll()
+        scope.cancel()
+    }
+
+    @Test
+    fun analysisCancelsAccurate() = runBlocking {
+        val scope = newScope()
+        val coordinator = JobCoordinator(scope)
+        val started = CountDownLatch(1)
+        val accurate = coordinator.launchAccurate {
+            started.countDown()
+            delay(60_000)
+        }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        coordinator.launchAnalysis { }
+        accurate.join()
+        assertTrue(accurate.isCancelled)
+        coordinator.cancelAll()
+        scope.cancel()
+    }
 }

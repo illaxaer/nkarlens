@@ -11,7 +11,10 @@ import kotlin.jvm.Volatile
  * Cancellation rules match the previous inline code exactly:
  * - analyze cancels analysis + retranslate + edit
  * - install cancels analysis + retranslate + install + edit
- * - retranslate cancels retranslate
+ * - retranslate cancels retranslate + accurate (a new full pass supersedes manual refinement)
+ * - analysis/install cancel accurate as well
+ * - launchAccurate cancels the previous accurate job (one manual refinement at a time)
+ * - cancelRetranslate cancels retranslate + accurate («Править рамки» mid-pass)
  * - setLensMode(false) cancels lens (launchLens replaces any previous lens job)
  * - launchEdit cancels the previous edit job (edit re-recognize runs one at a time)
  * - cancelRetranslate cancels the staggered translation pass («Править рамки»
@@ -27,6 +30,7 @@ class JobCoordinator(private val scope: CoroutineScope) {
     private val lock = Any()
     private var analysis: Job? = null
     private var retranslate: Job? = null
+    private var accurate: Job? = null
     private var install: Job? = null
     private var lens: Job? = null
     private var edit: Job? = null
@@ -44,6 +48,7 @@ class JobCoordinator(private val scope: CoroutineScope) {
         synchronized(lock) {
             analysis?.cancel()
             retranslate?.cancel()
+            accurate?.cancel()
             edit?.cancel()
             scope.launch { block() }.also { analysis = it }
         }
@@ -51,13 +56,21 @@ class JobCoordinator(private val scope: CoroutineScope) {
     fun launchRetranslate(block: suspend CoroutineScope.() -> Unit): Job =
         synchronized(lock) {
             retranslate?.cancel()
+            accurate?.cancel()
             scope.launch { block() }.also { retranslate = it }
+        }
+
+    fun launchAccurate(block: suspend CoroutineScope.() -> Unit): Job =
+        synchronized(lock) {
+            accurate?.cancel()
+            scope.launch { block() }.also { accurate = it }
         }
 
     fun launchInstall(block: suspend CoroutineScope.() -> Unit): Job =
         synchronized(lock) {
             analysis?.cancel()
             retranslate?.cancel()
+            accurate?.cancel()
             install?.cancel()
             edit?.cancel()
             scope.launch { block() }.also { install = it }
@@ -84,13 +97,21 @@ class JobCoordinator(private val scope: CoroutineScope) {
     }
 
     fun cancelRetranslate() {
-        synchronized(lock) { retranslate?.cancel() }
+        synchronized(lock) {
+            retranslate?.cancel()
+            accurate?.cancel()
+        }
+    }
+
+    fun cancelAccurate() {
+        synchronized(lock) { accurate?.cancel() }
     }
 
     fun cancelAll() {
         synchronized(lock) {
             analysis?.cancel()
             retranslate?.cancel()
+            accurate?.cancel()
             install?.cancel()
             lens?.cancel()
             edit?.cancel()
@@ -98,7 +119,7 @@ class JobCoordinator(private val scope: CoroutineScope) {
     }
 
     suspend fun joinAll() {
-        val jobs = synchronized(lock) { listOfNotNull(analysis, retranslate, install, lens, edit) }
+        val jobs = synchronized(lock) { listOfNotNull(analysis, retranslate, accurate, install, lens, edit) }
         jobs.forEach { it.join() }
     }
 

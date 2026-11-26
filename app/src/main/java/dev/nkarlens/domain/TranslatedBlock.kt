@@ -33,6 +33,8 @@ data class TranslatedBlock(
     val isExpanded: Boolean = false,
     val isSelected: Boolean = false,
     val isProperNoun: Boolean = false,
+    /** Minimum beam used by NMT chunks; 0 when no NMT ran or hybrid beam is off. */
+    val beamUsed: Int = 0,
 ) {
     val lowConfidence: Boolean get() = confidence < LOW_CONFIDENCE
 
