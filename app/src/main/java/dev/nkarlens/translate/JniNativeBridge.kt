@@ -33,10 +33,11 @@ object JniNativeBridge : NativeBridge {
     override fun create(modelDir: String, nThreads: Int, appendSourceEos: Boolean): Long =
         nativeCreate(modelDir, nThreads, appendSourceEos)
 
-    override fun translate(handle: Long, text: String): String = nativeTranslate(handle, text)
+    override fun translate(handle: Long, text: String, beamSize: Int): String =
+        nativeTranslate(handle, text, beamSize)
 
-    override fun translateBatch(handle: Long, lines: Array<String>): Array<String> =
-        nativeTranslateBatch(handle, lines)
+    override fun translateBatch(handle: Long, lines: Array<String>, beamSize: Int): Array<String> =
+        nativeTranslateBatch(handle, lines, beamSize)
 
     override fun close(handle: Long) = nativeClose(handle)
 
@@ -46,9 +47,9 @@ object JniNativeBridge : NativeBridge {
         appendSourceEos: Boolean,
     ): Long
 
-    private external fun nativeTranslate(handle: Long, text: String): String
+    private external fun nativeTranslate(handle: Long, text: String, beamSize: Int): String
 
-    private external fun nativeTranslateBatch(handle: Long, lines: Array<String>): Array<String>
+    private external fun nativeTranslateBatch(handle: Long, lines: Array<String>, beamSize: Int): Array<String>
 
     private external fun nativeClose(handle: Long)
 }

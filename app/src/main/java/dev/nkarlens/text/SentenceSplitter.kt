@@ -18,24 +18,32 @@ package dev.nkarlens.text
  * Empty/whitespace-only chunks are dropped.
  */
 object SentenceSplitter {
+    /** A chunk produced by [splitDetailed], with a flag indicating whether it started on a new line. */
+    data class Chunk(val text: String, val lineBreak: Boolean)
 
     private val TERMINATORS = setOf('.', '!', '?', '…', ';', '։', '՜', '՞')
     private val BULLETS = setOf('•', '-', '—', '–', '*', '▪', '◦', '‣')
     private val CLOSING = setOf('»', '"', '\'', ')', ']', '}', '”', '’', '›', '»')
 
-    fun split(text: String): List<String> {
+    fun splitDetailed(text: String): List<Chunk> {
         val src = text.trim()
         if (src.isEmpty()) return emptyList()
 
         val n = src.length
         val result = mutableListOf<String>()
+        val breaks = mutableListOf<Boolean>()
         val cur = StringBuilder()
+        var curBreak = false
         var i = 0
 
         fun pushCur() {
             val t = cur.toString().trim()
-            if (t.isNotEmpty()) result.add(t)
+            if (t.isNotEmpty()) {
+                result.add(t)
+                breaks.add(curBreak)
+            }
             cur.setLength(0)
+            curBreak = false
         }
 
         fun isClosing(c: Char): Boolean = c in CLOSING
@@ -67,13 +75,16 @@ object SentenceSplitter {
                 }
 
                 if (cur.toString().trim().isEmpty()) {
+                    curBreak = true
                     i = k
                     continue
                 }
                 val cut = curEndsTerm ||
-                    (nextChar != null && (isBullet(nextChar) || isArmenianUpper(nextChar)))
+                    (nextChar != null && (isBullet(nextChar) || isArmenianUpper(nextChar) ||
+                        nextChar.isDigit() || nextChar == '('))
                 if (cut) {
                     pushCur()
+                    curBreak = true
                 } else {
                     if (cur.isNotEmpty() && !cur.last().isWhitespace()) cur.append(' ')
                 }
@@ -109,7 +120,9 @@ object SentenceSplitter {
                     nextChar != null && isLowercaseLetter(nextChar)
 
                 if (!abbrev) {
+                    val hadNewline = k < n && src[k] == '\n'
                     pushCur()
+                    curBreak = hadNewline
                     i = k
                     if (i > n) i = n
                     continue
@@ -120,6 +133,8 @@ object SentenceSplitter {
         }
 
         pushCur()
-        return result
+        return result.zip(breaks).map { Chunk(it.first, it.second) }
     }
+
+    fun split(text: String): List<String> = splitDetailed(text).map { it.text }
 }

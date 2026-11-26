@@ -190,6 +190,19 @@ class BlockTranslatorTest {
     }
 
     @Test
+    fun bulletListItemsJoinWithNewline() {
+        val translator = FakeTranslator()
+        val block = BlockTranslator(translator).translate(
+            0,
+            "• Առաջին\n• Երկրորդ",
+            90,
+            bbox,
+            Language.RU,
+        )
+        assertEquals("RU:• Առաջին\nRU:• Երկրորդ", block.translation)
+    }
+
+    @Test
     fun cacheAvoidsSecondTranslation() {
         val translator = FakeTranslator()
         val blockTranslator = BlockTranslator(translator)
@@ -404,5 +417,13 @@ class BlockTranslatorTest {
             strategy = BlockStrategy.NMT_ONLY,
         )
         assertFalse(translated.isProperNoun)
+    }
+
+    @Test
+    fun selectBeamHybrid() {
+        assertEquals(1, BlockTranslator.selectBeam("one two three four", 90))
+        assertEquals(2, BlockTranslator.selectBeam("one two", 90))
+        assertEquals(4, BlockTranslator.selectBeam("one two three four", 80))
+        assertEquals(8, BlockTranslator.selectBeam("x", 90, 8))
     }
 }

@@ -14,7 +14,9 @@ import android.view.MenuItem
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.Toast
+import android.text.InputType
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -122,6 +124,20 @@ class MainActivity : AppCompatActivity() {
 
         binding.blocksList.layoutManager = LinearLayoutManager(this)
         binding.blocksList.adapter = adapter
+
+        binding.status.setOnLongClickListener {
+            val items = arrayOf("Debug beam override", "Hybrid settings")
+            AlertDialog.Builder(this)
+                .setTitle("Settings")
+                .setItems(items) { _, which ->
+                    when (which) {
+                        0 -> showDebugBeamDialog()
+                        1 -> showHybridSettingsDialog()
+                    }
+                }
+                .show()
+            true
+        }
 
         binding.photoBox.onBlockTap = { id ->
             viewModel.selectBlock(id)
@@ -398,6 +414,47 @@ class MainActivity : AppCompatActivity() {
             return
         }
         lifecycleScope.launch { ttsController.speak(text) }
+    }
+
+    private fun showDebugBeamDialog() {
+        val options = arrayOf("Гибрид (0)", "beam 1", "beam 2", "beam 4", "beam 8")
+        val values = intArrayOf(0, 1, 2, 4, 8)
+        val current = viewModel.debugBeamOverride()
+        val checked = values.indexOf(current).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Debug beam override")
+            .setSingleChoiceItems(options, checked) { dialog, which ->
+                viewModel.setDebugBeamOverride(values[which])
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    private fun showHybridSettingsDialog() {
+        val minInput = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(viewModel.hybridMinWords().toString())
+        }
+        val confInput = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(viewModel.hybridConfidenceThreshold().toString())
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 0)
+            addView(minInput)
+            addView(confInput)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Hybrid settings")
+            .setMessage("min words for beam1 / confidence threshold for beam4")
+            .setView(layout)
+            .setPositiveButton("OK") { _, _ ->
+                viewModel.setHybridMinWords(minInput.text.toString().toIntOrNull() ?: 4)
+                viewModel.setHybridConfidenceThreshold(confInput.text.toString().toIntOrNull() ?: 85)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun openTtsSettings() {

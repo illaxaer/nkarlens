@@ -67,7 +67,7 @@ jstring toJString(JNIEnv* env, const std::string& value) {
     return env->NewStringUTF(value.c_str());
 }
 
-std::string translateText(Handle& handle, const std::string& text) {
+std::string translateText(Handle& handle, const std::string& text, int beam_size_override = 0) {
     std::vector<std::string> tokens;
     auto status = handle.source.Encode(text, &tokens);
     if (!status.ok()) {
@@ -93,7 +93,11 @@ std::string translateText(Handle& handle, const std::string& text) {
     }
 
     ctranslate2::TranslationOptions options;
-    options.beam_size = handle.beam_size;
+    int effective_beam = handle.beam_size;
+    if (beam_size_override > 0) {
+        effective_beam = std::clamp(beam_size_override, 1, 16);
+    }
+    options.beam_size = effective_beam;
     // NLLB battery ran with fixed max_decoding_length (no src+64 dynamic cap);
     // when the pack supplies it via decode.txt we use the value as-is.
     // Marian packs (no decode.txt) keep the original dynamic behaviour:
@@ -267,7 +271,8 @@ Java_dev_nkarlens_translate_JniNativeBridge_nativeTranslate(
     JNIEnv* env,
     jobject /* thiz */,
     jlong handle_value,
-    jstring text) {
+    jstring text,
+    jint beam_size) {
     Handle* handle = asHandle(handle_value);
     if (handle == nullptr) {
         throwIllegalState(env, "Translation handle is closed");
@@ -275,7 +280,7 @@ Java_dev_nkarlens_translate_JniNativeBridge_nativeTranslate(
     }
     try {
         std::lock_guard<std::mutex> lock(handle->mutex);
-        return toJString(env, translateText(*handle, toString(env, text)));
+        return toJString(env, translateText(*handle, toString(env, text), beam_size));
     } catch (const std::exception& error) {
         throwIllegalState(env, error.what());
         return nullptr;
@@ -290,7 +295,8 @@ Java_dev_nkarlens_translate_JniNativeBridge_nativeTranslateBatch(
     JNIEnv* env,
     jobject /* thiz */,
     jlong handle_value,
-    jobjectArray lines) {
+    jobjectArray lines,
+    jint beam_size) {
     Handle* handle = asHandle(handle_value);
     if (handle == nullptr) {
         throwIllegalState(env, "Translation handle is closed");
@@ -313,7 +319,7 @@ Java_dev_nkarlens_translate_JniNativeBridge_nativeTranslateBatch(
         std::lock_guard<std::mutex> lock(handle->mutex);
         for (jsize i = 0; i < count; ++i) {
             auto line = reinterpret_cast<jstring>(env->GetObjectArrayElement(lines, i));
-            std::string translated = translateText(*handle, toString(env, line));
+            std::string translated = translateText(*handle, toString(env, line), beam_size);
             env->DeleteLocalRef(line);
 
             jstring value = toJString(env, translated);

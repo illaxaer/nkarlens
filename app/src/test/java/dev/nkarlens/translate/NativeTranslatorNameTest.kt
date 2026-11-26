@@ -28,8 +28,8 @@ class NativeTranslatorNameTest {
         var nextHandle = 1L
         override fun create(modelDir: String, nThreads: Int, appendSourceEos: Boolean): Long =
             nextHandle++
-        override fun translate(handle: Long, text: String): String = "T:$text"
-        override fun translateBatch(handle: Long, lines: Array<String>): Array<String> =
+        override fun translate(handle: Long, text: String, beamSize: Int): String = "T:$text"
+        override fun translateBatch(handle: Long, lines: Array<String>, beamSize: Int): Array<String> =
             lines.map { "B:$it" }.toTypedArray()
         override fun close(handle: Long) = Unit
     }

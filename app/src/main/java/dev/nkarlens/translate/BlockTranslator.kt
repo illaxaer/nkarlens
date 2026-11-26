@@ -27,6 +27,9 @@ class BlockTranslator(
     private val translator: Translator?,
     private val cache: TranslationCache = TranslationCache(),
     private val parser: ReceiptParser = ReceiptParser(),
+    private val beamOverrideProvider: () -> Int = { 0 },
+    private val hybridMinWordsProvider: () -> Int = { 4 },
+    private val hybridConfidenceThresholdProvider: () -> Int = { 85 },
 ) {
 
     private data class Outcome(
@@ -85,15 +88,17 @@ class BlockTranslator(
         }
 
         val parse = parser.parse(normalized, receiptContext)
-        val chunks = SentenceSplitter.split(normalized).ifEmpty { listOf(normalized) }
+        val detailed = SentenceSplitter.splitDetailed(normalized)
+        val chunks = detailed.map { it.text }.ifEmpty { listOf(normalized) }
+        val lineBreaks = if (detailed.isEmpty()) listOf(false) else detailed.map { it.lineBreak }
         val outcome = when (parse.strategy) {
             ParseStrategy.PARSER_ONLY -> Outcome(
                 text = ReceiptRenderer.render(parse, target),
                 strategy = BlockStrategy.PARSER_ONLY,
             )
 
-            ParseStrategy.PROTECT_AND_NMT -> translateProtected(chunks, target, onProgress)
-            ParseStrategy.NMT_ONLY -> translatePlain(chunks, target, onProgress)
+            ParseStrategy.PROTECT_AND_NMT -> translateProtected(chunks, target, confidence, lineBreaks, onProgress)
+            ParseStrategy.NMT_ONLY -> translatePlain(chunks, target, confidence, lineBreaks, onProgress)
         }
 
         val note = outcome.note ?: if (
@@ -119,14 +124,24 @@ class BlockTranslator(
     private fun translateProtected(
         chunks: List<String>,
         target: Language,
+        confidence: Int,
+        lineBreaks: List<Boolean>,
         onProgress: ((String) -> Unit)?,
     ): Outcome {
         val translated = mutableListOf<String>()
+        val originals = mutableListOf<String>()
         var restoreFailed = false
         for (chunk in chunks) {
             val singleLine = TextNormalizer.toSingleLine(chunk)
             val protected = ProtectedText.protect(singleLine, parser.findProtectedSpans(singleLine))
-            val nmt = when (val result = translateCached(protected.text, target)) {
+            val beam = selectBeam(
+                chunk,
+                confidence,
+                beamOverrideProvider(),
+                hybridMinWordsProvider(),
+                hybridConfidenceThresholdProvider(),
+            )
+            val nmt = when (val result = translateCached(protected.text, target, beam)) {
                 is TranslationResult.Success -> result.text
                 TranslationResult.Unavailable -> return Outcome(
                     singleLine,
@@ -147,10 +162,11 @@ class BlockTranslator(
                 translated += "$singleLine\n---\n$nmt"
                 restoreFailed = true
             }
-            onProgress?.invoke(translated.joinToString(" "))
+            originals += chunk
+            onProgress?.invoke(renderChunks(translated, originals, lineBreaks))
         }
         return Outcome(
-            text = translated.joinToString(" "),
+            text = renderChunks(translated, originals, lineBreaks),
             strategy = BlockStrategy.PROTECT_AND_NMT,
             note = if (restoreFailed) NOTE_RESTORE_FAILED else null,
         )
@@ -159,12 +175,22 @@ class BlockTranslator(
     private fun translatePlain(
         chunks: List<String>,
         target: Language,
+        confidence: Int,
+        lineBreaks: List<Boolean>,
         onProgress: ((String) -> Unit)?,
     ): Outcome {
         val translated = mutableListOf<String>()
+        val originals = mutableListOf<String>()
         for (chunk in chunks) {
             val singleLine = TextNormalizer.toSingleLine(chunk)
-            when (val result = translateCached(singleLine, target)) {
+            val beam = selectBeam(
+                chunk,
+                confidence,
+                beamOverrideProvider(),
+                hybridMinWordsProvider(),
+                hybridConfidenceThresholdProvider(),
+            )
+            when (val result = translateCached(singleLine, target, beam)) {
                 is TranslationResult.Success -> translated += result.text
                 TranslationResult.Unavailable -> return Outcome(
                     singleLine,
@@ -177,9 +203,10 @@ class BlockTranslator(
                     NOTE_TRANSLATION_FAILED,
                 )
             }
-            onProgress?.invoke(translated.joinToString(" "))
+            originals += chunk
+            onProgress?.invoke(renderChunks(translated, originals, lineBreaks))
         }
-        return Outcome(translated.joinToString(" "), BlockStrategy.NMT_ONLY)
+        return Outcome(renderChunks(translated, originals, lineBreaks), BlockStrategy.NMT_ONLY)
     }
 
     /**
@@ -200,12 +227,12 @@ class BlockTranslator(
     private fun Char.isLatinLetter(): Boolean =
         isLetter() && code in LATIN_LETTER_START..LATIN_LETTER_END
 
-    private fun translateCached(text: String, target: Language): TranslationResult {
-        cache.get(text, target)?.let { return TranslationResult.Success(it) }
+    private fun translateCached(text: String, target: Language, beam: Int = 0): TranslationResult {
+        cache.get(text, target, beam)?.let { return TranslationResult.Success(it) }
         val active = translator ?: return TranslationResult.Unavailable
         return try {
-            val translated = active.translate(sentenceCaseForNmt(text), "hy", target.code)
-            cache.put(text, target, translated)
+            val translated = active.translate(sentenceCaseForNmt(text), "hy", target.code, beam)
+            cache.put(text, target, translated, beam)
             TranslationResult.Success(translated)
         } catch (e: Exception) {
             TranslationResult.Failed
@@ -219,6 +246,69 @@ class BlockTranslator(
     }
 
     companion object {
+        private val BULLET_CHARS = setOf('•', '-', '—', '–', '*', '▪', '◦', '‣')
+
+        /**
+         * Hybrid beam selection from the desktop spike:
+         * - explicit override (debug/test) wins;
+         * - low OCR confidence -> beam 4 (noise-robust);
+         * - connected sentence (>= 4 words) -> beam 1 (fast, stable on prose);
+         * - short label / field -> beam 2.
+         */
+        fun selectBeam(
+            chunk: String,
+            confidence: Int,
+            override: Int = 0,
+            minWords: Int = 4,
+            confThreshold: Int = 85,
+        ): Int {
+            if (override > 0) return override.coerceIn(1, 16)
+            if (confidence < confThreshold) return 4
+            val words = chunk.trim().split(Regex("\\s+")).count { it.isNotBlank() }
+            return if (words >= minWords) 1 else 2
+        }
+
+        /** Beam used by the manual «Точнее» action. beam8 proved ~1.2x slower than beam4
+         *  with near-identical quality, so beam4 is enough. */
+        const val ACCURATE_BEAM = 4
+
+        fun isBulletChunk(chunk: String): Boolean {
+            val t = chunk.trimStart()
+            return t.isNotEmpty() && t[0] in BULLET_CHARS
+        }
+
+        /**
+         * True for chunks that visually start a new line in the OCR block (bullet, digit- or
+         * parenthesis-led table/receipt row). Such chunks are joined with a newline rather than
+         * a space so the translated block keeps the original row layout.
+         */
+        fun isLineStartChunk(chunk: String): Boolean {
+            val t = chunk.trimStart()
+            if (t.isEmpty()) return false
+            return t[0] in BULLET_CHARS || t[0].isDigit() || t[0] == '('
+        }
+
+        fun renderChunks(
+            translated: List<String>,
+            originals: List<String>,
+            lineBreaks: List<Boolean> = emptyList(),
+        ): String {
+            val sb = StringBuilder()
+            for (i in translated.indices) {
+                if (i > 0) {
+                    val lineBreak = lineBreaks.getOrElse(i) { false }
+                    val sep = if (
+                        lineBreak ||
+                        isLineStartChunk(originals.getOrElse(i) { "" }) ||
+                        isLineStartChunk(originals.getOrElse(i - 1) { "" })
+                    ) "\n" else " "
+                    sb.append(sep)
+                }
+                sb.append(translated[i])
+            }
+            return sb.toString()
+        }
+
         const val NOTE_EMPTY = "Текст не распознан."
         const val NOTE_RECEIPT_PARTIAL = "Поля чека распознаны частично."
         const val NOTE_TRANSLATION_UNAVAILABLE = "Модель перевода не найдена."

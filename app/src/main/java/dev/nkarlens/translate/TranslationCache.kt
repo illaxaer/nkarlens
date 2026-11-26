@@ -5,7 +5,7 @@ import dev.nkarlens.domain.Language
 /** Small LRU cache so switching RU/EN back and forth does not re-run NMT. */
 class TranslationCache(private val maxEntries: Int = 200) {
 
-    private data class Key(val text: String, val target: Language)
+    private data class Key(val text: String, val target: Language, val beamSize: Int = 0)
 
     init {
         require(maxEntries > 0) { "maxEntries must be positive" }
@@ -17,11 +17,12 @@ class TranslationCache(private val maxEntries: Int = 200) {
     }
 
     @Synchronized
-    fun get(text: String, target: Language): String? = entries[Key(text, target)]
+    fun get(text: String, target: Language, beamSize: Int = 0): String? =
+        entries[Key(text, target, beamSize)]
 
     @Synchronized
-    fun put(text: String, target: Language, translation: String) {
-        entries[Key(text, target)] = translation
+    fun put(text: String, target: Language, translation: String, beamSize: Int = 0) {
+        entries[Key(text, target, beamSize)] = translation
     }
 
     @Synchronized

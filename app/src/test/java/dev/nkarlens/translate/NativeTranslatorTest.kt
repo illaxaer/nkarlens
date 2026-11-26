@@ -39,7 +39,7 @@ class NativeTranslatorTest {
             return createResult ?: nextHandle++
         }
 
-        override fun translate(handle: Long, text: String): String {
+        override fun translate(handle: Long, text: String, beamSize: Int): String {
             translateCalls++
             translatedTexts += text
             if (failAbove != null && text.length > failAbove!!) {
@@ -51,7 +51,7 @@ class NativeTranslatorTest {
             return "T:$text"
         }
 
-        override fun translateBatch(handle: Long, lines: Array<String>): Array<String> {
+        override fun translateBatch(handle: Long, lines: Array<String>, beamSize: Int): Array<String> {
             batchCalls++
             return if (batchSizeMismatch) {
                 emptyArray()

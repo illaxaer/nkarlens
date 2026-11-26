@@ -40,12 +40,15 @@ class NativeTranslator(
         false
     }
 
-    override fun translate(text: String, source: String, target: String): String {
+    override fun translate(text: String, source: String, target: String): String =
+        translate(text, source, target, 0)
+
+    override fun translate(text: String, source: String, target: String, beamSize: Int): String {
         synchronized(lock) {
             if (closed) throw IllegalStateException("Translator is closed")
             return try {
                 val handle = ensureHandleLocked(source, target)
-                translateChunked(handle, text)
+                translateChunked(handle, text, beamSize)
             } catch (error: Throwable) {
                 unhealthyTargets.add(target)
                 throw error
@@ -57,6 +60,13 @@ class NativeTranslator(
         lines: List<String>,
         source: String,
         target: String,
+    ): List<String> = translateLines(lines, source, target, 0)
+
+    override fun translateLines(
+        lines: List<String>,
+        source: String,
+        target: String,
+        beamSize: Int,
     ): List<String> {
         if (lines.isEmpty()) return emptyList()
         synchronized(lock) {
@@ -64,10 +74,10 @@ class NativeTranslator(
             return try {
                 val handle = ensureHandleLocked(source, target)
                 if (lines.all { it.length <= TextChunker.MAX_CHARS }) {
-                    val batch = bridge.translateBatch(handle, lines.toTypedArray())
+                    val batch = bridge.translateBatch(handle, lines.toTypedArray(), beamSize)
                     if (batch.size == lines.size) return batch.toList()
                 }
-                lines.map { translateChunked(handle, it) }
+                lines.map { translateChunked(handle, it, beamSize) }
             } catch (error: Throwable) {
                 unhealthyTargets.add(target)
                 throw error
@@ -75,22 +85,22 @@ class NativeTranslator(
         }
     }
 
-    private fun translateChunked(handle: Long, text: String): String {
+    private fun translateChunked(handle: Long, text: String, beamSize: Int = 0): String {
         val chunks = TextChunker.chunk(text)
         if (chunks.isEmpty()) return ""
-        return chunks.joinToString(" ") { translateChunk(handle, it, depth = 0) }
+        return chunks.joinToString(" ") { translateChunk(handle, it, depth = 0, beamSize = beamSize) }
     }
 
-    private fun translateChunk(handle: Long, text: String, depth: Int): String {
+    private fun translateChunk(handle: Long, text: String, depth: Int, beamSize: Int = 0): String {
         return try {
-            bridge.translate(handle, text)
+            bridge.translate(handle, text, beamSize)
         } catch (error: IllegalStateException) {
             if (depth >= MAX_SPLIT_DEPTH || text.length < 2 || !isLengthError(error)) {
                 throw error
             }
             val parts = TextChunker.chunk(text, maxChars = maxOf(1, text.length / 2))
             if (parts.size <= 1) throw error
-            parts.joinToString(" ") { translateChunk(handle, it, depth + 1) }
+            parts.joinToString(" ") { translateChunk(handle, it, depth + 1, beamSize) }
         }
     }
 

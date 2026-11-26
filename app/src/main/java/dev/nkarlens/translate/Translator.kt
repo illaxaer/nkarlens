@@ -11,7 +11,15 @@ interface Translator : Closeable {
 
     fun translate(text: String, source: String, target: String): String
 
+    // Beam size override (0 = implementation default). Default delegates to the
+    // no-override variant so existing implementations and fakes keep working.
+    fun translate(text: String, source: String, target: String, beamSize: Int): String =
+        translate(text, source, target)
+
     fun translateLines(lines: List<String>, source: String, target: String): List<String>
+
+    fun translateLines(lines: List<String>, source: String, target: String, beamSize: Int): List<String> =
+        translateLines(lines, source, target)
 
     /** Returns false when the translator has recorded a failure for [target]. */
     fun isHealthy(target: String): Boolean = true
