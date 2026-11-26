@@ -314,14 +314,12 @@ class BlockTranslator(
             return if (prose) 1 else 2
         }
 
-        /** Beam used by the manual «Точнее» action. beam8 proved ~1.2x slower than beam4
-         *  with near-identical quality, so beam4 is enough. */
+        /**
+         * Beam used by the manual «Точнее» action — beam4 per user agreement 2026-11-26.
+         * beam8 measured 1.89x slower than beam4 on the corpus (1.22x only on 10–15-word
+         * phrases) with near-identical quality.
+         */
         const val ACCURATE_BEAM = 4
-
-        fun isBulletChunk(chunk: String): Boolean {
-            val t = chunk.trimStart()
-            return t.isNotEmpty() && t[0] in BULLET_CHARS
-        }
 
         /**
          * True for chunks that visually start a new line in the OCR block (bullet, digit- or
