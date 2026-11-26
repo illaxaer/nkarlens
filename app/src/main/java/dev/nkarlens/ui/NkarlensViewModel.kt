@@ -537,6 +537,15 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         val current = _state.value ?: return
         if (current.blocks.isEmpty()) return
         val bitmap = sourceBitmap ?: return
+        // Manual «Точнее» does not set busy; cancel it here too, otherwise the pass keeps
+        // publishing partial translations while the user edits frames and the commit copies
+        // that half-translated card as unchanged (final review 2026-11-26).
+        if (AccurateInterruption.mustCancelOnEdit(current)) {
+            jobs.cancelAccurate()
+            // The coroutine's finally cannot run if it was cancelled before its first line;
+            // release the guard here as well so «Точнее» stays usable.
+            update { copy(accurateBlockId = null) }
+        }
         if (current.busy) {
             // Device round 3 (2026-11-25): «Править рамки» доступна во время
             // ПЕРЕВОДА — прерывает выборочный проход; бланки добьются на
@@ -1463,6 +1472,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         if (block.beamUsed !in 1..3) return
         val input = synchronized(blockInputs) { blockInputs.firstOrNull { it.id == id } } ?: return
         val target = state.language
+        val previousTranslation = block.translation
         update { copy(accurateBlockId = id) }
         jobs.launchAccurate {
             val progressScope = this
@@ -1503,9 +1513,11 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 }
                 update { copy(blocks = blocks.map { if (it.id == id) done else it }) }
             } catch (e: CancellationException) {
+                update { AccurateInterruption.restore(this, id, previousTranslation) }
                 throw e
             } catch (e: Exception) {
                 AppLog.i("JOB", "accurate translate failed id=$id: ${e.message}")
+                update { AccurateInterruption.restore(this, id, previousTranslation) }
             } finally {
                 update { copy(accurateBlockId = null) }
             }
