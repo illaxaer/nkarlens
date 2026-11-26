@@ -421,9 +421,24 @@ class BlockTranslatorTest {
 
     @Test
     fun selectBeamHybrid() {
-        assertEquals(1, BlockTranslator.selectBeam("one two three four", 90))
+        // проза: >=4 слов, >=20 символов, смешанный регистр -> 1
+        assertEquals(1, BlockTranslator.selectBeam("Նա գնեց հինգ կիլոգրամ խնձոր", 90))
         assertEquals(2, BlockTranslator.selectBeam("one two", 90))
-        assertEquals(4, BlockTranslator.selectBeam("one two three four", 80))
+        assertEquals(4, BlockTranslator.selectBeam("Նա գնեց հինգ կիլոգրամ խնձոր", 80))
         assertEquals(8, BlockTranslator.selectBeam("x", 90, 8))
+    }
+    @Test
+    fun charGuardBlocksShortFourWordChunk() {
+        assertEquals(2, BlockTranslator.selectBeam("one two three four", 90)) // 18 символов < 20
+    }
+    @Test
+    fun capsLabelExamplesFromSpikeGetBeam2() {
+        assertEquals(2, BlockTranslator.selectBeam("ԿՈՄԻՏԱՍ ՊՈ.. 15 219", 88))       // пример 4 спайка
+        assertEquals(2, BlockTranslator.selectBeam("ՆՈՐ ՆՈՐՔ ԹԱՂԱՄԱՍ ԳայԻ 16", 96)) // пример 6 спайка
+    }
+    @Test
+    fun hybridDisabledFallsBackToImplementationDefault() {
+        assertEquals(0, BlockTranslator.selectBeam("Նա գնեց հինգ կիլոգրամ խնձոր", 90, hybridEnabled = false))
+        assertEquals(8, BlockTranslator.selectBeam("x", 90, override = 8, hybridEnabled = false)) // override wins
     }
 }

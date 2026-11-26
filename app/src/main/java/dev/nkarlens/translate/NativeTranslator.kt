@@ -19,6 +19,9 @@ class NativeTranslator(
     override var name: String = "OPUS-MT / CTranslate2 JNI"
         private set
 
+    override var supportsHybridBeam: Boolean = false
+        private set
+
     private val lock = Any()
     private val handles = mutableMapOf<String, Long>()
     private val unhealthyTargets = mutableSetOf<String>()
@@ -142,6 +145,7 @@ class NativeTranslator(
         // name so the UI can show the right backend. OPUS-MT packs never have that file.
         if (File(dir, "nllb_tags.txt").isFile) {
             name = "NLLB-200 / CTranslate2 JNI"
+            supportsHybridBeam = true
         }
         return handle
     }

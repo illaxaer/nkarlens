@@ -23,4 +23,7 @@ interface Translator : Closeable {
 
     /** Returns false when the translator has recorded a failure for [target]. */
     fun isHealthy(target: String): Boolean = true
+
+    /** True when this implementation supports the hybrid beam heuristics (NLLB packs). */
+    val supportsHybridBeam: Boolean get() = false
 }

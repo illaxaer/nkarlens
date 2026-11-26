@@ -4,6 +4,7 @@ import dev.nkarlens.domain.BlockStrategy
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.ocr.BoundingBox
+import dev.nkarlens.text.ArmenianCase
 import dev.nkarlens.text.ArmenianTransliterator
 import dev.nkarlens.text.ParseStrategy
 import dev.nkarlens.text.ProtectedText
@@ -30,6 +31,7 @@ class BlockTranslator(
     private val beamOverrideProvider: () -> Int = { 0 },
     private val hybridMinWordsProvider: () -> Int = { 4 },
     private val hybridConfidenceThresholdProvider: () -> Int = { 85 },
+    private val hybridEnabledProvider: () -> Boolean = { false },
 ) {
 
     private data class Outcome(
@@ -131,6 +133,7 @@ class BlockTranslator(
         val translated = mutableListOf<String>()
         val originals = mutableListOf<String>()
         var restoreFailed = false
+        val hybridEnabled = hybridEnabledProvider() && target == Language.RU
         for (chunk in chunks) {
             val singleLine = TextNormalizer.toSingleLine(chunk)
             val protected = ProtectedText.protect(singleLine, parser.findProtectedSpans(singleLine))
@@ -140,6 +143,7 @@ class BlockTranslator(
                 beamOverrideProvider(),
                 hybridMinWordsProvider(),
                 hybridConfidenceThresholdProvider(),
+                hybridEnabled,
             )
             val nmt = when (val result = translateCached(protected.text, target, beam)) {
                 is TranslationResult.Success -> result.text
@@ -181,6 +185,7 @@ class BlockTranslator(
     ): Outcome {
         val translated = mutableListOf<String>()
         val originals = mutableListOf<String>()
+        val hybridEnabled = hybridEnabledProvider() && target == Language.RU
         for (chunk in chunks) {
             val singleLine = TextNormalizer.toSingleLine(chunk)
             val beam = selectBeam(
@@ -189,6 +194,7 @@ class BlockTranslator(
                 beamOverrideProvider(),
                 hybridMinWordsProvider(),
                 hybridConfidenceThresholdProvider(),
+                hybridEnabled,
             )
             when (val result = translateCached(singleLine, target, beam)) {
                 is TranslationResult.Success -> translated += result.text
@@ -248,12 +254,17 @@ class BlockTranslator(
     companion object {
         private val BULLET_CHARS = setOf('•', '-', '—', '–', '*', '▪', '◦', '‣')
 
+        /** Beam 1 is only for connected prose: at least [MIN_CHARS_FOR_BEAM1] characters. */
+        const val MIN_CHARS_FOR_BEAM1 = 20
+
         /**
-         * Hybrid beam selection from the desktop spike:
+         * Hybrid beam selection from the desktop spike, with quality guards:
          * - explicit override (debug/test) wins;
+         * - hybrid gate off -> 0 (implementation default, e.g. non-NLLB pack or non-RU target);
          * - low OCR confidence -> beam 4 (noise-robust);
-         * - connected sentence (>= 4 words) -> beam 1 (fast, stable on prose);
-         * - short label / field -> beam 2.
+         * - connected sentence (>= minWords, >= [MIN_CHARS_FOR_BEAM1] chars, not an
+         *   all-caps label) -> beam 1 (fast, stable on prose);
+         * - everything else (short chunk, ALL-CAPS label) -> beam 2.
          */
         fun selectBeam(
             chunk: String,
@@ -261,11 +272,16 @@ class BlockTranslator(
             override: Int = 0,
             minWords: Int = 4,
             confThreshold: Int = 85,
+            hybridEnabled: Boolean = true,
         ): Int {
             if (override > 0) return override.coerceIn(1, 16)
+            if (!hybridEnabled) return 0
             if (confidence < confThreshold) return 4
             val words = chunk.trim().split(Regex("\\s+")).count { it.isNotBlank() }
-            return if (words >= minWords) 1 else 2
+            val prose = words >= minWords &&
+                chunk.trim().length >= MIN_CHARS_FOR_BEAM1 &&
+                !ArmenianCase.isAllCaps(chunk)
+            return if (prose) 1 else 2
         }
 
         /** Beam used by the manual «Точнее» action. beam8 proved ~1.2x slower than beam4
@@ -322,24 +338,12 @@ class BlockTranslator(
         private const val LATIN_LETTER_START = 0x0041
         private const val LATIN_LETTER_END = 0x024F
 
-        private const val CAPS_MIN_LETTERS = 3
-        private const val CAPS_MIN_RATIO = 0.70
-
         /**
          * Both translation models break on all-caps Armenian input, so such text is converted to
          * sentence case before NMT. Anything else is returned unchanged.
          */
         internal fun sentenceCaseForNmt(text: String): String {
-            var armenian = 0
-            var upper = 0
-            for (ch in text) {
-                if (ch !in ARMENIAN_LETTERS) continue
-                armenian++
-                if (ch.isUpperCase()) upper++
-            }
-            if (armenian < CAPS_MIN_LETTERS || upper.toDouble() / armenian < CAPS_MIN_RATIO) {
-                return text
-            }
+            if (!ArmenianCase.isAllCaps(text)) return text
             val lowered = text.lowercase()
             val firstIndex = lowered.indexOfFirst { it in ARMENIAN_LETTERS }
             return lowered.substring(0, firstIndex) +
