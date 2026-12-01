@@ -51,10 +51,11 @@ class AccurateInterruptionTest {
     }
 
     @Test
-    fun interruptedAccurateWithUnknownIdOnlyClearsGuard() {
+    fun interruptedAccurateWithForeignIdKeepsNewPassGuard() {
         val state = UiState(blocks = listOf(block(7, "первая вторая")), accurateBlockId = 7)
         val restored = AccurateInterruption.restore(state, 99, "ignored")
         assertEquals("первая вторая", restored.blocks.single().translation)
-        assertNull(restored.accurateBlockId)
+        // A stale pass must not clear the guard of a newer one (verification minor 2, 2026-12-01).
+        assertEquals(7, restored.accurateBlockId)
     }
 }

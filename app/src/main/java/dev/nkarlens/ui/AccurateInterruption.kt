@@ -26,6 +26,6 @@ object AccurateInterruption {
         blocks = state.blocks.map {
             if (it.id == id) it.copy(translation = previousTranslation) else it
         },
-        accurateBlockId = null,
+        accurateBlockId = if (state.accurateBlockId == id) null else state.accurateBlockId,
     )
 }

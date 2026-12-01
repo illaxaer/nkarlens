@@ -1519,7 +1519,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 AppLog.i("JOB", "accurate translate failed id=$id: ${e.message}")
                 update { AccurateInterruption.restore(this, id, previousTranslation) }
             } finally {
-                update { copy(accurateBlockId = null) }
+                // Conditional: a stale pass must not clear the guard of a newer one.
+                update { if (accurateBlockId == id) copy(accurateBlockId = null) else this }
             }
         }
     }

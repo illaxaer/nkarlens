@@ -8,17 +8,14 @@ import kotlin.jvm.Volatile
 /**
  * Owns the ViewModel jobs and the cleared flag so cancellation and join are testable
  * without Android. The ViewModel keeps the coroutine bodies; this class owns their lifecycle.
- * Cancellation rules match the previous inline code exactly:
- * - analyze cancels analysis + retranslate + edit
- * - install cancels analysis + retranslate + install + edit
- * - retranslate cancels retranslate + accurate (a new full pass supersedes manual refinement)
- * - analysis/install cancel accurate as well
+ * Cancellation rules:
+ * - launchAnalysis cancels analysis + retranslate + accurate + edit
+ * - launchInstall cancels analysis + retranslate + accurate + install + edit
+ * - launchRetranslate cancels retranslate + accurate (a new full pass supersedes manual refinement)
  * - launchAccurate cancels the previous accurate job (one manual refinement at a time)
  * - cancelRetranslate cancels retranslate + accurate («Править рамки» mid-pass)
- * - setLensMode(false) cancels lens (launchLens replaces any previous lens job)
- * - launchEdit cancels the previous edit job (edit re-recognize runs one at a time)
- * - cancelRetranslate cancels the staggered translation pass («Править рамки»
- *   mid-translation interrupt, device round 3 2026-11-25)
+ * - launchLens replaces any previous lens job; launchEdit replaces the previous edit job
+ *   (edit re-recognize runs one at a time)
  *
  * Post-clear contract: `launch*` still launches and stores jobs after [clear]; the class does
  * not refuse post-clear launches. [joinAll] snapshots the job fields at call time and joins
