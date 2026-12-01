@@ -77,8 +77,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     )
     val state: LiveData<UiState> = _state
 
-    private val _lensState = MutableStateFlow(LensState())
-    val lensState: StateFlow<LensState> = _lensState.asStateFlow()
+    private val lensStateWriter = LensStateWriter()
+    val lensState: StateFlow<LensState> = lensStateWriter.state
     private val properNounDetector = ProperNounDetector()
 
     @Volatile private var ocrEngine: OcrEngine? = null
@@ -482,7 +482,6 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
             } catch (e: CancellationException) {
-                _lensState.value = _lensState.value.copy(busy = false)
                 throw e
             } catch (e: OutOfMemoryError) {
                 update {
@@ -1032,7 +1031,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         // will be discarded by LensTapController when it returns). A2: tolerate
         // OCR wobble — if the new text is similar to the old text, keep the id
         // in translatingIds (the pending translation is still for this content).
-        val previousItems = _lensState.value.items
+        val previousItems = lensStateWriter.current().items
         val previousTextById = previousItems.associate { it.id to TextNormalizer.toSingleLine(it.originalText) }
         val staleIds = mutableSetOf<Int>()
         for (block in carried) {
@@ -1042,7 +1041,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 staleIds.add(block.id)
             }
         }
-        val liveTranslatingIds = _lensState.value.translatingIds - staleIds
+        val liveTranslatingIds = lensStateWriter.current().translatingIds - staleIds
 
         val built = LensStateBuilder.build(
             result,
@@ -1063,12 +1062,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             bitmap.recycle()
             return false
         }
+        val token = lensStateWriter.begin()
         jobs.launchLens {
-            _lensState.value = _lensState.value.copy(busy = true, error = null)
+            lensStateWriter.update(token) { it.copy(busy = true, error = null) }
             try {
                 val engine = ensureOcrEngine()
                 if (engine == null) {
-                    _lensState.value = _lensState.value.copy(busy = false)
+                    lensStateWriter.update(token) { it.copy(busy = false) }
                     return@launchLens
                 }
                 val result = withContext(Dispatchers.Default) {
@@ -1078,14 +1078,16 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 if (result.blocks.isEmpty()) {
                     // Blurred/black start-up frames yield no text; keep the previous overlay
                     // instead of blanking it. The sideways hint still updates from det boxes.
-                    _lensState.value = _lensState.value.copy(
-                        busy = false,
-                        rotationHint = LensStateBuilder.isSideways(
-                            result.detBoxes,
-                            result.imageWidth,
-                            result.imageHeight,
-                        ),
-                    )
+                    lensStateWriter.update(token) {
+                        it.copy(
+                            busy = false,
+                            rotationHint = LensStateBuilder.isSideways(
+                                result.detBoxes,
+                                result.imageWidth,
+                                result.imageHeight,
+                            ),
+                        )
+                    }
                     return@launchLens
                 }
 
@@ -1093,7 +1095,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 // result with untranslated text (translatedText falls back to originalText
                 // when translation is blank). The user taps to translate on demand.
                 val built = buildLensOverlayState(result)
-                _lensState.value = built
+                lensStateWriter.update(token) { built }
 
                 // Compute carry size for logging (items with non-blank translation).
                 val carrySize = built.items.count { it.translatedText != it.originalText }
@@ -1104,18 +1106,22 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         "blocks=${result.blocks.size} carry=$carrySize (recognition only, NMT on tap)",
                 )
             } catch (e: CancellationException) {
-                _lensState.value = _lensState.value.copy(busy = false)
+                lensStateWriter.update(token) { it.copy(busy = false) }
                 throw e
             } catch (e: OutOfMemoryError) {
-                _lensState.value = _lensState.value.copy(
-                    busy = false,
-                    error = app.getString(R.string.error_image_too_large),
-                )
+                lensStateWriter.update(token) {
+                    it.copy(
+                        busy = false,
+                        error = app.getString(R.string.error_image_too_large),
+                    )
+                }
             } catch (e: Exception) {
-                _lensState.value = _lensState.value.copy(
-                    busy = false,
-                    error = app.getString(R.string.lens_camera_error),
-                )
+                lensStateWriter.update(token) {
+                    it.copy(
+                        busy = false,
+                        error = app.getString(R.string.lens_camera_error),
+                    )
+                }
             } finally {
                 bitmap.recycle()
             }
@@ -1139,15 +1145,16 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             return
         }
         captureInFlight = true
+        val token = lensStateWriter.begin()
         // DF3: busy=true on the caller thread so the indicator appears before
         // launchLens schedules the coroutine. StateFlow.value is thread-safe.
         // isCapture=true gates the banner to real captures only.
-        _lensState.value = _lensState.value.copy(busy = true, isCapture = true, error = null)
+        lensStateWriter.update(token) { it.copy(busy = true, isCapture = true, error = null) }
         jobs.launchLens {
             try {
                 val engine = ensureOcrEngine()
                 if (engine == null) {
-                    _lensState.value = _lensState.value.copy(busy = false, isCapture = false)
+                    lensStateWriter.update(token) { it.copy(busy = false, isCapture = false) }
                     return@launchLens
                 }
                 val result = withContext(Dispatchers.Default) {
@@ -1155,38 +1162,44 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 }
 
                 if (result.blocks.isEmpty()) {
-                    _lensState.value = _lensState.value.copy(
-                        busy = false,
-                        isCapture = false,
-                        rotationHint = LensStateBuilder.isSideways(
-                            result.detBoxes, result.imageWidth, result.imageHeight,
-                        ),
-                    )
+                    lensStateWriter.update(token) {
+                        it.copy(
+                            busy = false,
+                            isCapture = false,
+                            rotationHint = LensStateBuilder.isSideways(
+                                result.detBoxes, result.imageWidth, result.imageHeight,
+                            ),
+                        )
+                    }
                     return@launchLens
                 }
 
                 val built = buildLensOverlayState(result)
-                _lensState.value = built
+                lensStateWriter.update(token) { built }
                 AppLog.i(
                     "JOB",
                     "capture done ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
                         "blocks=${result.blocks.size} (recognition only)",
                 )
             } catch (e: CancellationException) {
-                _lensState.value = _lensState.value.copy(busy = false, isCapture = false)
+                lensStateWriter.update(token) { it.copy(busy = false, isCapture = false) }
                 throw e
             } catch (e: OutOfMemoryError) {
-                _lensState.value = _lensState.value.copy(
-                    busy = false,
-                    isCapture = false,
-                    error = app.getString(R.string.error_image_too_large),
-                )
+                lensStateWriter.update(token) {
+                    it.copy(
+                        busy = false,
+                        isCapture = false,
+                        error = app.getString(R.string.error_image_too_large),
+                    )
+                }
             } catch (e: Exception) {
-                _lensState.value = _lensState.value.copy(
-                    busy = false,
-                    isCapture = false,
-                    error = app.getString(R.string.lens_camera_error),
-                )
+                lensStateWriter.update(token) {
+                    it.copy(
+                        busy = false,
+                        isCapture = false,
+                        error = app.getString(R.string.lens_camera_error),
+                    )
+                }
             } finally {
                 bitmap.recycle()
                 captureInFlight = false
@@ -1201,7 +1214,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
      */
     fun translateLensBlock(item: LensOverlayItem) {
         // F9.1: ignore repeat tap while this id is already translating (no duplicate job).
-        if (item.id in _lensState.value.translatingIds) return
+        if (item.id in lensStateWriter.current().translatingIds) return
         // Lazy-init the tap controller so the testable LensTapController seam is reused.
         val controller = lensTapController
             ?: LensTapController(lensStateAccessor, engineMutex, viewModelScope).also {
@@ -1217,8 +1230,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     private var lensTapController: LensTapController? = null
 
     private val lensStateAccessor = object : LensTapController.StateAccessor {
-        override fun getState(): LensState = _lensState.value
-        override fun setState(value: LensState) { _lensState.value = value }
+        override fun getState(): LensState = lensStateWriter.current()
+        override fun setState(value: LensState) { lensStateWriter.setCurrent(value) }
         override fun getBlockTranslator(): BlockTranslator? = blockTranslator
         override suspend fun ensureTranslator() {
             // Reuses the VM's own ensureTranslator — same mutex discipline the photo flow uses.
