@@ -1,6 +1,7 @@
 package dev.nkarlens.ui
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.jvm.Volatile
@@ -73,10 +74,13 @@ class JobCoordinator(private val scope: CoroutineScope) {
             scope.launch { block() }.also { install = it }
         }
 
-    fun launchLens(block: suspend CoroutineScope.() -> Unit): Job =
+    fun launchLens(
+        start: CoroutineStart = CoroutineStart.DEFAULT,
+        block: suspend CoroutineScope.() -> Unit,
+    ): Job =
         synchronized(lock) {
             lens?.cancel()
-            scope.launch { block() }.also { lens = it }
+            scope.launch(start = start) { block() }.also { lens = it }
         }
 
     fun launchEdit(block: suspend CoroutineScope.() -> Unit): Job =

@@ -51,7 +51,9 @@ import dev.nkarlens.translate.NativeTranslatorFactory
 import dev.nkarlens.translate.Translator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.SupervisorJob
@@ -63,6 +65,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.jvm.Volatile
+import java.util.concurrent.atomic.AtomicReference
 class NkarlensViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
@@ -102,6 +105,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     // silently dropped most shutter taps. captureInFlight is the only
     // dedupe we need.
     @Volatile private var captureInFlight = false
+    private val captureJob = AtomicReference<Job?>(null)
     private var lastTranslateMs = 0L
     private val parser = ReceiptParser()
     private val blockInputs = mutableListOf<BlockInput>()
@@ -1063,7 +1067,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             return false
         }
         val token = lensStateWriter.begin()
-        jobs.launchLens {
+        val job = jobs.launchLens {
             lensStateWriter.update(token) { it.copy(busy = true, error = null) }
             try {
                 val engine = ensureOcrEngine()
@@ -1122,9 +1126,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         error = app.getString(R.string.lens_camera_error),
                     )
                 }
-            } finally {
-                bitmap.recycle()
             }
+        }
+        job.releaseOnCompletion(bitmap) { frame ->
+            if (!frame.isRecycled) frame.recycle()
         }
         return true
     }
@@ -1150,7 +1155,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         // launchLens schedules the coroutine. StateFlow.value is thread-safe.
         // isCapture=true gates the banner to real captures only.
         lensStateWriter.update(token) { it.copy(busy = true, isCapture = true, error = null) }
-        jobs.launchLens {
+        val job = jobs.launchLens(start = CoroutineStart.LAZY) {
             try {
                 val engine = ensureOcrEngine()
                 if (engine == null) {
@@ -1200,11 +1205,21 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         error = app.getString(R.string.lens_camera_error),
                     )
                 }
-            } finally {
-                bitmap.recycle()
-                captureInFlight = false
             }
         }
+        captureJob.set(job)
+        job.releaseOnCompletion(bitmap) { frame ->
+            if (!frame.isRecycled) frame.recycle()
+        }
+        job.invokeOnCompletion {
+            if (captureJob.compareAndSet(job, null)) {
+                captureInFlight = false
+            }
+            lensStateWriter.update(token) {
+                it.copy(busy = false, isCapture = false)
+            }
+        }
+        job.start()
     }
 
     /**
