@@ -28,6 +28,7 @@ import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.domain.UiState
 import dev.nkarlens.image.BitmapLoader
 import dev.nkarlens.image.BitmapRotator
+import dev.nkarlens.image.RefCountedLease
 import dev.nkarlens.lens.LensCarryMatcher
 import dev.nkarlens.lens.LensStateBuilder
 import dev.nkarlens.lens.LensTapController
@@ -89,7 +90,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     @Volatile private var availableTargets: Set<String> = emptySet()
-    private var sourceBitmap: Bitmap? = null
+    private var sourceBitmap: RefCountedLease<Bitmap>? = null
 @Volatile
     private var ocrResult: OcrResult? = null
     @Volatile
@@ -247,8 +248,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 }
 
                 val previous = sourceBitmap
-                sourceBitmap = bitmapForDisplay
-                previous?.recycle()
+                val current = RefCountedLease(bitmapForDisplay) {
+                    if (!it.isRecycled) it.recycle()
+                }
+                sourceBitmap = current
                 update {
                     copy(
                         image = bitmapForDisplay,
@@ -260,21 +263,27 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         rotationDegrees = rotationAngle,
                     )
                 }
+                previous?.retire()
 
                 update { copy(status = app.getString(R.string.status_ocr)) }
-                val engine = ensureOcrEngine() ?: return@launchAnalysis
-                val result = withContext(Dispatchers.Default) {
-                    val precomputed = gateDetBoxes
-                    if (precomputed != null && precomputed.isNotEmpty()) {
-                        // angle==0 path: reuse the det boxes from the gate (no double detection).
-                        // F8: guard against an empty precomputed list — fall through to fresh
-                        // detection rather than calling recognize with empty boxes (which would
-                        // yield no text from a hypothetical default-interface engine).
-                        engine.recognize(bitmapForDisplay, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE), precomputed)
-                    } else {
-                        // Rotated bitmap, gate disabled, or empty precomputed: fresh detection.
-                        engine.recognize(bitmapForDisplay, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE))
+                val bitmapForOcr = current.acquire() ?: return@launchAnalysis
+                val result = try {
+                    val engine = ensureOcrEngine() ?: return@launchAnalysis
+                    withContext(Dispatchers.Default) {
+                        val precomputed = gateDetBoxes
+                        if (precomputed != null && precomputed.isNotEmpty()) {
+                            // angle==0 path: reuse the det boxes from the gate (no double detection).
+                            // F8: guard against an empty precomputed list — fall through to fresh
+                            // detection rather than calling recognize with empty boxes (which would
+                            // yield no text from a hypothetical default-interface engine).
+                            engine.recognize(bitmapForOcr, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE), precomputed)
+                        } else {
+                            // Rotated bitmap, gate disabled, or empty precomputed: fresh detection.
+                            engine.recognize(bitmapForOcr, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE))
+                        }
                     }
+                } finally {
+                    current.release()
                 }
                 ocrResult = result
 
@@ -536,7 +545,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
         val current = _state.value ?: return
         if (current.blocks.isEmpty()) return
-        val bitmap = sourceBitmap ?: return
+        val bitmap = sourceBitmap?.peek() ?: return
         // Manual «Точнее» does not set busy; cancel it here too, otherwise the pass keeps
         // publishing partial translations while the user edits frames and the commit copies
         // that half-translated card as unchanged (final review 2026-11-26).
@@ -599,15 +608,17 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         val session = _editState.value
         if (!session.active || session.busyFrameId != null) return
         val frame = session.frames.firstOrNull { it.id == frameId } ?: return
-        val bitmap = sourceBitmap ?: return
+        val handle = sourceBitmap ?: return
+        val snapshot = handle.peek() ?: return
         val engine = ocrEngine ?: return
         // Review Focus 4: clamp the selector rect to the bitmap, min 1px.
-        val left = frame.rect.left.coerceIn(0, bitmap.width - 1)
-        val top = frame.rect.top.coerceIn(0, bitmap.height - 1)
-        val right = frame.rect.right.coerceIn(left + 1, bitmap.width)
-        val bottom = frame.rect.bottom.coerceIn(top + 1, bitmap.height)
+        val left = frame.rect.left.coerceIn(0, snapshot.width - 1)
+        val top = frame.rect.top.coerceIn(0, snapshot.height - 1)
+        val right = frame.rect.right.coerceIn(left + 1, snapshot.width)
+        val bottom = frame.rect.bottom.coerceIn(top + 1, snapshot.height)
         _editState.value = FrameEditSession.setBusy(session, frameId)
         jobs.launchEdit {
+            val bitmap = handle.acquire() ?: return@launchEdit
             try {
                 val full = left == 0 && top == 0 && right == bitmap.width && bottom == bitmap.height
                 val crop = if (full) {
@@ -668,6 +679,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 if (_editState.value.busyFrameId == frameId) {
                     _editState.value = FrameEditSession.setBusy(_editState.value, null)
                 }
+                handle.release()
             }
         }
     }
@@ -1610,7 +1622,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     override fun onCleared() {
         val ocr = ocrEngine
         val currentTranslator = translator
-        val bitmap = sourceBitmap
+        val bitmapLease = sourceBitmap
         jobs.clear()
         ocrEngine = null
         translator = null
@@ -1623,7 +1635,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             jobs.joinAll()
             runCatching { ocr?.close() }
             runCatching { currentTranslator?.close() }
-            bitmap?.recycle()
+            bitmapLease?.retire()
         }
         super.onCleared()
     }
