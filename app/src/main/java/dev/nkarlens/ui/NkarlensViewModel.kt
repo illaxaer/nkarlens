@@ -1068,7 +1068,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
         val token = lensStateWriter.begin()
         val job = jobs.launchLens {
-            lensStateWriter.update(token) { it.copy(busy = true, error = null) }
+            lensStateWriter.update(token) { it.liveFrameStarted() }
             try {
                 val engine = ensureOcrEngine()
                 if (engine == null) {
@@ -1211,13 +1211,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         job.releaseOnCompletion(bitmap) { frame ->
             if (!frame.isRecycled) frame.recycle()
         }
-        job.invokeOnCompletion {
-            if (captureJob.compareAndSet(job, null)) {
-                captureInFlight = false
-            }
-            lensStateWriter.update(token) {
-                it.copy(busy = false, isCapture = false)
-            }
+        onCaptureJobCompletion(job, token, captureJob, lensStateWriter) {
+            captureInFlight = false
         }
         job.start()
     }
