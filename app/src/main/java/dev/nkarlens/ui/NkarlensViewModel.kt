@@ -40,6 +40,9 @@ import dev.nkarlens.ocr.OcrEngine
 import dev.nkarlens.ocr.paddle.PaddleOcrEngine
 import dev.nkarlens.ocr.rotation.RotationGate
 import dev.nkarlens.ocr.rotation.RotationProber
+import dev.nkarlens.spell.AssetWordOracle
+import dev.nkarlens.spell.NormalizerPreferences
+import dev.nkarlens.spell.SafeNormalizer
 import dev.nkarlens.text.ProperNounDetector
 import dev.nkarlens.text.ReceiptParser
 import dev.nkarlens.text.SentenceSplitter
@@ -83,6 +86,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     private val lensStateWriter = LensStateWriter()
     val lensState: StateFlow<LensState> = lensStateWriter.state
     private val properNounDetector = ProperNounDetector()
+
+    private val normalizerPrefs by lazy { NormalizerPreferences(settingsPrefs()) }
+    @Volatile private var wordOracle: AssetWordOracle? = null
 
     @Volatile private var ocrEngine: OcrEngine? = null
     @Volatile private var translator: Translator? = null
@@ -132,6 +138,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     // concurrently with later analyze/tap calls. Failure (e.g. no pack installed)
     // is silent (logged only) — it must not surface as a user-visible error.
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                wordOracle = AssetWordOracle.fromAssets(app)
+            } catch (e: Exception) {
+                AppLog.i("SPELL", "normalizer assets failed: ${e.message}")
+            }
+        }
         viewModelScope.launch(Dispatchers.Default) {
             try {
                 ensureTranslator()
@@ -1488,6 +1501,16 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
+     * Null until the assets are loaded or when the user turned the feature off.
+     * Reads settings on every call so the master switch applies to the next block.
+     */
+    private fun safeNormalizer(): SafeNormalizer? {
+        if (!normalizerPrefs.enabled) return null
+        val oracle = wordOracle ?: return null
+        return SafeNormalizer(oracle, oracle.excluded, normalizerPrefs.enabledCategories())
+    }
+
+    /**
      * Long-lived translator used by init/ensure/reset and the lens path: its
      * providers read live debug settings on every call.
      */
@@ -1497,6 +1520,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         hybridMinWordsProvider = { hybridMinWords() },
         hybridConfidenceThresholdProvider = { hybridConfidenceThreshold() },
         hybridEnabledProvider = { this.translator?.supportsHybridBeam == true },
+        normalizerProvider = { safeNormalizer() },
     )
 
     /** Per-block snapshot of the settings, so a mid-pass settings change cannot split one block. */
@@ -1509,12 +1533,14 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         val minWords = hybridMinWords()
         val confThreshold = hybridConfidenceThreshold()
         val hybridEnabled = target == Language.RU && translator?.supportsHybridBeam == true
+        val normalizer = safeNormalizer()
         return BlockTranslator(
             translator,
             beamOverrideProvider = { override },
             hybridMinWordsProvider = { minWords },
             hybridConfidenceThresholdProvider = { confThreshold },
             hybridEnabledProvider = { hybridEnabled },
+            normalizerProvider = { normalizer },
         )
     }
 
