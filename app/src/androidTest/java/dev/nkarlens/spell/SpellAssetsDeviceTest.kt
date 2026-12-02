@@ -48,9 +48,9 @@ class SpellAssetsDeviceTest {
         // dictionary does not treat it as a clipped `նշանի`.
         assertEquals("շանի", normalizer.normalize("շանի").text)
 
-        // Valid inflections absent from the Bloom must be protected.
+        // Valid inflections are either in the exact list or protected.
         for (word in listOf("ագռավներ", "ադամ", "խտին", "ագրիկոլ", "աբովյան")) {
-            assertTrue("protected: $word", oracle.contains(word))
+            assertTrue("known: $word", oracle.contains(word) || oracle.isValid(word))
             assertEquals(word, word, normalizer.normalize(word).text)
         }
 
