@@ -1,27 +1,46 @@
 package dev.nkarlens.ui
 
 import android.content.Context
+import android.graphics.Typeface
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Spinner
+import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SwitchCompat
 import dev.nkarlens.R
 import dev.nkarlens.spell.NormalizerPreferences
 
 /**
- * Minimal normalizer settings, reachable from the overflow menu.
+ * User-facing settings: normalizer switches and translation quality.
  *
- * The dialog is built in code: the app has no settings screen yet and this
- * feature only needs five switches. Changes take effect for the next blocks;
- * the current translation is not restarted.
+ * The translation-quality controls are always available, not debug-only.
+ * Changes take effect for subsequent blocks; the current translation is not
+ * restarted.
  */
 object SettingsDialog {
 
-    fun show(context: Context, onChanged: () -> Unit = {}) {
+    fun show(
+        context: Context,
+        onChanged: () -> Unit = {},
+        beamOverride: Int = 0,
+        hybridMinWords: Int = 4,
+        hybridConfidence: Int = 85,
+        onBeamSelected: (Int) -> Unit = {},
+        onHybridChanged: (Int, Int) -> Unit = { _, _ -> },
+    ) {
         val prefs = NormalizerPreferences(
             context.getSharedPreferences(NormalizerPreferences.FILE, Context.MODE_PRIVATE),
         )
         val density = context.resources.displayMetrics.density
         val pad = (20 * density).toInt()
+        val rowPad = (8 * density).toInt()
 
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -45,6 +64,58 @@ object SettingsDialog {
 
         for (view in listOf(master, edge, homoglyph, service, showCorrected)) {
             layout.addView(view)
+        }
+
+        layout.addView(divider(context, density))
+        layout.addView(sectionTitle(context, R.string.translation_quality, density))
+
+        layout.addView(label(context, R.string.translation_mode, density))
+        val modeSpinner = Spinner(context).apply {
+            adapter = ArrayAdapter.createFromResource(
+                context,
+                R.array.translation_mode_labels,
+                android.R.layout.simple_spinner_item,
+            ).apply {
+                setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            }
+            setSelection(TranslationQuality.beamIndex(beamOverride))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        modeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(
+                parent: AdapterView<*>?,
+                view: View?,
+                position: Int,
+                id: Long,
+            ) {
+                onBeamSelected(TranslationQuality.BEAM_VALUES[position])
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        layout.addView(modeSpinner)
+        layout.addView(hint(context, R.string.translation_mode_hint, density))
+
+        layout.addView(label(context, R.string.hybrid_min_words, density))
+        val minInput = numberInput(context, hybridMinWords)
+        layout.addView(minInput)
+
+        layout.addView(label(context, R.string.hybrid_confidence, density))
+        val confInput = numberInput(context, hybridConfidence)
+        layout.addView(confInput)
+        layout.addView(hint(context, R.string.hybrid_hint, density))
+
+        val scroll = ScrollView(context).apply {
+            addView(
+                layout,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
         }
 
         fun updateCategories() {
@@ -80,7 +151,7 @@ object SettingsDialog {
 
         val dialog = AlertDialog.Builder(context)
             .setTitle(R.string.settings_title)
-            .setView(layout)
+            .setView(scroll)
             .setNegativeButton(R.string.normalizer_reset, null)
             .setPositiveButton(R.string.normalizer_done, null)
             .create()
@@ -94,15 +165,70 @@ object SettingsDialog {
                 service.isChecked = prefs.service
                 showCorrected.isChecked = prefs.showCorrectedOriginal
                 updateCategories()
+                modeSpinner.setSelection(0)
+                minInput.setText(DEFAULT_MIN_WORDS.toString())
+                confInput.setText(DEFAULT_CONFIDENCE.toString())
+                onBeamSelected(TranslationQuality.BEAM_VALUES[0])
+                onHybridChanged(DEFAULT_MIN_WORDS, DEFAULT_CONFIDENCE)
                 onChanged()
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val min = minInput.text.toString().toIntOrNull()
+                val conf = confInput.text.toString().toIntOrNull()
+                if (min != null && conf != null) {
+                    onHybridChanged(
+                        TranslationQuality.clampMinWords(min),
+                        TranslationQuality.clampConfidence(conf),
+                    )
+                }
+                dialog.dismiss()
             }
         }
         dialog.show()
     }
 
+    private const val DEFAULT_MIN_WORDS = 4
+    private const val DEFAULT_CONFIDENCE = 85
+
     private fun switch(context: Context, textRes: Int, checked: Boolean): SwitchCompat =
         SwitchCompat(context).apply {
             setText(textRes)
             isChecked = checked
+        }
+
+    private fun numberInput(context: Context, value: Int): EditText =
+        EditText(context).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(value.toString())
+        }
+
+    private fun divider(context: Context, density: Float): View =
+        View(context).apply {
+            setBackgroundColor(0x1F000000)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (1 * density).toInt().coerceAtLeast(1),
+            ).apply { topMargin = (12 * density).toInt() }
+        }
+
+    private fun sectionTitle(context: Context, textRes: Int, density: Float): TextView =
+        TextView(context).apply {
+            setText(textRes)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, (12 * density).toInt(), 0, 0)
+        }
+
+    private fun label(context: Context, textRes: Int, density: Float): TextView =
+        TextView(context).apply {
+            setText(textRes)
+            setPadding(0, (10 * density).toInt(), 0, 0)
+        }
+
+    private fun hint(context: Context, textRes: Int, density: Float): TextView =
+        TextView(context).apply {
+            setText(textRes)
+            textSize = 12f
+            setPadding(0, (2 * density).toInt(), 0, 0)
+            alpha = 0.7f
         }
 }

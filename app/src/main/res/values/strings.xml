@@ -40,6 +40,19 @@
     <string name="normalizer_show_corrected">Показывать исправленный оригинал</string>
     <string name="normalizer_reset">Сбросить</string>
     <string name="normalizer_done">Готово</string>
+    <string name="translation_quality">Качество перевода</string>
+    <string name="translation_mode">Режим перевода</string>
+    <string name="translation_mode_hint">Гибрид выбирает beam автоматически. beam 4/8 точнее, но медленнее.</string>
+    <string name="hybrid_min_words">Минимум слов для beam 1</string>
+    <string name="hybrid_confidence">Порог уверенности для beam 4</string>
+    <string name="hybrid_hint">Порог 0–100: чем ниже, тем чаще выбирается beam 4.</string>
+    <string-array name="translation_mode_labels">
+        <item>Гибрид (авто)</item>
+        <item>beam 1 — быстро</item>
+        <item>beam 2</item>
+        <item>beam 4 — точно</item>
+        <item>beam 8 — максимум</item>
+    </string-array>
     <string name="translation">Перевод</string>
     <string name="edit">Изменить</string>
     <string name="retranslate">Перевести заново</string>
