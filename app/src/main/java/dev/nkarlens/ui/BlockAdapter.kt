@@ -22,6 +22,7 @@ data class NumberedBlock(val number: Int, val block: TranslatedBlock)
 
 class BlockAdapter(
     private val callbacks: Callbacks,
+    private val showCorrectedOriginal: () -> Boolean = { false },
 ) : ListAdapter<NumberedBlock, BlockAdapter.BlockViewHolder>(DiffCallback) {
 
     interface Callbacks {
@@ -96,13 +97,21 @@ class BlockAdapter(
                 ),
             )
 
+            binding.correctionBadge.visibility =
+                if (block.correctionCount > 0) View.VISIBLE else View.GONE
+
             binding.note.visibility = if (block.note.isNullOrBlank()) View.GONE else View.VISIBLE
             binding.note.text = block.note
 
             val originalVisibility = if (block.isExpanded) View.VISIBLE else View.GONE
+            val corrected = block.correctedText
+            val showingCorrected = block.isExpanded && showCorrectedOriginal() && corrected != null
             binding.originalLabel.visibility = originalVisibility
             binding.original.visibility = originalVisibility
-            binding.original.text = block.originalText
+            binding.originalLabel.text = context.getString(
+                if (showingCorrected) R.string.corrected_original else R.string.original,
+            )
+            binding.original.text = if (showingCorrected) corrected else block.originalText
             binding.toggleOriginal.text = context.getString(
                 if (block.isExpanded) R.string.hide_original else R.string.original,
             )

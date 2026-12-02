@@ -37,6 +37,7 @@ import dev.nkarlens.domain.FrameEditSession
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.TranslatedBlock
+import dev.nkarlens.spell.NormalizerPreferences
 import dev.nkarlens.tts.SharedPreferencesTtsPreferences
 import dev.nkarlens.tts.SystemTtsEngine
 import dev.nkarlens.tts.TtsController
@@ -114,14 +115,20 @@ class MainActivity : AppCompatActivity() {
                 "android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT}",
         )
 
-        adapter = BlockAdapter(object : BlockAdapter.Callbacks {
-            override fun onSelect(id: Int) = viewModel.selectBlock(id)
-            override fun onToggle(id: Int) = viewModel.toggleExpanded(id)
-            override fun onEdit(block: TranslatedBlock) = showEditDialog(block)
-            override fun onCopy(block: TranslatedBlock) =
-                copyText(block.translation.ifBlank { block.originalText })
-            override fun onAccurate(block: TranslatedBlock) = viewModel.retranslateAccurate(block.id)
-        })
+        val normalizerPreferences = NormalizerPreferences(
+            getSharedPreferences(NormalizerPreferences.FILE, MODE_PRIVATE),
+        )
+        adapter = BlockAdapter(
+            object : BlockAdapter.Callbacks {
+                override fun onSelect(id: Int) = viewModel.selectBlock(id)
+                override fun onToggle(id: Int) = viewModel.toggleExpanded(id)
+                override fun onEdit(block: TranslatedBlock) = showEditDialog(block)
+                override fun onCopy(block: TranslatedBlock) =
+                    copyText(block.translation.ifBlank { block.originalText })
+                override fun onAccurate(block: TranslatedBlock) = viewModel.retranslateAccurate(block.id)
+            },
+            showCorrectedOriginal = { normalizerPreferences.showCorrectedOriginal },
+        )
 
         binding.blocksList.layoutManager = LinearLayoutManager(this)
         binding.blocksList.adapter = adapter
@@ -297,6 +304,10 @@ class MainActivity : AppCompatActivity() {
             R.id.action_toggle_mode -> {
                 val currentlyLens = viewModel.state.value?.lensActive == true
                 if (currentlyLens) exitLens() else enterLens()
+                true
+            }
+            R.id.action_settings -> {
+                SettingsDialog.show(this) { adapter.notifyDataSetChanged() }
                 true
             }
             R.id.action_about -> {

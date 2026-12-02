@@ -30,6 +30,16 @@
     <string name="share_all">Поделиться</string>
     <string name="original">Оригинал</string>
     <string name="hide_original">Скрыть оригинал</string>
+    <string name="corrected_original">Исправленный оригинал</string>
+    <string name="translation_refined">перевод уточнён</string>
+    <string name="settings_title">Настройки</string>
+    <string name="normalizer_master">Улучшать перевод</string>
+    <string name="normalizer_edge">Восстанавливать потерянные буквы</string>
+    <string name="normalizer_homoglyph">Исправлять похожие буквы</string>
+    <string name="normalizer_service">Исправлять служебные слова</string>
+    <string name="normalizer_show_corrected">Показывать исправленный оригинал</string>
+    <string name="normalizer_reset">Сбросить</string>
+    <string name="normalizer_done">Готово</string>
     <string name="translation">Перевод</string>
     <string name="edit">Изменить</string>
     <string name="retranslate">Перевести заново</string>

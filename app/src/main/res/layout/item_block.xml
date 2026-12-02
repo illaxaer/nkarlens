@@ -43,6 +43,16 @@
         android:textIsSelectable="true" />
 
     <TextView
+        android:id="@+id/correctionBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:text="@string/translation_refined"
+        android:textColor="@color/nkarlens_muted"
+        android:textSize="11sp"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/note"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
