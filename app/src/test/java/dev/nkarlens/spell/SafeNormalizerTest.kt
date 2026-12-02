@@ -27,6 +27,8 @@ class SafeNormalizerTest {
         "գրական" to 1070,
         "հարմար" to 1000,
         "շնորհակալություն" to 67,
+        "անձրև" to 43,
+        "ապրանք" to 81,
     )
 
     private val oov = setOf(
@@ -50,6 +52,8 @@ class SafeNormalizerTest {
         "n51688309",
         "2",
         "շնորհակալությոն",
+        "անձր",
+        "ապրանքք",
     )
 
     private val golden = listOf(
@@ -143,6 +147,28 @@ class SafeNormalizerTest {
         assertEquals("շնորհակալություն", result.text)
         assertEquals(
             listOf(Correction("շնորհակալությոն", "շնորհակալություն", Category.SERVICE)),
+            result.corrections,
+        )
+    }
+
+    @Test
+    fun `edge insertion repairs a dropped final ligature`() {
+        val normalizer = SafeNormalizer(FakeOracle(oov, frequencies))
+        val result = normalizer.normalize("անձր")
+        assertEquals("անձրև", result.text)
+        assertEquals(
+            listOf(Correction("անձր", "անձրև", Category.EDGE)),
+            result.corrections,
+        )
+    }
+
+    @Test
+    fun `service whitelist covers receipt terms`() {
+        val normalizer = SafeNormalizer(FakeOracle(oov, frequencies))
+        val result = normalizer.normalize("ապրանքք")
+        assertEquals("ապրանք", result.text)
+        assertEquals(
+            listOf(Correction("ապրանքք", "ապրանք", Category.SERVICE)),
             result.corrections,
         )
     }
