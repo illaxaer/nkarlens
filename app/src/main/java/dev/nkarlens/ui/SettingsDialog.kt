@@ -40,30 +40,36 @@ object SettingsDialog {
         )
         val density = context.resources.displayMetrics.density
         val pad = (20 * density).toInt()
-        val rowPad = (8 * density).toInt()
+        val childIndent = (24 * density).toInt()
 
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, 0)
         }
 
-        val master = switch(context, R.string.normalizer_master, prefs.enabled)
-        val edge = switch(context, R.string.normalizer_edge, prefs.edge)
-        val homoglyph = switch(context, R.string.normalizer_homoglyph, prefs.homoglyph)
-        val service = switch(context, R.string.normalizer_service, prefs.service)
-        val showCorrected = switch(
-            context,
-            R.string.normalizer_show_corrected,
-            prefs.showCorrectedOriginal,
+        val master = switchRow(
+            context, R.string.normalizer_master, R.string.normalizer_master_hint,
+            prefs.enabled, density, 0,
+        )
+        val edge = switchRow(
+            context, R.string.normalizer_edge, R.string.normalizer_edge_hint,
+            prefs.edge, density, childIndent,
+        )
+        val homoglyph = switchRow(
+            context, R.string.normalizer_homoglyph, R.string.normalizer_homoglyph_hint,
+            prefs.homoglyph, density, childIndent,
+        )
+        val service = switchRow(
+            context, R.string.normalizer_service, R.string.normalizer_service_hint,
+            prefs.service, density, childIndent,
+        )
+        val showCorrected = switchRow(
+            context, R.string.normalizer_show_corrected, R.string.normalizer_show_corrected_hint,
+            prefs.showCorrectedOriginal, density, 0,
         )
 
-        val childIndent = (24 * density).toInt()
-        for (child in listOf(edge, homoglyph, service)) {
-            child.setPadding(childIndent, 0, 0, 0)
-        }
-
-        for (view in listOf(master, edge, homoglyph, service, showCorrected)) {
-            layout.addView(view)
+        for (row in listOf(master, edge, homoglyph, service, showCorrected)) {
+            layout.addView(row.block)
         }
 
         layout.addView(divider(context, density))
@@ -102,11 +108,12 @@ object SettingsDialog {
         layout.addView(label(context, R.string.hybrid_min_words, density))
         val minInput = numberInput(context, hybridMinWords)
         layout.addView(minInput)
+        layout.addView(hint(context, R.string.hybrid_min_words_hint, density))
 
         layout.addView(label(context, R.string.hybrid_confidence, density))
         val confInput = numberInput(context, hybridConfidence)
         layout.addView(confInput)
-        layout.addView(hint(context, R.string.hybrid_hint, density))
+        layout.addView(hint(context, R.string.hybrid_confidence_hint, density))
 
         val scroll = ScrollView(context).apply {
             addView(
@@ -118,33 +125,34 @@ object SettingsDialog {
             )
         }
 
+        val categoryRows = listOf(edge, homoglyph, service)
         fun updateCategories() {
-            val on = master.isChecked
-            for (child in listOf(edge, homoglyph, service)) {
-                child.isEnabled = on
-                child.alpha = if (on) 1f else 0.5f
+            val on = master.switch.isChecked
+            for (row in categoryRows) {
+                row.switch.isEnabled = on
+                row.block.alpha = if (on) 1f else 0.5f
             }
         }
         updateCategories()
 
-        master.setOnCheckedChangeListener { _, checked ->
+        master.switch.setOnCheckedChangeListener { _, checked ->
             prefs.enabled = checked
             updateCategories()
             onChanged()
         }
-        edge.setOnCheckedChangeListener { _, checked ->
+        edge.switch.setOnCheckedChangeListener { _, checked ->
             prefs.edge = checked
             onChanged()
         }
-        homoglyph.setOnCheckedChangeListener { _, checked ->
+        homoglyph.switch.setOnCheckedChangeListener { _, checked ->
             prefs.homoglyph = checked
             onChanged()
         }
-        service.setOnCheckedChangeListener { _, checked ->
+        service.switch.setOnCheckedChangeListener { _, checked ->
             prefs.service = checked
             onChanged()
         }
-        showCorrected.setOnCheckedChangeListener { _, checked ->
+        showCorrected.switch.setOnCheckedChangeListener { _, checked ->
             prefs.showCorrectedOriginal = checked
             onChanged()
         }
@@ -159,11 +167,11 @@ object SettingsDialog {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
                 prefs.reset()
-                master.isChecked = prefs.enabled
-                edge.isChecked = prefs.edge
-                homoglyph.isChecked = prefs.homoglyph
-                service.isChecked = prefs.service
-                showCorrected.isChecked = prefs.showCorrectedOriginal
+                master.switch.isChecked = prefs.enabled
+                edge.switch.isChecked = prefs.edge
+                homoglyph.switch.isChecked = prefs.homoglyph
+                service.switch.isChecked = prefs.service
+                showCorrected.switch.isChecked = prefs.showCorrectedOriginal
                 updateCategories()
                 modeSpinner.setSelection(0)
                 minInput.setText(DEFAULT_MIN_WORDS.toString())
@@ -190,11 +198,31 @@ object SettingsDialog {
     private const val DEFAULT_MIN_WORDS = 4
     private const val DEFAULT_CONFIDENCE = 85
 
-    private fun switch(context: Context, textRes: Int, checked: Boolean): SwitchCompat =
-        SwitchCompat(context).apply {
+    private data class SwitchRow(val switch: SwitchCompat, val block: LinearLayout)
+
+    private fun switchRow(
+        context: Context,
+        textRes: Int,
+        hintRes: Int,
+        checked: Boolean,
+        density: Float,
+        indent: Int,
+    ): SwitchRow {
+        val switch = SwitchCompat(context).apply {
             setText(textRes)
             isChecked = checked
+            setPadding(indent, 0, 0, 0)
         }
+        val description = hint(context, hintRes, density).apply {
+            setPadding(indent, 0, 0, 0)
+        }
+        val block = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(switch)
+            addView(description)
+        }
+        return SwitchRow(switch, block)
+    }
 
     private fun numberInput(context: Context, value: Int): EditText =
         EditText(context).apply {

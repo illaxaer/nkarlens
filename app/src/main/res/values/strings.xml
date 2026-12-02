@@ -34,18 +34,24 @@
     <string name="translation_refined">перевод уточнён</string>
     <string name="settings_title">Настройки</string>
     <string name="normalizer_master">Улучшать перевод</string>
+    <string name="normalizer_master_hint">Осторожно исправляет опечатки OCR перед переводом. Оригинал не меняется.</string>
     <string name="normalizer_edge">Восстанавливать потерянные буквы</string>
+    <string name="normalizer_edge_hint">Восстанавливает потерянную первую или последнюю букву: մպելիք → ըմպելիք.</string>
     <string name="normalizer_homoglyph">Исправлять похожие буквы</string>
+    <string name="normalizer_homoglyph_hint">Меняет визуально похожие буквы Ճ↔Ծ и զ↔գ.</string>
     <string name="normalizer_service">Исправлять служебные слова</string>
+    <string name="normalizer_service_hint">Исправляет опечатки в частых служебных словах: շնորհակալություն, հաճախորդ и т. п.</string>
     <string name="normalizer_show_corrected">Показывать исправленный оригинал</string>
+    <string name="normalizer_show_corrected_hint">В раскрытом оригинале показывать текст после правки, а не сырой OCR.</string>
     <string name="normalizer_reset">Сбросить</string>
     <string name="normalizer_done">Готово</string>
     <string name="translation_quality">Качество перевода</string>
     <string name="translation_mode">Режим перевода</string>
-    <string name="translation_mode_hint">Гибрид выбирает beam автоматически. beam 4/8 точнее, но медленнее.</string>
-    <string name="hybrid_min_words">Минимум слов для beam 1</string>
+    <string name="translation_mode_hint">Гибрид выбирает beam по уверенности и длине. beam 1 — быстрее, beam 4/8 — точнее, но медленнее.</string>
+    <string name="hybrid_min_words">Минимум слов для использования beam 1</string>
+    <string name="hybrid_min_words_hint">Если слов меньше, гибрид выбирает beam 2 или 4. Меньше значение — чаще быстрый beam 1.</string>
     <string name="hybrid_confidence">Порог уверенности для beam 4</string>
-    <string name="hybrid_hint">Порог 0–100: чем ниже, тем чаще выбирается beam 4.</string>
+    <string name="hybrid_confidence_hint">Если уверенность OCR ниже порога, выбирается beam 4. Выше — может быть beam 1 или 2.</string>
     <string-array name="translation_mode_labels">
         <item>Гибрид (авто)</item>
         <item>beam 1 — быстро</item>
