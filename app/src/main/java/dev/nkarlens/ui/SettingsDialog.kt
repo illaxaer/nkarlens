@@ -14,8 +14,14 @@ import android.widget.Spinner
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SwitchCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import dev.nkarlens.R
 import dev.nkarlens.spell.NormalizerPreferences
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 /**
  * User-facing settings: normalizer switches and translation quality.
@@ -28,6 +34,8 @@ object SettingsDialog {
 
     fun show(
         context: Context,
+        normalizerStatus: StateFlow<String>,
+        translatorStatus: StateFlow<String>,
         onChanged: () -> Unit = {},
         beamOverride: Int = 0,
         hybridMinWords: Int = 4,
@@ -46,6 +54,12 @@ object SettingsDialog {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, 0)
         }
+
+        val normalizerStatusView = statusLine(context, normalizerStatus.value, density)
+        val translatorStatusView = statusLine(context, translatorStatus.value, density)
+        layout.addView(normalizerStatusView)
+        layout.addView(translatorStatusView)
+        layout.addView(divider(context, density))
 
         val master = switchRow(
             context, R.string.normalizer_master, R.string.normalizer_master_hint,
@@ -192,6 +206,17 @@ object SettingsDialog {
                 dialog.dismiss()
             }
         }
+
+        val owner = context as? LifecycleOwner
+        if (owner != null) {
+            val statusJob = owner.lifecycleScope.launch {
+                owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    launch { normalizerStatus.collect { normalizerStatusView.text = it } }
+                    launch { translatorStatus.collect { translatorStatusView.text = it } }
+                }
+            }
+            dialog.setOnDismissListener { statusJob.cancel() }
+        }
         dialog.show()
     }
 
@@ -258,5 +283,12 @@ object SettingsDialog {
             textSize = 12f
             setPadding(0, (2 * density).toInt(), 0, 0)
             alpha = 0.7f
+        }
+
+    private fun statusLine(context: Context, text: String, density: Float): TextView =
+        TextView(context).apply {
+            this.text = text
+            textSize = 12f
+            setPadding(0, (2 * density).toInt(), 0, 0)
         }
 }

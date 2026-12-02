@@ -90,6 +90,11 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     private val normalizerPrefs by lazy { NormalizerPreferences(settingsPrefs()) }
     @Volatile private var wordOracle: AssetWordOracle? = null
 
+    private val _normalizerStatus = MutableStateFlow(app.getString(R.string.settings_normalizer_loading))
+    val normalizerStatus: StateFlow<String> = _normalizerStatus.asStateFlow()
+    private val _translatorStatus = MutableStateFlow(app.getString(R.string.settings_translator_loading))
+    val translatorStatus: StateFlow<String> = _translatorStatus.asStateFlow()
+
     @Volatile private var ocrEngine: OcrEngine? = null
     @Volatile private var translator: Translator? = null
     @Volatile private var translatorChecked = false
@@ -141,7 +146,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 wordOracle = AssetWordOracle.fromAssets(app)
+                _normalizerStatus.value = app.getString(R.string.settings_normalizer_ready)
             } catch (e: Exception) {
+                _normalizerStatus.value = app.getString(R.string.settings_normalizer_failed)
                 AppLog.i("SPELL", "normalizer assets failed: ${e.message}")
             }
         }
@@ -1006,7 +1013,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     // F3: translation carry — completed tap translations are preserved across frame rebuilds
     // by matching on normalized text content (not positional id). The carry map is pruned to
     // only include texts present in the current frame so it doesn't grow unboundedly.
-    private val translationCarry = mutableMapOf<String, String>()
+    private data class CarriedTranslation(
+        val translation: String,
+        val correctionCount: Int = 0,
+        val correctedText: String? = null,
+    )
+
+    private val translationCarry = mutableMapOf<String, CarriedTranslation>()
 
     /**
      * Shared pipeline: build untranslated overlay state from OCR result, apply translation carry,
@@ -1050,7 +1063,11 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 // hit the translation lives under an old (soon-pruned) key; without
                 // this re-key the very next frame loses it.
                 translationCarry[key] = carriedTranslation
-                block.copy(translation = carriedTranslation)
+                block.copy(
+                    translation = carriedTranslation.translation,
+                    correctionCount = carriedTranslation.correctionCount,
+                    correctedText = carriedTranslation.correctedText,
+                )
             } else {
                 block
             }
@@ -1278,9 +1295,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             // Reuses the VM's own ensureTranslator — same mutex discipline the photo flow uses.
             this@NkarlensViewModel.ensureTranslator()
         }
-        override fun carryTranslation(normalizedText: String, translation: String) {
-            if (translation.isNotBlank()) {
-                translationCarry[normalizedText] = translation
+        override fun carryTranslation(normalizedText: String, translated: TranslatedBlock) {
+            if (translated.translation.isNotBlank()) {
+                translationCarry[normalizedText] = CarriedTranslation(
+                    translation = translated.translation,
+                    correctionCount = translated.correctionCount,
+                    correctedText = translated.correctedText,
+                )
             }
         }
     }
@@ -1460,6 +1481,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 translator = null
                 blockTranslator = liveBlockTranslator(null)
                 translatorChecked = true
+                _translatorStatus.value = app.getString(R.string.settings_translator_missing)
                 return@withLock
             }
             var created: Translator? = null
@@ -1473,12 +1495,17 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     translator = created
                     translatorChecked = true
                     published = true
+                    _translatorStatus.value = app.getString(
+                        R.string.settings_translator_ready,
+                        availableTargets.joinToString(", ") { it.uppercase() },
+                    )
                 }
             } finally {
                 // Cancellation after the factory returned: the translator was never stored,
                 // so close it here; also restore the check flag as the old catch path did.
                 if (!published) {
                     translatorChecked = false
+                    _translatorStatus.value = app.getString(R.string.settings_translator_failed)
                     runCatching { created?.close() }
                 }
             }
@@ -1492,6 +1519,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             translatorChecked = false
             availableTargets = emptySet()
             blockTranslator = liveBlockTranslator(null)
+            _translatorStatus.value = app.getString(R.string.settings_translator_loading)
             if (old != null) {
                 withContext(Dispatchers.Default) {
                     runCatching { old.close() }

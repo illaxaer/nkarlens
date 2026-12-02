@@ -174,6 +174,32 @@ class LensStateBuilderTest {
     }
 
     @Test
+    fun buildsItemsWithCorrectionCount() {
+        val result = OcrResult(
+            blocks = listOf(
+                OcrBlock.fromLines(
+                    listOf(OcrLine.fromWords(listOf(OcrWord("a", 90, BoundingBox(0, 0, 1, 1))))),
+                ),
+            ),
+            imageWidth = 100,
+            imageHeight = 200,
+        )
+        val translated = listOf(
+            TranslatedBlock(
+                id = 0,
+                originalText = "ըմպելիք",
+                translation = "напиток",
+                confidence = 90,
+                bbox = BoundingBox(1, 2, 3, 4),
+                strategy = BlockStrategy.NMT_ONLY,
+                correctionCount = 2,
+            ),
+        )
+        val state = LensStateBuilder.build(result, translated)
+        assertEquals(2, state.items.single().correctionCount)
+    }
+
+    @Test
     fun applyTranslationSubstitutesTextAndClearsId() {
         val item = LensOverlayItem(
             id = 4,
@@ -196,6 +222,31 @@ class LensStateBuilderTest {
         val result = LensStateBuilder.applyTranslation(initial, translated)
         assertEquals("Привет", result.items.single().translatedText)
         assertEquals(emptySet<Int>(), result.translatingIds)
+    }
+
+    @Test
+    fun applyTranslationCarriesCorrectionCount() {
+        val item = LensOverlayItem(
+            id = 4,
+            bbox = BoundingBox(0, 0, 1, 1),
+            words = emptyList(),
+            originalText = "Բարև",
+            translatedText = "Բարև",
+            strategy = BlockStrategy.NMT_ONLY,
+            isProperNoun = false,
+        )
+        val initial = LensState(items = listOf(item), translatingIds = setOf(4))
+        val translated = TranslatedBlock(
+            id = 4,
+            originalText = "Բարև",
+            translation = "Привет",
+            confidence = 90,
+            bbox = BoundingBox(0, 0, 1, 1),
+            strategy = BlockStrategy.NMT_ONLY,
+            correctionCount = 1,
+        )
+        val result = LensStateBuilder.applyTranslation(initial, translated)
+        assertEquals(1, result.items.single().correctionCount)
     }
 
     @Test

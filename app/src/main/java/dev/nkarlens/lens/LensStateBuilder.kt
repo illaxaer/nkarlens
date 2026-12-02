@@ -42,6 +42,7 @@ object LensStateBuilder {
                 translatedText = block.translation.ifBlank { block.originalText },
                 strategy = block.strategy,
                 isProperNoun = block.isProperNoun,
+                correctionCount = block.correctionCount,
             )
         }
         return LensState(
@@ -68,7 +69,10 @@ object LensStateBuilder {
     fun applyTranslation(state: LensState, translated: TranslatedBlock): LensState {
         val newItems = state.items.map { item ->
             if (item.id == translated.id) {
-                item.copy(translatedText = translated.translation.ifBlank { item.originalText })
+                item.copy(
+                    translatedText = translated.translation.ifBlank { item.originalText },
+                    correctionCount = translated.correctionCount,
+                )
             } else {
                 item
             }

@@ -8,6 +8,8 @@ import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.domain.UiState
 import dev.nkarlens.lens.LensTapController
 import dev.nkarlens.ocr.BoundingBox
+import dev.nkarlens.spell.SafeNormalizer
+import dev.nkarlens.spell.WordOracle
 import dev.nkarlens.translate.BlockTranslator
 import dev.nkarlens.translate.Translator
 import kotlinx.coroutines.CoroutineScope
@@ -159,8 +161,8 @@ class NkarlensLensModeTest {
     ) : LensTapController.StateAccessor {
         @Volatile var currentState: LensState = initial
         @Volatile var ensureCount: Int = 0
-        /** Records every carryTranslation() call as (normalizedText, translation). */
-        val carryCalls: MutableList<Pair<String, String>> = mutableListOf()
+        /** Records every carryTranslation() call as (normalizedText, translated). */
+        val carryCalls: MutableList<Pair<String, TranslatedBlock>> = mutableListOf()
         private var generation = 0L
         override fun current() = currentState
         override fun currentToken() = generation
@@ -178,8 +180,8 @@ class NkarlensLensModeTest {
             ensureCount++
             ensureAction()
         }
-        override fun carryTranslation(normalizedText: String, translation: String) {
-            carryCalls.add(normalizedText to translation)
+        override fun carryTranslation(normalizedText: String, translated: TranslatedBlock) {
+            carryCalls.add(normalizedText to translated)
         }
     }
 
@@ -463,6 +465,33 @@ class NkarlensLensModeTest {
     )
 
     @Test
+    fun carryPreservesCorrectionCount() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Default + Job())
+        val oracle = object : WordOracle {
+            override fun isValid(word: String) = word == "ըմպելիք"
+            override fun frequency(word: String) = if (word == "ըմպելիք") 26 else 0
+        }
+        val item = longTapItem.copy(originalText = "մպելիք", translatedText = "մպելիք")
+        val accessor = RecordingAccessor(
+            initial = LensState(items = listOf(item), translatingIds = setOf(item.id)),
+            translator = BlockTranslator(
+                translator = FakeTranslator { "напиток" },
+                normalizerProvider = { SafeNormalizer(oracle) },
+            ),
+        )
+        val controller = LensTapController(accessor, Mutex())
+
+        translateAsync(controller, accessor, item).join()
+
+        val carried = accessor.carryCalls.single().second
+        assertEquals("напиток", carried.translation)
+        assertEquals(1, carried.correctionCount)
+        assertEquals("ըմպելիք", carried.correctedText)
+        assertEquals(1, accessor.currentState.items.single().correctionCount)
+        scope.cancel()
+    }
+
+    @Test
     fun midTapRebuildWithSimilarTextAppliesAndCarries() = runBlocking {
         val scope = CoroutineScope(Dispatchers.Default + Job())
         val started = CountDownLatch(1)
@@ -507,7 +536,7 @@ class NkarlensLensModeTest {
             1, carries.size,
         )
         assertEquals(wobbledText, carries.single().first)
-        assertEquals("Привет", carries.single().second)
+        assertEquals("Привет", carries.single().second.translation)
         scope.cancel()
     }
 

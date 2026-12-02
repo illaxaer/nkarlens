@@ -69,6 +69,11 @@ class OverlayView @JvmOverloads constructor(
         style = Paint.Style.FILL
         color = 0xCC000000.toInt()
     }
+    private val correctionStripePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xCC2F6FED.toInt()
+    }
+    private val correctionStripeWidth = 3f * density
     private val hintTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = 16f * density
@@ -128,12 +133,13 @@ class OverlayView @JvmOverloads constructor(
                 canvas.drawRoundRect(rect, cornerRadius, cornerRadius, dimPaint)
                 drawBusyLabel(canvas, rect)
             } else {
-                val displayText = if (item.id in transliteratedIds) {
+                val transliterated = item.id in transliteratedIds
+                val displayText = if (transliterated) {
                     ArmenianTransliterator.transliterate(item.originalText, TransliterationTarget.ISO_9985)
                 } else {
                     item.translatedText
                 }
-                drawLabel(canvas, rect, displayText)
+                drawLabel(canvas, rect, displayText, corrected = !transliterated && item.correctionCount > 0)
             }
 
             // transcribe button sits on the top-right corner of the block (speak hidden for now)
@@ -186,7 +192,7 @@ class OverlayView @JvmOverloads constructor(
      * Draws the translation as a wrapped, ellipsized label anchored to the block's top-left
      * corner. The label may grow downwards past the block so long translations stay readable.
      */
-    private fun drawLabel(canvas: Canvas, rect: RectF, text: String) {
+    private fun drawLabel(canvas: Canvas, rect: RectF, text: String, corrected: Boolean) {
         if (text.isBlank()) return
         val availableWidth = (maxOf(rect.width(), minLabelWidth) - 2 * textPadding).toInt()
         if (availableWidth <= 0) return
@@ -198,16 +204,22 @@ class OverlayView @JvmOverloads constructor(
             .setEllipsize(TextUtils.TruncateAt.END)
             .setIncludePad(false)
             .build()
-        val left = rect.left.coerceIn(0f, maxOf(0f, width - layout.width - 2 * textPadding))
+        val stripe = if (corrected) correctionStripeWidth else 0f
+        val labelWidth = layout.width + 2 * textPadding + stripe
+        val left = rect.left.coerceIn(0f, maxOf(0f, width - labelWidth))
         val label = RectF(
             left,
             rect.top,
-            left + layout.width + 2 * textPadding,
+            left + labelWidth,
             rect.top + layout.height + 2 * textPadding,
         )
         canvas.drawRoundRect(label, cornerRadius, cornerRadius, labelBgPaint)
+        if (stripe > 0f) {
+            val stripeRect = RectF(label.left, label.top, label.left + stripe, label.bottom)
+            canvas.drawRoundRect(stripeRect, cornerRadius, cornerRadius, correctionStripePaint)
+        }
         canvas.save()
-        canvas.translate(left + textPadding, rect.top + textPadding)
+        canvas.translate(left + textPadding + stripe, rect.top + textPadding)
         layout.draw(canvas)
         canvas.restore()
     }

@@ -33,6 +33,13 @@
     <string name="corrected_original">Исправленный оригинал</string>
     <string name="translation_refined">перевод уточнён</string>
     <string name="settings_title">Настройки</string>
+    <string name="settings_normalizer_loading">Нормализатор: загружается…</string>
+    <string name="settings_normalizer_ready">Нормализатор: готов</string>
+    <string name="settings_normalizer_failed">Нормализатор: недоступен</string>
+    <string name="settings_translator_loading">Модель перевода: загружается…</string>
+    <string name="settings_translator_ready">Модель перевода: %1$s</string>
+    <string name="settings_translator_missing">Модель перевода: не установлена</string>
+    <string name="settings_translator_failed">Модель перевода: ошибка загрузки</string>
     <string name="normalizer_master">Улучшать перевод</string>
     <string name="normalizer_master_hint">Осторожно исправляет опечатки OCR перед переводом. Оригинал не меняется.</string>
     <string name="normalizer_edge">Восстанавливать потерянные буквы</string>

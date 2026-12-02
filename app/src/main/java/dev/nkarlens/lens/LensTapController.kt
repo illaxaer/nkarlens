@@ -4,6 +4,7 @@ import dev.nkarlens.common.AppLog
 import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.LensState
 import dev.nkarlens.domain.Language
+import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.text.TextNormalizer
 import dev.nkarlens.translate.BlockTranslator
 import kotlinx.coroutines.CancellationException
@@ -49,7 +50,7 @@ class LensTapController(
         /** Cold-start the translator if it hasn't been loaded yet. Safe to call repeatedly. */
         suspend fun ensureTranslator()
         /** F3: record a completed translation in the carry map (key = normalized text). */
-        fun carryTranslation(normalizedText: String, translation: String) {}
+        fun carryTranslation(normalizedText: String, translated: TranslatedBlock) {}
     }
 
     fun markBusy(item: LensOverlayItem): Long {
@@ -105,13 +106,13 @@ class LensTapController(
                 }
                 // Similar text: apply and carry under the new (current) key.
                 if (state.update(token) { LensStateBuilder.applyTranslation(it, translated) }) {
-                    state.carryTranslation(currentKey!!, translated.translation)
+                    state.carryTranslation(currentKey!!, translated)
                 }
                 return
             }
             if (state.update(token) { LensStateBuilder.applyTranslation(it, translated) }) {
                 // F3: record in carry so the translation survives the next frame rebuild.
-                state.carryTranslation(expectedKey, translated.translation)
+                state.carryTranslation(expectedKey, translated)
             }
         } catch (e: CancellationException) {
             state.update(token) { LensStateBuilder.clearTranslating(it, item.id) }

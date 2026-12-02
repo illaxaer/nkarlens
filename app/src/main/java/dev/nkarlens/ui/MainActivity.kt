@@ -291,6 +291,8 @@ class MainActivity : AppCompatActivity() {
             R.id.action_settings -> {
                 SettingsDialog.show(
                     context = this,
+                    normalizerStatus = viewModel.normalizerStatus,
+                    translatorStatus = viewModel.translatorStatus,
                     onChanged = { adapter.notifyDataSetChanged() },
                     beamOverride = viewModel.debugBeamOverride(),
                     hybridMinWords = viewModel.hybridMinWords(),

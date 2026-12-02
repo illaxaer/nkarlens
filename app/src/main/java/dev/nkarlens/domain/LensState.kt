@@ -11,6 +11,8 @@ data class LensOverlayItem(
     val translatedText: String,
     val strategy: BlockStrategy,
     val isProperNoun: Boolean,
+    /** Number of safe-normalizer corrections that fed this translation. */
+    val correctionCount: Int = 0,
 )
 
 data class LensState(
