@@ -69,6 +69,9 @@ class SafeNormalizerTest {
         "ումար" to "գումար",
         "Շնորհակլությւն, որ նտրել եք մե:" to "Շնորհակլությւն, որ ընտրել եք մե:",
         "է լանում" to "է կլանում",
+        // Same as օրինա: the fake oracle marks շանի OOV here, while the
+        // real Tetrak list has it as a rare valid form; the device test
+        // asserts it stays unchanged.
         "Հկիչ շանի լսնակ՝ 2" to "Հկիչ նշանի լսնակ՝ 2",
         "ումար" to "գումար",
         "Մև լանում" to "Մև կլանում",

@@ -32,7 +32,6 @@ class SpellAssetsDeviceTest {
             "ումար" to "գումար",
             "Շնորհակլությւն, որ նտրել եք մե:" to "Շնորհակլությւն, որ ընտրել եք մե:",
             "է լանում" to "է կլանում",
-            "Հկիչ շանի լսնակ՝ 2" to "Հկիչ նշանի լսնակ՝ 2",
             "Մև լանում" to "Մև կլանում",
             "ՀԴՄ կորոնի ումար" to "ՀԴՄ կորոնի գումար",
         )
@@ -44,6 +43,10 @@ class SpellAssetsDeviceTest {
         // dictionary must leave it alone; the old Bloom false negative
         // corrected it to `օրինակ` by accident.
         assertEquals("օրինա", normalizer.normalize("օրինա").text)
+
+        // `շանի` is also a rare valid Tetrak form (freq 23); the exact
+        // dictionary does not treat it as a clipped `նշանի`.
+        assertEquals("շանի", normalizer.normalize("շանի").text)
 
         // Valid inflections absent from the Bloom must be protected.
         for (word in listOf("ագռավներ", "ադամ", "խտին", "ագրիկոլ", "աբովյան")) {
