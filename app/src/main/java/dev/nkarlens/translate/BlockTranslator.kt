@@ -4,6 +4,7 @@ import dev.nkarlens.domain.BlockStrategy
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.ocr.BoundingBox
+import dev.nkarlens.spell.SafeNormalizer
 import dev.nkarlens.text.ArmenianCase
 import dev.nkarlens.text.ArmenianTransliterator
 import dev.nkarlens.text.ParseStrategy
@@ -34,6 +35,7 @@ class BlockTranslator(
     private val hybridMinWordsProvider: () -> Int = { 4 },
     private val hybridConfidenceThresholdProvider: () -> Int = { 85 },
     private val hybridEnabledProvider: () -> Boolean = { false },
+    private val normalizerProvider: () -> SafeNormalizer? = { null },
 ) {
 
     /** OCR confidence of one source line, used to refine beam selection per chunk. */
@@ -96,9 +98,14 @@ class BlockTranslator(
             )
         }
 
-        val parse = parser.parse(normalized, receiptContext)
-        val detailed = SentenceSplitter.splitDetailed(normalized)
-        val chunks = detailed.map { it.text }.ifEmpty { listOf(normalized) }
+        val correction = normalizerProvider()?.normalize(normalized)
+        val input = correction?.text ?: normalized
+        val correctionCount = correction?.corrections?.size ?: 0
+        val correctedText = input.takeIf { correctionCount > 0 }
+
+        val parse = parser.parse(input, receiptContext)
+        val detailed = SentenceSplitter.splitDetailed(input)
+        val chunks = detailed.map { it.text }.ifEmpty { listOf(input) }
         val lineBreaks = if (detailed.isEmpty()) listOf(false) else detailed.map { it.lineBreak }
         val outcome = when (parse.strategy) {
             ParseStrategy.PARSER_ONLY -> Outcome(
@@ -128,6 +135,8 @@ class BlockTranslator(
             note = note,
             isProperNoun = isProperNoun,
             beamUsed = outcome.beamUsed,
+            correctionCount = correctionCount,
+            correctedText = correctedText,
         )
     }
 

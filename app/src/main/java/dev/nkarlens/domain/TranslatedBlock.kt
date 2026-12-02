@@ -35,6 +35,10 @@ data class TranslatedBlock(
     val isProperNoun: Boolean = false,
     /** Minimum beam used by NMT chunks; 0 when no NMT ran or hybrid beam is off. */
     val beamUsed: Int = 0,
+    /** Number of safe-normalizer corrections applied before translation. */
+    val correctionCount: Int = 0,
+    /** Text after safe normalization; null when nothing was corrected. */
+    val correctedText: String? = null,
 ) {
     val lowConfidence: Boolean get() = confidence < LOW_CONFIDENCE
 

@@ -7,6 +7,9 @@ import dev.nkarlens.ocr.BoundingBox
 import dev.nkarlens.ocr.BlockType
 import dev.nkarlens.ocr.OcrBlock
 import dev.nkarlens.ocr.OcrLine
+import dev.nkarlens.spell.Category
+import dev.nkarlens.spell.SafeNormalizer
+import dev.nkarlens.spell.WordOracle
 import dev.nkarlens.text.ArmenianTransliterator
 import dev.nkarlens.text.TransliterationTarget
 import kotlinx.coroutines.CompletableDeferred
@@ -15,12 +18,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BlockTranslatorTest {
 
     private val bbox = BoundingBox(0, 0, 100, 20)
+
+    private val edgeOracle = object : WordOracle {
+        override fun isValid(word: String): Boolean = word != "մպելիք"
+        override fun frequency(word: String): Int = if (word == "ըմպելիք") 26 else 0
+    }
 
     private class FakeTranslator(
         private val translations: Map<String, String> = emptyMap(),
@@ -543,5 +552,40 @@ class BlockTranslatorTest {
     fun nonNmtStrategiesHaveBeamUsedZero() = runBlocking {
         val result = BlockTranslator(RecordingTranslator()).translate(0, "Hello World", 95, bbox, Language.RU)
         assertEquals(0, result.beamUsed)
+    }
+
+    @Test
+    fun normalizerFeedsCorrectedTextToTranslator() = runBlocking {
+        val normalizer = SafeNormalizer(edgeOracle, enabled = setOf(Category.EDGE))
+        val translator = FakeTranslator(mapOf("ըմպելիք" to "напиток"))
+        val block = BlockTranslator(translator, normalizerProvider = { normalizer })
+            .translate(1, "մպելիք", 90, bbox, Language.RU)
+
+        assertEquals("մպելիք", block.originalText)
+        assertEquals("ըմպելիք", block.correctedText)
+        assertEquals(1, block.correctionCount)
+        assertEquals("напиток", block.translation)
+    }
+
+    @Test
+    fun disabledNormalizerLeavesRawText() = runBlocking {
+        val block = BlockTranslator(FakeTranslator())
+            .translate(1, "մպելիք", 90, bbox, Language.RU)
+
+        assertEquals("մպելիք", block.originalText)
+        assertNull(block.correctedText)
+        assertEquals(0, block.correctionCount)
+    }
+
+    @Test
+    fun properNounSkipsNormalizer() = runBlocking {
+        val normalizer = SafeNormalizer(edgeOracle, enabled = setOf(Category.EDGE))
+        val block = BlockTranslator(FakeTranslator(), normalizerProvider = { normalizer })
+            .translate(1, "մպելիք", 90, bbox, Language.RU, isProperNoun = true)
+
+        assertEquals("մպելիք", block.originalText)
+        assertNull(block.correctedText)
+        assertEquals(0, block.correctionCount)
+        assertEquals(BlockStrategy.TRANSLITERATED, block.strategy)
     }
 }
