@@ -62,6 +62,9 @@ class SafeNormalizerTest {
         "մպելիք Արմար թարխուն 1" to "ըմպելիք Արմար թարխուն 1",
         "(2202) Թույլ զազավորված ը" to "(2202) Թույլ գազավորված ը",
         "մպելիք Արմար թարխուն 11" to "ըմպելիք Արմար թարխուն 11",
+        // Fake oracle marks օրինա OOV to exercise edge insertion; the real
+        // Tetrak list contains it as a rare valid form, so the device
+        // fixture deliberately asserts that it stays unchanged.
         "CTient сорy /Հաճախորդի օրինա" to "CTient сорy /Հաճախորդի օրինակ",
         "ումար" to "գումար",
         "Շնորհակլությւն, որ նտրել եք մե:" to "Շնորհակլությւն, որ ընտրել եք մե:",

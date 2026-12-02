@@ -29,7 +29,6 @@ class SpellAssetsDeviceTest {
             "(222) Թույլ զազավորված ը" to "(222) Թույլ գազավորված ը",
             "(2202) Թույլ զազավորված ը" to "(2202) Թույլ գազավորված ը",
             "մպելիք Արմար թարխուն 11" to "ըմպելիք Արմար թարխուն 11",
-            "CTient сорy /Հաճախորդի օրինա" to "CTient сорy /Հաճախորդի օրինակ",
             "ումար" to "գումար",
             "Շնորհակլությւն, որ նտրել եք մե:" to "Շնորհակլությւն, որ ընտրել եք մե:",
             "է լանում" to "է կլանում",
@@ -40,6 +39,11 @@ class SpellAssetsDeviceTest {
         for ((input, expected) in golden) {
             assertEquals(input, expected, normalizer.normalize(input).text)
         }
+
+        // `օրինա` is a rare but valid Tetrak form (freq 3). The exact
+        // dictionary must leave it alone; the old Bloom false negative
+        // corrected it to `օրինակ` by accident.
+        assertEquals("օրինա", normalizer.normalize("օրինա").text)
 
         // Valid inflections absent from the Bloom must be protected.
         for (word in listOf("ագռավներ", "ադամ", "խտին", "ագրիկոլ", "աբովյան")) {
