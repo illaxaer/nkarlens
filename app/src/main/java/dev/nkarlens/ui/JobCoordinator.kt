@@ -16,7 +16,8 @@ import kotlin.jvm.Volatile
  * - launchAccurate cancels the previous accurate job (one manual refinement at a time)
  * - cancelRetranslate cancels retranslate + accurate («Править рамки» mid-pass)
  * - launchLens replaces any previous lens job; launchEdit replaces the previous edit job
- *   (edit re-recognize runs one at a time)
+ *   (edit re-recognize runs one at a time); launchTap adds a tap translation job and joins
+ *   all outstanding taps on clear (two different blocks may translate concurrently)
  *
  * Post-clear contract: `launch*` still launches and stores jobs after [clear]; the class does
  * not refuse post-clear launches. [joinAll] snapshots the job fields at call time and joins
@@ -32,6 +33,7 @@ class JobCoordinator(private val scope: CoroutineScope) {
     private var install: Job? = null
     private var lens: Job? = null
     private var edit: Job? = null
+    private val taps = mutableSetOf<Job>()
     @Volatile private var cleared = false
 
     val isCleared: Boolean get() = cleared
@@ -89,12 +91,26 @@ class JobCoordinator(private val scope: CoroutineScope) {
             scope.launch { block() }.also { edit = it }
         }
 
+    fun launchTap(block: suspend CoroutineScope.() -> Unit): Job =
+        synchronized(lock) {
+            val job = scope.launch { block() }
+            taps += job
+            job.invokeOnCompletion {
+                synchronized(lock) { taps -= job }
+            }
+            job
+        }
+
     fun cancelLens() {
         synchronized(lock) { lens?.cancel() }
     }
 
     fun cancelEdit() {
         synchronized(lock) { edit?.cancel() }
+    }
+
+    fun cancelTap() {
+        synchronized(lock) { taps.toList().forEach { it.cancel() } }
     }
 
     fun cancelRetranslate() {
@@ -116,11 +132,14 @@ class JobCoordinator(private val scope: CoroutineScope) {
             install?.cancel()
             lens?.cancel()
             edit?.cancel()
+            taps.toList().forEach { it.cancel() }
         }
     }
 
     suspend fun joinAll() {
-        val jobs = synchronized(lock) { listOfNotNull(analysis, retranslate, accurate, install, lens, edit) }
+        val jobs = synchronized(lock) {
+            listOfNotNull(analysis, retranslate, accurate, install, lens, edit) + taps.toList()
+        }
         jobs.forEach { it.join() }
     }
 

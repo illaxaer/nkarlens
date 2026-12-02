@@ -49,6 +49,8 @@ sealed interface Drag {
  */
 data class FrameEditState(
     val active: Boolean = false,
+    /** Identity of the edit session; frame ids are only unique within it. */
+    val sessionId: Long = 0L,
     val imageWidth: Int = 0,
     val imageHeight: Int = 0,
     /** Пул строк сеанса: членство рамок живёт по центрам этих строк. */
@@ -82,8 +84,10 @@ object FrameEditSession {
         imageWidth: Int,
         imageHeight: Int,
         handleRadiusPx: Float,
+        sessionId: Long = 0L,
     ): FrameEditState = FrameEditState(
         active = true,
+        sessionId = sessionId,
         imageWidth = imageWidth,
         imageHeight = imageHeight,
         lines = lines,
@@ -153,6 +157,14 @@ object FrameEditSession {
 
     fun setBusy(state: FrameEditState, frameId: Int?): FrameEditState =
         state.copy(busyFrameId = frameId)
+
+    /** True while [sessionId] is the active edit session. */
+    fun isCurrentSession(state: FrameEditState, sessionId: Long): Boolean =
+        state.active && state.sessionId == sessionId
+
+    /** True while both the session and the busy frame are still current. */
+    fun isCurrentFrame(state: FrameEditState, sessionId: Long, frameId: Int): Boolean =
+        isCurrentSession(state, sessionId) && state.busyFrameId == frameId
 
     /** Предпросмотр состава: forced-строки или строки с центром внутри rect. */
     fun memberLines(state: FrameEditState, frameId: Int): List<OcrLine> {

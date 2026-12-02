@@ -118,6 +118,42 @@ class NkarlensViewModelConcurrencyTest {
     }
 
     @Test
+    fun clearJoinsAllOutstandingTapJobs() = runBlocking {
+        val scope = newScope()
+        val coordinator = JobCoordinator(scope)
+        val release = CompletableDeferred<Unit>()
+        val started = CountDownLatch(2)
+        val bodies = CountDownLatch(2)
+        val jobs = (1..2).map {
+            coordinator.launchTap {
+                started.countDown()
+                try {
+                    delay(60_000)
+                } finally {
+                    withContext(NonCancellable) { release.await() }
+                    bodies.countDown()
+                }
+            }
+        }
+        assertTrue("tap bodies never started", started.await(5, TimeUnit.SECONDS))
+
+        val joinStarted = CountDownLatch(1)
+        val clearJob = async(Dispatchers.IO) {
+            coordinator.clear()
+            joinStarted.countDown()
+            coordinator.joinAll()
+        }
+        assertTrue("clear()+joinAll() never started", joinStarted.await(5, TimeUnit.SECONDS))
+        assertTrue("joinAll() returned before tap bodies finished", !clearJob.isCompleted)
+
+        release.complete(Unit)
+        clearJob.await()
+        assertTrue("joinAll() must wait for every tap body", bodies.count == 0L)
+        assertTrue("clear() must cancel every tap job", jobs.all { it.isCancelled })
+        scope.cancel()
+    }
+
+    @Test
     fun isAnalyzingReflectsLaunchState() = runBlocking {
         val scope = newScope()
         val coordinator = JobCoordinator(scope)

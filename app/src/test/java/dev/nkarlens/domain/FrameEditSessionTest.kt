@@ -47,6 +47,25 @@ class FrameEditSessionTest {
         assertEquals(listOf(l1, l2, l3), state.lines)
     }
 
+    @Test
+    fun `start stores session id and rejects the same frame id from another session`() {
+        val l1 = line("alpha", 140, 140, 160, 160)
+        val state = FrameEditSession.start(
+            membership = mapOf(0 to listOf(l1)),
+            lines = listOf(l1),
+            imageWidth = w,
+            imageHeight = h,
+            handleRadiusPx = handle,
+            sessionId = 7L,
+        )
+
+        assertEquals(7L, state.sessionId)
+        assertTrue(FrameEditSession.isCurrentSession(state, 7L))
+        assertFalse(FrameEditSession.isCurrentSession(state, 8L))
+        assertFalse(FrameEditSession.isCurrentFrame(state, 8L, 0))
+        assertTrue(FrameEditSession.isCurrentFrame(FrameEditSession.setBusy(state, 0), 7L, 0))
+    }
+
     // 2
     @Test
     fun `tap selects frame`() {

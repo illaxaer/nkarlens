@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import org.junit.Assert.assertEquals
@@ -160,8 +161,18 @@ class NkarlensLensModeTest {
         @Volatile var ensureCount: Int = 0
         /** Records every carryTranslation() call as (normalizedText, translation). */
         val carryCalls: MutableList<Pair<String, String>> = mutableListOf()
-        override fun getState() = currentState
-        override fun setState(value: LensState) { currentState = value }
+        private var generation = 0L
+        override fun current() = currentState
+        override fun currentToken() = generation
+        override fun update(token: Long, transform: (LensState) -> LensState): Boolean =
+            synchronized(this) {
+                if (token != generation) {
+                    false
+                } else {
+                    currentState = transform(currentState)
+                    true
+                }
+            }
         override fun getBlockTranslator() = translator
         override suspend fun ensureTranslator() {
             ensureCount++
@@ -172,6 +183,18 @@ class NkarlensLensModeTest {
         }
     }
 
+    private fun CoroutineScope.translateAsync(
+        controller: LensTapController,
+        accessor: RecordingAccessor,
+        item: LensOverlayItem,
+        target: Language = Language.RU,
+    ): Job {
+        val token = accessor.currentToken()
+        return launch(Dispatchers.Default) {
+            controller.translate(item, target, token)
+        }
+    }
+
     @Test
     fun translateLensBlockSynchronouslyMarksBusy() {
         val scope = CoroutineScope(Dispatchers.Default + Job())
@@ -179,7 +202,7 @@ class NkarlensLensModeTest {
             initial = LensState(items = listOf(tapItem)),
             translator = null,
         )
-        val controller = LensTapController(accessor, Mutex(), scope)
+        val controller = LensTapController(accessor, Mutex())
 
         controller.markBusy(tapItem)
 
@@ -197,9 +220,9 @@ class NkarlensLensModeTest {
             initial = LensState(items = listOf(tapItem), translatingIds = setOf(tapItem.id)),
             translator = null,
         )
-        val controller = LensTapController(accessor, Mutex(), scope)
+        val controller = LensTapController(accessor, Mutex())
 
-        val job = controller.translateAsync(tapItem, Language.RU)
+        val job = translateAsync(controller, accessor, tapItem)
         job.join()
 
         assertFalse(
@@ -217,9 +240,9 @@ class NkarlensLensModeTest {
             initial = LensState(items = listOf(tapItem), translatingIds = setOf(tapItem.id)),
             translator = BlockTranslator(translator = fake),
         )
-        val controller = LensTapController(accessor, Mutex(), scope)
+        val controller = LensTapController(accessor, Mutex())
 
-        val job = controller.translateAsync(tapItem, Language.RU)
+        val job = translateAsync(controller, accessor, tapItem)
         job.join()
 
         assertEquals("Привет", accessor.currentState.items.single().translatedText)
@@ -244,13 +267,13 @@ class NkarlensLensModeTest {
             initial = LensState(items = listOf(tapItem)),
             translator = BlockTranslator(translator = fake),
         )
-        val controller = LensTapController(accessor, Mutex(), scope)
+        val controller = LensTapController(accessor, Mutex())
 
         // markBusy is the synchronous <100ms contract.
         controller.markBusy(tapItem)
         assertTrue(accessor.currentState.translatingIds.contains(tapItem.id))
 
-        val job = controller.translateAsync(tapItem, Language.RU)
+        val job = translateAsync(controller, accessor, tapItem)
         assertTrue(
             "translator body never started",
             started.await(5, TimeUnit.SECONDS),
@@ -294,19 +317,19 @@ class NkarlensLensModeTest {
             initial = LensState(items = listOf(tapItem, secondItem)),
             translator = BlockTranslator(translator = fake),
         )
-        val controller = LensTapController(accessor, sharedMutex, scope)
+        val controller = LensTapController(accessor, sharedMutex)
 
         controller.markBusy(tapItem)
         controller.markBusy(secondItem)
         assertEquals(setOf(tapItem.id, secondItem.id), accessor.currentState.translatingIds)
 
-        val jobA = controller.translateAsync(tapItem, Language.RU)
+        val jobA = translateAsync(controller, accessor, tapItem)
         assertTrue(firstStarted.await(5, TimeUnit.SECONDS))
 
         // Mutex serializes: jobB queues behind jobA. markBusy has already placed
         // both ids into translatingIds, so both are visibly "busy" before any
         // translation body runs — that's the <100ms tap-response guarantee.
-        val jobB = controller.translateAsync(secondItem, Language.RU)
+        val jobB = translateAsync(controller, accessor, secondItem)
         assertTrue(
             "both ids must stay in translatingIds while any translation is in flight",
             accessor.currentState.translatingIds.contains(tapItem.id) &&
@@ -337,9 +360,9 @@ class NkarlensLensModeTest {
             initial = LensState(items = listOf(tapItem), translatingIds = setOf(tapItem.id)),
             translator = BlockTranslator(translator = FakeTranslator { "Привет" }),
         )
-        val controller = LensTapController(accessor, Mutex(), scope)
+        val controller = LensTapController(accessor, Mutex())
 
-        val job = controller.translateAsync(tapItem, Language.RU)
+        val job = translateAsync(controller, accessor, tapItem)
         job.join()
 
         assertTrue(
@@ -361,9 +384,9 @@ class NkarlensLensModeTest {
             // simulate the VM's ensureTranslator populating the blockTranslator
             accessor.translator = BlockTranslator(translator = fake)
         }
-        val controller = LensTapController(accessor, Mutex(), scope)
+        val controller = LensTapController(accessor, Mutex())
 
-        val job = controller.translateAsync(tapItem, Language.RU)
+        val job = translateAsync(controller, accessor, tapItem)
         job.join()
 
         assertEquals(
@@ -386,9 +409,9 @@ class NkarlensLensModeTest {
                 throw IllegalStateException("NMT exploded")
             }),
         )
-        val controller = LensTapController(accessor, Mutex(), scope)
+        val controller = LensTapController(accessor, Mutex())
 
-        val job = controller.translateAsync(tapItem, Language.RU)
+        val job = translateAsync(controller, accessor, tapItem)
         // Job must complete normally — the controller catches and logs the exception.
         job.join()
         assertFalse(
@@ -407,9 +430,9 @@ class NkarlensLensModeTest {
             translator = null,
             ensureAction = { throw RuntimeException("engine init failed") },
         )
-        val controller = LensTapController(accessor, Mutex(), scope)
+        val controller = LensTapController(accessor, Mutex())
 
-        val job = controller.translateAsync(tapItem, Language.RU)
+        val job = translateAsync(controller, accessor, tapItem)
         job.join()
         assertFalse(
             "a failed ensure must still clear the busy id",
@@ -453,9 +476,9 @@ class NkarlensLensModeTest {
             initial = LensState(items = listOf(longTapItem), translatingIds = setOf(longTapItem.id)),
             translator = BlockTranslator(translator = fake),
         )
-        val controller = LensTapController(accessor, Mutex(), scope)
+        val controller = LensTapController(accessor, Mutex())
 
-        val job = controller.translateAsync(longTapItem, Language.RU)
+        val job = translateAsync(controller, accessor, longTapItem)
         assertTrue("translator body never started", started.await(5, TimeUnit.SECONDS))
 
         // Simulate a frame rebuild with OCR wobble: same id, 1-char-different
@@ -502,9 +525,9 @@ class NkarlensLensModeTest {
             initial = LensState(items = listOf(longTapItem), translatingIds = setOf(longTapItem.id)),
             translator = BlockTranslator(translator = fake),
         )
-        val controller = LensTapController(accessor, Mutex(), scope)
+        val controller = LensTapController(accessor, Mutex())
 
-        val job = controller.translateAsync(longTapItem, Language.RU)
+        val job = translateAsync(controller, accessor, longTapItem)
         assertTrue("translator body never started", started.await(5, TimeUnit.SECONDS))
 
         // Completely different text at the same id (similarity well below 0.78).

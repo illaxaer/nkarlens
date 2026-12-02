@@ -7,10 +7,7 @@ import dev.nkarlens.domain.Language
 import dev.nkarlens.text.TextNormalizer
 import dev.nkarlens.translate.BlockTranslator
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -21,10 +18,15 @@ import kotlinx.coroutines.withContext
  * Two-phase contract:
  *  1. [markBusy] — synchronous; adds the id to [LensState.translatingIds] on the caller
  *     thread so the busy indicator renders within the same frame as the tap (< 100 ms).
- *  2. [translateAsync] — launches background work; first calls [StateAccessor.ensureTranslator]
- *     so a cold Lens start can still pull up the NMT engine, then under [engineMutex] invokes
+ *     It returns the generation token that the caller must pass to [translate].
+ *  2. [translate] — suspending; first calls [StateAccessor.ensureTranslator] so a cold
+ *     Lens start can still pull up the NMT engine, then under [engineMutex] invokes
  *     [BlockTranslator.translate] and [LensStateBuilder.applyTranslation].
  *     If the translator is missing after ensure the id is cleared.
+ *
+ * All state writes are gated by the token from [markBusy]. A newer lens request
+ * (live frame, capture, or another tap) invalidates it, so this job cannot clear
+ * the new request's busy state or attach a stale translation.
  *
  * Exception policy: any non-cancellation failure clears the id and is logged (tag "LENS")
  * so the block never gets stuck showing "переводится…".
@@ -38,11 +40,11 @@ import kotlinx.coroutines.withContext
 class LensTapController(
     private val state: StateAccessor,
     private val engineMutex: Mutex,
-    private val scope: CoroutineScope,
 ) {
     interface StateAccessor {
-        fun getState(): LensState
-        fun setState(value: LensState)
+        fun current(): LensState
+        fun currentToken(): Long
+        fun update(token: Long, transform: (LensState) -> LensState): Boolean
         fun getBlockTranslator(): BlockTranslator?
         /** Cold-start the translator if it hasn't been loaded yet. Safe to call repeatedly. */
         suspend fun ensureTranslator()
@@ -50,23 +52,25 @@ class LensTapController(
         fun carryTranslation(normalizedText: String, translation: String) {}
     }
 
-    fun markBusy(item: LensOverlayItem) {
-        state.setState(LensStateBuilder.markTranslating(state.getState(), item.id))
+    fun markBusy(item: LensOverlayItem): Long {
+        val token = state.currentToken()
+        state.update(token) { LensStateBuilder.markTranslating(it, item.id) }
+        return token
     }
 
-    fun translateAsync(item: LensOverlayItem, target: Language): Job = scope.launch {
+    suspend fun translate(item: LensOverlayItem, target: Language, token: Long) {
         // Capture the expected text key at the time of the tap. When the frame rebuilds
         // before the translation returns, the item at the same positional id may now carry
         // different text — in that case we must NOT attach the stale translation to it.
         val expectedKey = TextNormalizer.toSingleLine(item.originalText)
         try {
-            // Ensure the translator is loaded before lookinging it up. The VM's ensureTranslator
+            // Ensure the translator is loaded before looking it up. The VM's ensureTranslator
             // handles its own mutex; we call it outside engineMutex.withLock to avoid nesting.
             state.ensureTranslator()
             val translator = state.getBlockTranslator()
             if (translator == null) {
-                state.setState(LensStateBuilder.clearTranslating(state.getState(), item.id))
-                return@launch
+                state.update(token) { LensStateBuilder.clearTranslating(it, item.id) }
+                return
             }
             val translated = withContext(Dispatchers.Default) {
                 engineMutex.withLock {
@@ -86,7 +90,7 @@ class LensTapController(
             // (same content, a few case/substitution diffs) we APPLY the translation
             // and carry it under the NEW key so the next frame re-attaches. Dissimilar
             // text still discards: applying would show a translation for the wrong text.
-            val current = state.getState()
+            val current = state.current()
             val currentItem = current.items.firstOrNull { it.id == item.id }
             val currentKey = currentItem?.let { TextNormalizer.toSingleLine(it.originalText) }
             if (currentKey != expectedKey) {
@@ -94,28 +98,27 @@ class LensTapController(
                 if (!similar) {
                     // Text at this position changed while translation was in flight.
                     // Discard the result — applying it would show a translation for the wrong text.
-                    state.setState(LensStateBuilder.clearTranslating(current, item.id))
+                    state.update(token) { LensStateBuilder.clearTranslating(it, item.id) }
                     AppLog.i("LENS", "tap result discarded: text changed at id=${item.id} " +
                         "(expected '${expectedKey.take(20)}', got '${currentKey?.take(20)}')")
-                    return@launch
+                    return
                 }
                 // Similar text: apply and carry under the new (current) key.
-                state.setState(LensStateBuilder.applyTranslation(current, translated))
-                state.carryTranslation(currentKey!!, translated.translation)
-                return@launch
+                if (state.update(token) { LensStateBuilder.applyTranslation(it, translated) }) {
+                    state.carryTranslation(currentKey!!, translated.translation)
+                }
+                return
             }
-            state.setState(LensStateBuilder.applyTranslation(current, translated))
-            // F3: record in carry so the translation survives the next frame rebuild.
-            state.carryTranslation(
-                TextNormalizer.toSingleLine(item.originalText),
-                translated.translation,
-            )
+            if (state.update(token) { LensStateBuilder.applyTranslation(it, translated) }) {
+                // F3: record in carry so the translation survives the next frame rebuild.
+                state.carryTranslation(expectedKey, translated.translation)
+            }
         } catch (e: CancellationException) {
-            state.setState(LensStateBuilder.clearTranslating(state.getState(), item.id))
+            state.update(token) { LensStateBuilder.clearTranslating(it, item.id) }
             throw e
         } catch (e: Exception) {
             // Any failure from the translator or mutex must not leave the block stuck as busy.
-            state.setState(LensStateBuilder.clearTranslating(state.getState(), item.id))
+            state.update(token) { LensStateBuilder.clearTranslating(it, item.id) }
             AppLog.e("LENS", "tap translate failed id=${item.id}", e)
         }
     }

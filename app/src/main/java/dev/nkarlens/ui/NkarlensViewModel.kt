@@ -119,6 +119,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     // next edit session starts from — the stale `ocrResult` is never used for it.
     private val _editState = MutableStateFlow(FrameEditState())
     val editState: StateFlow<FrameEditState> = _editState.asStateFlow()
+    private var nextEditSessionId = 0L
     private val blockMembership = mutableMapOf<Int, List<OcrLine>>()
 
     // Final review C2: forced (re-recognized) line sets per block id, kept
@@ -362,7 +363,6 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 // Device finding 2: emit recognized blocks immediately with
                 // per-block «переводится…» — frames are visible while the
                 // translation runs, each card flips on its own result.
-                val target = _state.value?.language ?: Language.RU
                 val pending = synchronized(blockInputs) { blockInputs.toList() }
                 update {
                     copy(
@@ -400,6 +400,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     val progressScope = this
                     try {
                         ensureTranslator()
+                        // Read the language inside the job: setLanguage() may
+                        // have changed it while OCR was running.
+                        val target = _state.value?.language ?: Language.RU
                         val inputsToTranslate = synchronized(blockInputs) { blockInputs.toList() }
                         val started = System.currentTimeMillis()
                         for (input in inputsToTranslate) {
@@ -512,10 +515,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     fun setLanguage(language: Language) {
         if (_state.value?.language == language) return
         update { copy(language = language) }
-        when {
-            jobs.isAnalyzing -> Unit // analyze() reads the language after OCR
-            synchronized(blockInputs) { blockInputs.isNotEmpty() } -> retranslate()
-        }
+        // Even while analysis is running, restart translation now: the inline
+        // retranslate inside analyze() reads the target only after OCR, and a
+        // later pass would otherwise leave the UI on the old language.
+        if (synchronized(blockInputs) { blockInputs.isNotEmpty() }) retranslate()
     }
 
     fun toggleExpanded(id: Int) {
@@ -575,6 +578,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             imageWidth = bitmap.width,
             imageHeight = bitmap.height,
             handleRadiusPx = handleRadiusPx,
+            sessionId = ++nextEditSessionId,
         )
         update { copy(editActive = true) }
     }
@@ -619,10 +623,18 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         val top = frame.rect.top.coerceIn(0, snapshot.height - 1)
         val right = frame.rect.right.coerceIn(left + 1, snapshot.width)
         val bottom = frame.rect.bottom.coerceIn(top + 1, snapshot.height)
-        _editState.value = FrameEditSession.setBusy(session, frameId)
+        val sessionId = session.sessionId
         jobs.launchEdit {
             val bitmap = handle.acquire() ?: return@launchEdit
             try {
+                // The job may start after the user left this session or after
+                // another frame became busy. Do not set busy in that case.
+                if (!FrameEditSession.isCurrentSession(_editState.value, sessionId) ||
+                    _editState.value.busyFrameId != null
+                ) {
+                    return@launchEdit
+                }
+                _editState.value = FrameEditSession.setBusy(_editState.value, frameId)
                 val full = left == 0 && top == 0 && right == bitmap.width && bottom == bitmap.height
                 val crop = if (full) {
                     bitmap
@@ -651,7 +663,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     // while recognize was running, the job's result belongs to
                     // a dead session — drop it instead of forcing lines into
                     // whatever session the state now holds.
-                    if (_editState.value.busyFrameId == frameId) {
+                    if (FrameEditSession.isCurrentFrame(_editState.value, sessionId, frameId)) {
                         _editState.value =
                             FrameEditSession.replaceLines(_editState.value, frameId, offsetLines)
                         AppLog.i(
@@ -679,7 +691,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             } finally {
                 // Orphan guard (final review I1): a cancelled job must not
                 // clear the busy flag of a NEW session's recognition.
-                if (_editState.value.busyFrameId == frameId) {
+                if (FrameEditSession.isCurrentFrame(_editState.value, sessionId, frameId)) {
                     _editState.value = FrameEditSession.setBusy(_editState.value, null)
                 }
                 handle.release()
@@ -1227,21 +1239,27 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         if (item.id in lensStateWriter.current().translatingIds) return
         // Lazy-init the tap controller so the testable LensTapController seam is reused.
         val controller = lensTapController
-            ?: LensTapController(lensStateAccessor, engineMutex, viewModelScope).also {
+            ?: LensTapController(lensStateAccessor, engineMutex).also {
                 lensTapController = it
             }
         // Synchronous busy flip (the <100 ms guarantee): StateFlow emit on the caller thread.
-        controller.markBusy(item)
-        // Background translation: launches a coroutine that picks up the current translator
-        // under the same engineMutex the photo/list flow uses.
-        controller.translateAsync(item, _state.value?.language ?: Language.RU)
+        val token = controller.markBusy(item)
+        val target = _state.value?.language ?: Language.RU
+        // Background translation: the coordinator owns the job and joins it on clear.
+        jobs.launchTap {
+            controller.translate(item, target, token)
+        }
     }
 
     private var lensTapController: LensTapController? = null
 
     private val lensStateAccessor = object : LensTapController.StateAccessor {
-        override fun getState(): LensState = lensStateWriter.current()
-        override fun setState(value: LensState) { lensStateWriter.setCurrent(value) }
+        override fun current(): LensState = lensStateWriter.current()
+        override fun currentToken(): Long = lensStateWriter.currentToken()
+        override fun update(
+            token: Long,
+            transform: (LensState) -> LensState,
+        ): Boolean = lensStateWriter.update(token, transform)
         override fun getBlockTranslator(): BlockTranslator? = blockTranslator
         override suspend fun ensureTranslator() {
             // Reuses the VM's own ensureTranslator — same mutex discipline the photo flow uses.
@@ -1422,13 +1440,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         engineMutex.withLock {
             if (jobs.isCleared) return@withLock
             if (translatorChecked) return@withLock
-            translatorChecked = true
             val root = ModelLocator.nmtRoot(app)
             ModelLocator.cleanupStaleArtifacts(root)
             availableTargets = ModelLocator.availableTargets(root)
             if (availableTargets.isEmpty()) {
                 translator = null
                 blockTranslator = liveBlockTranslator(null)
+                translatorChecked = true
                 return@withLock
             }
             var created: Translator? = null
@@ -1440,6 +1458,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 if (!jobs.isCleared) {
                     blockTranslator = liveBlockTranslator(created)
                     translator = created
+                    translatorChecked = true
                     published = true
                 }
             } finally {
