@@ -1507,7 +1507,12 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     private fun safeNormalizer(): SafeNormalizer? {
         if (!normalizerPrefs.enabled) return null
         val oracle = wordOracle ?: return null
-        return SafeNormalizer(oracle, oracle.excluded, normalizerPrefs.enabledCategories())
+        return SafeNormalizer(
+            oracle,
+            oracle.excluded,
+            normalizerPrefs.enabledCategories(),
+            protected = oracle,
+        )
     }
 
     /**

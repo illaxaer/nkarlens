@@ -21,14 +21,15 @@ data class Result(
  * the golden corpus proved safe: a dropped leading/trailing letter, look-alike
  * Armenian letters, and typos in a small list of formal/service words.
  *
- * All words are checked against [oracle] first, so anything already valid is
- * left alone. Proper nouns, ALL-CAPS tokens, numbers, Latin text and very short
- * tokens are never touched.
+ * All words are checked against [oracle] and [protected] first, so anything
+ * already valid is left alone. Proper nouns, ALL-CAPS tokens, numbers, Latin
+ * text and very short tokens are never touched.
  */
 class SafeNormalizer(
     private val oracle: WordOracle,
     exclude: Set<String> = emptySet(),
     private val enabled: Set<Category> = Category.values().toSet(),
+    private val protected: ProtectedWords? = null,
 ) {
     private val excluded = exclude.mapTo(HashSet()) { it.lowercase() }
 
@@ -85,6 +86,7 @@ class SafeNormalizer(
 
         val lower = core.lowercase()
         if (lower in excluded) return null
+        if (protected?.contains(lower) == true) return null
         if (oracle.isValid(lower)) return null
         if (isLineFragment(core, lineIndex, tokenIndex, tokensByLine)) return null
 

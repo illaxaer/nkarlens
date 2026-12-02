@@ -140,4 +140,35 @@ class SafeNormalizerTest {
             result.corrections,
         )
     }
+
+    private class FakeProtected(private val words: Set<String>) : ProtectedWords {
+        override fun contains(word: String): Boolean = word.lowercase() in words
+    }
+
+    @Test
+    fun `protected valid inflections are not corrected`() {
+        val oracle = FakeOracle(
+            oov = setOf("ագռավներ", "ադամ", "խտին", "բրենդ"),
+            frequencies = mapOf("ագռավների" to 5, "ադամն" to 4, "ախտին" to 2, "բրենդ" to 3),
+        )
+        val normalizer = SafeNormalizer(
+            oracle,
+            protected = FakeProtected(setOf("ագռավներ", "ադամ", "խտին", "բրենդ")),
+        )
+        for (word in listOf("ագռավներ", "ադամ", "խտին", "բրենդ")) {
+            val result = normalizer.normalize(word)
+            assertEquals(word, result.text)
+            assertTrue("no corrections for $word", result.corrections.isEmpty())
+        }
+    }
+
+    @Test
+    fun `without protection a valid inflection would be corrected`() {
+        val oracle = FakeOracle(
+            oov = setOf("ագռավներ"),
+            frequencies = mapOf("ագռավների" to 5),
+        )
+        val normalizer = SafeNormalizer(oracle)
+        assertEquals("ագռավների", normalizer.normalize("ագռավներ").text)
+    }
 }

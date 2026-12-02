@@ -15,7 +15,8 @@ class AssetWordOracle(
     bloom: InputStream,
     freq: InputStream,
     exclude: InputStream,
-) : WordOracle {
+    private val protectedWords: ProtectedWords? = null,
+) : WordOracle, ProtectedWords {
 
     private val bits: ByteArray
     private val mBits: Int
@@ -63,6 +64,9 @@ class AssetWordOracle(
     fun isExcluded(word: String): Boolean =
         word.lowercase(Locale.ROOT) in excluded
 
+    override fun contains(word: String): Boolean =
+        protectedWords?.contains(word) ?: false
+
     private fun fnv1a64(value: String): Long {
         var h = FNV_OFFSET
         for (b in value.toByteArray(Charsets.UTF_8)) {
@@ -103,10 +107,20 @@ class AssetWordOracle(
 
         fun fromAssets(context: Context): AssetWordOracle {
             val assets = context.assets
+            val protectedWords = CompositeProtectedWords.fromAssets(
+                assets,
+                listOf(
+                    "spell/protected_edge.bin",
+                    "spell/protected_homoglyph.bin",
+                    "spell/protected_service.bin",
+                    "spell/protected_brands.bin",
+                    "spell/protected_names.bin",
+                ),
+            )
             return assets.open("spell/forms.bloom").use { bloom ->
                 assets.open("spell/freq.tsv.gz").use { freq ->
                     assets.open("spell/exclude.txt").use { exclude ->
-                        AssetWordOracle(bloom, freq, exclude)
+                        AssetWordOracle(bloom, freq, exclude, protectedWords)
                     }
                 }
             }
