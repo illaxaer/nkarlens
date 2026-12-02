@@ -33,6 +33,38 @@ class AssetWordOracleTest {
     }
 
     @Test
+    fun `plain frequency stream is accepted`() {
+        val plain = AssetWordOracle(
+            bloom = bloomStream(bloomWords),
+            freq = ByteArrayInputStream("ըմպելիք\t26\n".toByteArray()),
+            exclude = ByteArrayInputStream(ByteArray(0)),
+        )
+        assertEquals(26, plain.frequency("ըմպելիք"))
+    }
+
+    @Test
+    fun `exact forms take precedence over bloom false positives`() {
+        val bloomOnly = AssetWordOracle(
+            bloom = bloomStream(bloomWords + "լավոնական"),
+            freq = gzip(""),
+            exclude = ByteArrayInputStream(ByteArray(0)),
+        )
+        assertTrue(bloomOnly.isValid("լավոնական"))
+
+        val exact = object : ProtectedWords {
+            override fun contains(word: String): Boolean = word == "ըմպելիք"
+        }
+        val withExact = AssetWordOracle(
+            bloom = bloomStream(bloomWords + "լավոնական"),
+            freq = gzip(""),
+            exclude = ByteArrayInputStream(ByteArray(0)),
+            exactWords = exact,
+        )
+        assertTrue(withExact.isValid("ըմպելիք"))
+        assertFalse(withExact.isValid("լավոնական"))
+    }
+
+    @Test
     fun `frequency returns tetrak count`() {
         assertEquals(26, oracle.frequency("ըմպելիք"))
         assertEquals(0, oracle.frequency("անհայտ"))

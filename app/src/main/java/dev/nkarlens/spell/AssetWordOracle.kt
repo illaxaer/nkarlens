@@ -2,6 +2,8 @@ package dev.nkarlens.spell
 
 import android.content.Context
 import java.io.BufferedReader
+import java.io.ByteArrayInputStream
+import java.io.FileNotFoundException
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.util.Locale
@@ -16,6 +18,7 @@ class AssetWordOracle(
     freq: InputStream,
     exclude: InputStream,
     private val protectedWords: ProtectedWords? = null,
+    private val exactWords: ProtectedWords? = null,
 ) : WordOracle, ProtectedWords {
 
     private val bits: ByteArray
@@ -49,6 +52,7 @@ class AssetWordOracle(
     override fun isValid(word: String): Boolean {
         val lower = word.lowercase(Locale.ROOT)
         if (lower.isEmpty()) return false
+        exactWords?.let { return it.contains(lower) }
         val h1 = fnv1a64(lower)
         val h2 = h1 * SPLITMIX
         for (i in 0 until k) {
@@ -76,19 +80,23 @@ class AssetWordOracle(
         return h
     }
 
-    private fun readFrequencies(stream: InputStream): Map<String, Int> =
-        GZIPInputStream(stream).use { gzip ->
-            BufferedReader(InputStreamReader(gzip, Charsets.UTF_8)).useLines { lines ->
-                buildMap {
-                    for (line in lines) {
-                        val tab = line.indexOf('\t')
-                        if (tab <= 0) continue
-                        val count = line.substring(tab + 1).toIntOrNull() ?: continue
-                        put(line.substring(0, tab).lowercase(Locale.ROOT), count)
-                    }
+    private fun readFrequencies(stream: InputStream): Map<String, Int> {
+        val bytes = stream.readBytes()
+        val gzipped = bytes.size >= 2 &&
+            bytes[0].toInt() and 0xFF == 0x1F &&
+            bytes[1].toInt() and 0xFF == 0x8B
+        val input = if (gzipped) GZIPInputStream(ByteArrayInputStream(bytes)) else ByteArrayInputStream(bytes)
+        return BufferedReader(InputStreamReader(input, Charsets.UTF_8)).useLines { lines ->
+            buildMap {
+                for (line in lines) {
+                    val tab = line.indexOf('\t')
+                    if (tab <= 0) continue
+                    val count = line.substring(tab + 1).toIntOrNull() ?: continue
+                    put(line.substring(0, tab).lowercase(Locale.ROOT), count)
                 }
             }
         }
+    }
 
     private fun readExcluded(stream: InputStream): Set<String> =
         BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).useLines { lines ->
@@ -117,10 +125,21 @@ class AssetWordOracle(
                     "spell/protected_names.bin",
                 ),
             )
+            // AAPT2 transparently unpacks assets ending in .gz and drops the
+            // suffix, so the packaged file is spell/freq.tsv; keep the .gz
+            // fallback for other packaging paths.
+            val freqStream = try {
+                assets.open("spell/freq.tsv")
+            } catch (_: FileNotFoundException) {
+                assets.open("spell/freq.tsv.gz")
+            }
+            val exactWords = runCatching {
+                FrontCodedWords.fromAsset(assets, "spell/forms.bin")
+            }.getOrNull()
             return assets.open("spell/forms.bloom").use { bloom ->
-                assets.open("spell/freq.tsv.gz").use { freq ->
+                freqStream.use { freq ->
                     assets.open("spell/exclude.txt").use { exclude ->
-                        AssetWordOracle(bloom, freq, exclude, protectedWords)
+                        AssetWordOracle(bloom, freq, exclude, protectedWords, exactWords)
                     }
                 }
             }

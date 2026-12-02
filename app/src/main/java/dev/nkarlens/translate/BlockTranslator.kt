@@ -1,5 +1,6 @@
 package dev.nkarlens.translate
 
+import dev.nkarlens.common.AppLog
 import dev.nkarlens.domain.BlockStrategy
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.TranslatedBlock
@@ -102,6 +103,14 @@ class BlockTranslator(
         val input = correction?.text ?: normalized
         val correctionCount = correction?.corrections?.size ?: 0
         val correctedText = input.takeIf { correctionCount > 0 }
+        if (correctionCount > 0) {
+            AppLog.i(
+                "SPELL",
+                "$id: " + correction!!.corrections.joinToString {
+                    "${it.original}→${it.corrected} (${it.category})"
+                },
+            )
+        }
 
         val parse = parser.parse(input, receiptContext)
         val detailed = SentenceSplitter.splitDetailed(input)
