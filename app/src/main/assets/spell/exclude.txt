@@ -1,0 +1,2 @@
+# Known brand/proper-noun tokens the safe normalizer must never correct.
+# One lowercase token per line. Empty by default.
