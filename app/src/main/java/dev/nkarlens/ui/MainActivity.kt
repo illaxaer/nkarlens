@@ -61,7 +61,6 @@ class MainActivity : AppCompatActivity() {
     private var selectedBlockText: String? = null
     private var selectedBlockId: Int? = null
     private var latinShown = false
-    private var lastBlocks: List<TranslatedBlock> = emptyList()
     private lateinit var editBackCallback: OnBackPressedCallback
 
     private val takePicture = registerForActivityResult(
@@ -142,10 +141,8 @@ class MainActivity : AppCompatActivity() {
         binding.blocksList.layoutManager = LinearLayoutManager(this)
         binding.blocksList.adapter = adapter
 
-        binding.photoBox.onBlockTap = { id ->
-            viewModel.selectBlock(id)
-            if (id != null) scrollToBlock(id)
-        }
+        binding.photoBox.onBlockTap = { _ -> openPhotoViewer() }
+        binding.previewExpand.setOnClickListener { openPhotoViewer() }
 
         binding.editFrames.setOnClickListener { viewModel.setEditMode(true) }
 
@@ -498,7 +495,6 @@ class MainActivity : AppCompatActivity() {
                 NumberedBlock(index + 1, block)
             }
         )
-        lastBlocks = state.blocks
         renderAppBar(state)
 
 
@@ -606,12 +602,8 @@ class MainActivity : AppCompatActivity() {
         AppLog.Level.ERROR -> android.util.Log.ERROR
     }
 
-    private fun scrollToBlock(id: Int) {
-        val position = lastBlocks.indexOfFirst { it.id == id }
-        if (position >= 0) {
-            (binding.blocksList.layoutManager as LinearLayoutManager)
-                .smoothScrollToPosition(binding.blocksList, null, position)
-        }
+    private fun openPhotoViewer() {
+        viewModel.state.value?.image?.let { PhotoViewerDialog.show(this, it) }
     }
 
     private fun openCamera() {

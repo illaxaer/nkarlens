@@ -30,6 +30,17 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:contentDescription="@string/photo_content_desc" />
+
+            <ImageButton
+                android:id="@+id/previewExpand"
+                style="@style/Widget.Nkarlens.IconButton"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="bottom|end"
+                android:layout_margin="8dp"
+                android:background="@drawable/bg_round_icon_button"
+                android:contentDescription="@string/preview_expand_desc"
+                android:src="@drawable/ic_search" />
         </FrameLayout>
 
         <LinearLayout
