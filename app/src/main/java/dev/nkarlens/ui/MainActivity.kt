@@ -464,6 +464,8 @@ class MainActivity : AppCompatActivity() {
                 (!state.busy || state.translatingIds.isNotEmpty())
         binding.takePhoto.isEnabled = !state.busy
         binding.pickGallery.isEnabled = !state.busy
+        binding.emptyTakePhoto.isEnabled = !state.busy
+        binding.emptyPickGallery.isEnabled = !state.busy
 
         val empty = state.image == null
         binding.emptyPhotoCard.visibility = if (empty) View.VISIBLE else View.GONE
