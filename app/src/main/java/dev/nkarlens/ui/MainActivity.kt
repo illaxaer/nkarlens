@@ -173,6 +173,7 @@ class MainActivity : AppCompatActivity() {
         binding.modeFull.setOnClickListener { exitLens() }
         binding.modeLens.setOnClickListener { enterLens() }
         binding.menuButton.setOnClickListener { showOverflowMenu(it) }
+        binding.lensLanguage.setOnClickListener { showLensLanguageMenu() }
 
         binding.copyAll.setOnClickListener { copyText(viewModel.buildShareText()) }
         binding.shareAll.setOnClickListener { shareText(viewModel.buildShareText()) }
@@ -285,7 +286,38 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.lensEvents.collect { event ->
+                    if (event is LensEvent.ModelMissing) {
+                        binding.lensMessageBar.show(
+                            getString(R.string.model_missing_short),
+                            getString(R.string.install),
+                        ) { launchModelPicker() }
+                    }
+                }
+            }
+        }
+
         viewModel.state.observe(this) { render(it) }
+    }
+
+    private fun showLensLanguageMenu() {
+        val popup = PopupMenu(this, binding.lensLanguage)
+        popup.menuInflater.inflate(R.menu.menu_lens_language, popup.menu)
+        val current = viewModel.state.value?.language ?: Language.RU
+        popup.menu.findItem(
+            if (current == Language.RU) R.id.action_lens_ru else R.id.action_lens_en,
+        ).isChecked = true
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                R.id.action_lens_ru -> viewModel.setLanguage(Language.RU)
+                R.id.action_lens_en -> viewModel.setLanguage(Language.EN)
+                else -> return@setOnMenuItemClickListener false
+            }
+            true
+        }
+        popup.show()
     }
 
     private fun showOverflowMenu(anchor: View) {
@@ -566,9 +598,12 @@ class MainActivity : AppCompatActivity() {
         setSegment(binding.languageRu, state.language == Language.RU, text, muted)
         setSegment(binding.languageEn, state.language == Language.EN, text, muted)
 
-        binding.lensLanguage.setText(
-            if (state.language == Language.EN) R.string.lens_language_en else R.string.lens_language_ru,
+        val lensLanguage = getString(
+            if (state.language == Language.RU) R.string.lens_language_ru else R.string.lens_language_en,
         )
+        binding.lensLanguage.text = lensLanguage
+        binding.lensLanguage.contentDescription =
+            getString(R.string.lens_language_desc, lensLanguage)
     }
 
     private fun setSegment(

@@ -13,6 +13,14 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** Result of one tap-to-translate attempt, reported so the ViewModel can surface the install bar. */
+enum class TapOutcome {
+    APPLIED,
+    MISSING_TRANSLATOR,
+    DISCARDED,
+    FAILED,
+}
+
 /**
  * Orchestrates tap-to-translate for Lens. JVM-testable: no Android dependency.
  *
@@ -47,6 +55,8 @@ class LensTapController(
         fun currentToken(): Long
         fun update(token: Long, transform: (LensState) -> LensState): Boolean
         fun getBlockTranslator(): BlockTranslator?
+        /** Whether the loaded translator has a healthy model for [target]. */
+        fun isTranslationAvailable(target: Language): Boolean
         /** Cold-start the translator if it hasn't been loaded yet. Safe to call repeatedly. */
         suspend fun ensureTranslator()
         /** F3: record a completed translation in the carry map (key = normalized text). */
@@ -59,7 +69,7 @@ class LensTapController(
         return token
     }
 
-    suspend fun translate(item: LensOverlayItem, target: Language, token: Long) {
+    suspend fun translate(item: LensOverlayItem, target: Language, token: Long): TapOutcome {
         // Capture the expected text key at the time of the tap. When the frame rebuilds
         // before the translation returns, the item at the same positional id may now carry
         // different text — in that case we must NOT attach the stale translation to it.
@@ -69,9 +79,9 @@ class LensTapController(
             // handles its own mutex; we call it outside engineMutex.withLock to avoid nesting.
             state.ensureTranslator()
             val translator = state.getBlockTranslator()
-            if (translator == null) {
+            if (!state.isTranslationAvailable(target) || translator == null) {
                 state.update(token) { LensStateBuilder.clearTranslating(it, item.id) }
-                return
+                return TapOutcome.MISSING_TRANSLATOR
             }
             val translated = withContext(Dispatchers.Default) {
                 engineMutex.withLock {
@@ -102,18 +112,21 @@ class LensTapController(
                     state.update(token) { LensStateBuilder.clearTranslating(it, item.id) }
                     AppLog.i("LENS", "tap result discarded: text changed at id=${item.id} " +
                         "(expected '${expectedKey.take(20)}', got '${currentKey?.take(20)}')")
-                    return
+                    return TapOutcome.DISCARDED
                 }
                 // Similar text: apply and carry under the new (current) key.
-                if (state.update(token) { LensStateBuilder.applyTranslation(it, translated) }) {
+                val applied = state.update(token) { LensStateBuilder.applyTranslation(it, translated) }
+                if (applied) {
                     state.carryTranslation(currentKey!!, translated)
                 }
-                return
+                return if (applied) TapOutcome.APPLIED else TapOutcome.DISCARDED
             }
-            if (state.update(token) { LensStateBuilder.applyTranslation(it, translated) }) {
+            val applied = state.update(token) { LensStateBuilder.applyTranslation(it, translated) }
+            if (applied) {
                 // F3: record in carry so the translation survives the next frame rebuild.
                 state.carryTranslation(expectedKey, translated)
             }
+            return if (applied) TapOutcome.APPLIED else TapOutcome.DISCARDED
         } catch (e: CancellationException) {
             state.update(token) { LensStateBuilder.clearTranslating(it, item.id) }
             throw e
@@ -121,6 +134,7 @@ class LensTapController(
             // Any failure from the translator or mutex must not leave the block stuck as busy.
             state.update(token) { LensStateBuilder.clearTranslating(it, item.id) }
             AppLog.e("LENS", "tap translate failed id=${item.id}", e)
+            return TapOutcome.FAILED
         }
     }
 }

@@ -342,6 +342,24 @@ class NkarlensViewModelConcurrencyTest {
     }
 
     @Test
+    fun cancelTapCancelsInFlightTaps() = runBlocking {
+        val scope = newScope()
+        val coordinator = JobCoordinator(scope)
+        val started = CountDownLatch(1)
+        val job = coordinator.launchTap {
+            started.countDown()
+            delay(60_000)
+        }
+        assertTrue("tap body never started", started.await(5, TimeUnit.SECONDS))
+
+        coordinator.cancelTap()
+        job.join()
+
+        assertTrue("cancelTap must cancel in-flight taps", job.isCancelled)
+        scope.cancel()
+    }
+
+    @Test
     fun analysisCancelsAccurate() = runBlocking {
         val scope = newScope()
         val coordinator = JobCoordinator(scope)

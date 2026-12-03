@@ -7,6 +7,7 @@ import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.domain.UiState
 import dev.nkarlens.lens.LensTapController
+import dev.nkarlens.lens.TapOutcome
 import dev.nkarlens.ocr.BoundingBox
 import dev.nkarlens.spell.SafeNormalizer
 import dev.nkarlens.spell.WordOracle
@@ -158,6 +159,8 @@ class NkarlensLensModeTest {
         @Volatile var translator: BlockTranslator?,
         /** Called on every ensureTranslator(); default is no-op. */
         var ensureAction: suspend () -> Unit = {},
+        /** Whether the accessor claims a healthy translator for the requested target. */
+        var translationAvailable: Boolean = true,
     ) : LensTapController.StateAccessor {
         @Volatile var currentState: LensState = initial
         @Volatile var ensureCount: Int = 0
@@ -176,6 +179,7 @@ class NkarlensLensModeTest {
                 }
             }
         override fun getBlockTranslator() = translator
+        override fun isTranslationAvailable(target: Language) = translationAvailable
         override suspend fun ensureTranslator() {
             ensureCount++
             ensureAction()
@@ -232,6 +236,34 @@ class NkarlensLensModeTest {
             accessor.currentState.translatingIds.contains(tapItem.id),
         )
         scope.cancel()
+    }
+
+    @Test
+    fun missingTranslatorReturnsMissingOutcome() = runBlocking {
+        val accessor = RecordingAccessor(
+            initial = LensState(items = listOf(tapItem), translatingIds = setOf(tapItem.id)),
+            translator = null,
+        )
+        accessor.translationAvailable = false
+        val controller = LensTapController(accessor, Mutex())
+
+        val outcome = controller.translate(tapItem, Language.RU, accessor.currentToken())
+
+        assertEquals(TapOutcome.MISSING_TRANSLATOR, outcome)
+        assertFalse(accessor.currentState.translatingIds.contains(tapItem.id))
+    }
+
+    @Test
+    fun successfulTapReturnsApplied() = runBlocking {
+        val accessor = RecordingAccessor(
+            initial = LensState(items = listOf(tapItem), translatingIds = setOf(tapItem.id)),
+            translator = BlockTranslator(translator = FakeTranslator { "Привет" }),
+        )
+        val controller = LensTapController(accessor, Mutex())
+
+        val outcome = controller.translate(tapItem, Language.RU, accessor.currentToken())
+
+        assertEquals(TapOutcome.APPLIED, outcome)
     }
 
     @Test

@@ -32,6 +32,7 @@ import dev.nkarlens.image.RefCountedLease
 import dev.nkarlens.lens.LensCarryMatcher
 import dev.nkarlens.lens.LensStateBuilder
 import dev.nkarlens.lens.LensTapController
+import dev.nkarlens.lens.TapOutcome
 import dev.nkarlens.ocr.BoundingBox
 import dev.nkarlens.ocr.OcrLine
 import dev.nkarlens.ocr.OcrResult
@@ -61,14 +62,24 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.jvm.Volatile
 import java.util.concurrent.atomic.AtomicReference
+
+/** One-shot events from the Lens tap path that the activity renders as UI. */
+sealed interface LensEvent {
+    /** Tap needed translation but the target model/translator is unavailable. */
+    data object ModelMissing : LensEvent
+}
+
 class NkarlensViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
@@ -85,6 +96,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
 
     private val lensStateWriter = LensStateWriter()
     val lensState: StateFlow<LensState> = lensStateWriter.state
+    private val _lensEvents = MutableSharedFlow<LensEvent>(extraBufferCapacity = 1)
+    val lensEvents: SharedFlow<LensEvent> = _lensEvents.asSharedFlow()
     private val properNounDetector = ProperNounDetector()
 
     private val normalizerPrefs by lazy { NormalizerPreferences(settingsPrefs()) }
@@ -538,10 +551,26 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     fun setLanguage(language: Language) {
         if (_state.value?.language == language) return
         update { copy(language = language) }
+        // A target switch invalidates every Lens translation: never re-attach an
+        // old-language plaque after the user leaves and re-enters Lens.
+        translationCarry.clear()
         // Even while analysis is running, restart translation now: the inline
         // retranslate inside analyze() reads the target only after OCR, and a
         // later pass would otherwise leave the UI on the old language.
         if (synchronized(blockInputs) { blockInputs.isNotEmpty() }) retranslate()
+        if (_state.value?.lensActive == true) {
+            val current = lensStateWriter.current()
+            val ids = LensLanguageRefresh.translatedIds(current)
+            if (ids.isNotEmpty()) {
+                // Old-target tap results must not win the race with the re-run.
+                jobs.cancelTap()
+                val token = lensStateWriter.begin()
+                lensStateWriter.update(token) { LensLanguageRefresh.reset(it, ids) }
+                current.items
+                    .filter { it.id in ids }
+                    .forEach { translateLensBlock(it) }
+            }
+        }
     }
 
     /**
@@ -1333,7 +1362,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         val target = _state.value?.language ?: Language.RU
         // Background translation: the coordinator owns the job and joins it on clear.
         jobs.launchTap {
-            controller.translate(item, target, token)
+            if (controller.translate(item, target, token) == TapOutcome.MISSING_TRANSLATOR) {
+                _lensEvents.emit(LensEvent.ModelMissing)
+            }
         }
     }
 
@@ -1347,6 +1378,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             transform: (LensState) -> LensState,
         ): Boolean = lensStateWriter.update(token, transform)
         override fun getBlockTranslator(): BlockTranslator? = blockTranslator
+        override fun isTranslationAvailable(target: Language): Boolean =
+            this@NkarlensViewModel.isTranslationAvailable(target)
         override suspend fun ensureTranslator() {
             // Reuses the VM's own ensureTranslator — same mutex discipline the photo flow uses.
             this@NkarlensViewModel.ensureTranslator()
@@ -1377,7 +1410,6 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun installModelPack(uri: Uri) {
-        if (_state.value?.busy == true) return
         jobs.launchInstall {
             update {
                 copy(

@@ -25,6 +25,8 @@
     <string name="mode_lens">Lens</string>
     <string name="lens_language_ru">HY → RU</string>
     <string name="lens_language_en">HY → EN</string>
+    <string name="lens_language_desc">Язык перевода: %1$s</string>
+    <string name="lens_language_title">Переводить на</string>
     <string name="menu_more">Ещё</string>
     <string name="status_ready">Сфотографируйте текст или выберите фото из галереи.</string>
     <string name="status_loading">Загружаю фото…</string>

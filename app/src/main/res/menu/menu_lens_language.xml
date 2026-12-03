@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item
+        android:id="@+id/action_lens_language_title"
+        android:enabled="false"
+        android:title="@string/lens_language_title" />
+
+    <group android:checkableBehavior="single">
+        <item
+            android:id="@+id/action_lens_ru"
+            android:title="@string/lens_language_ru" />
+
+        <item
+            android:id="@+id/action_lens_en"
+            android:title="@string/lens_language_en" />
+    </group>
+</menu>
