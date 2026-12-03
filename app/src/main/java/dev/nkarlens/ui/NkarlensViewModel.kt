@@ -552,6 +552,41 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         if (synchronized(blockInputs) { blockInputs.isNotEmpty() }) retranslate()
     }
 
+    /**
+     * Re-runs translation for one failed card («Повторить»). No-op while the
+     * block is already pending or when its OCR input is gone.
+     */
+    fun retryBlock(id: Int) {
+        if (_state.value?.translatingIds?.contains(id) == true) return
+        synchronized(blockInputs) {
+            if (blockInputs.none { it.id == id }) return
+        }
+        update {
+            copy(
+                busy = true,
+                status = app.getString(R.string.status_translate),
+                translatingIds = translatingIds + id,
+                error = null,
+            )
+        }
+        jobs.launchRetranslate {
+            try {
+                translateIdsSequentially(setOf(id), this)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                update {
+                    copy(
+                        busy = false,
+                        status = app.getString(R.string.error_translate, e.message ?: ""),
+                        error = e.message ?: "translate",
+                        translatingIds = translatingIds - id,
+                    )
+                }
+            }
+        }
+    }
+
     fun toggleExpanded(id: Int) {
         update {
             copy(blocks = blocks.map { block ->

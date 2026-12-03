@@ -44,7 +44,6 @@ import dev.nkarlens.tts.SystemTtsEngine
 import dev.nkarlens.tts.TtsController
 import dev.nkarlens.tts.TtsEngineRegistry
 import dev.nkarlens.tts.TtsState
-import dev.nkarlens.text.ArmenianTransliterator
 import java.io.File
 import java.text.DecimalFormatSymbols
 import kotlinx.coroutines.launch
@@ -58,9 +57,7 @@ class MainActivity : AppCompatActivity() {
     private var lastImageUri: Uri? = null
     private lateinit var mainScreenCopy: MainScreenCopy
     private lateinit var ttsController: TtsController
-    private var selectedBlockText: String? = null
-    private var selectedBlockId: Int? = null
-    private var latinShown = false
+    private var speakingBlockId: Int? = null
     private lateinit var editBackCallback: OnBackPressedCallback
 
     private val takePicture = registerForActivityResult(
@@ -130,10 +127,11 @@ class MainActivity : AppCompatActivity() {
             object : BlockAdapter.Callbacks {
                 override fun onSelect(id: Int) = viewModel.selectBlock(id)
                 override fun onToggle(id: Int) = viewModel.toggleExpanded(id)
-                override fun onEdit(block: TranslatedBlock) = showEditDialog(block)
-                override fun onCopy(block: TranslatedBlock) =
-                    copyText(block.translation.ifBlank { block.originalText })
                 override fun onAccurate(block: TranslatedBlock) = viewModel.retranslateAccurate(block.id)
+                override fun onSpeak(block: TranslatedBlock) = speakBlock(block)
+                override fun onMore(block: TranslatedBlock, anchor: View) =
+                    showBlockMenu(block, anchor)
+                override fun onRetry(block: TranslatedBlock) = viewModel.retryBlock(block.id)
             },
             showCorrectedOriginal = { normalizerPreferences.showCorrectedOriginal },
         )
@@ -175,23 +173,16 @@ class MainActivity : AppCompatActivity() {
         ttsController = TtsController(registry)
         lifecycleScope.launch { ttsController.refresh() }
 
-        binding.ttsPlay.setOnClickListener {
-            selectedBlockText?.let { text ->
-                lifecycleScope.launch { ttsController.speak(text) }
-            }
-        }
-        binding.ttsStop.setOnClickListener { ttsController.stop() }
-        binding.ttsRefresh.setOnClickListener { lifecycleScope.launch { ttsController.refresh() } }
-        binding.ttsSettings.setOnClickListener { openTtsSettings() }
-        binding.ttsLatinToggle.setOnClickListener {
-            latinShown = !latinShown
-            renderTts(ttsController.state.value)
-        }
-        binding.ttsVoice.setOnClickListener { showVoiceDialog() }
-
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                ttsController.state.collect { renderTts(it) }
+                ttsController.state.collect { state ->
+                    if (state is TtsState.Speaking) {
+                        adapter.setSpeakingBlock(speakingBlockId)
+                    } else {
+                        speakingBlockId = null
+                        adapter.setSpeakingBlock(null)
+                    }
+                }
             }
         }
 
@@ -201,7 +192,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onSpeakBlock(item: LensOverlayItem) {
-                speak(item.originalText)
+                speakOriginal(item.originalText)
             }
         }
 
@@ -296,6 +287,21 @@ class MainActivity : AppCompatActivity() {
         popup.show()
     }
 
+    private fun showBlockMenu(block: TranslatedBlock, anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        popup.menuInflater.inflate(R.menu.menu_block, popup.menu)
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                R.id.action_edit_block -> showEditDialog(block)
+                R.id.action_copy_block ->
+                    copyText(block.translation.ifBlank { block.originalText })
+                else -> return@setOnMenuItemClickListener false
+            }
+            true
+        }
+        popup.show()
+    }
+
     private fun launchModelPicker() {
         Toast.makeText(this, R.string.install_model_hint, Toast.LENGTH_LONG).show()
         installModelPack.launch(
@@ -348,92 +354,67 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent.createChooser(intent, getString(R.string.send_log_title)))
     }
 
-    private fun renderTts(state: TtsState) {
-        val selected = selectedBlockText
-        if (selected == null) {
-            binding.ttsPanel.visibility = View.GONE
-            binding.ttsLatin.visibility = View.GONE
-        } else {
-            binding.ttsPanel.visibility = View.VISIBLE
-            binding.ttsOriginal.text = selected
-            binding.ttsLatin.visibility = if (latinShown) View.VISIBLE else View.GONE
-            if (latinShown) {
-                binding.ttsLatin.text = ArmenianTransliterator.transliterate(selected)
-            }
-        }
-
-        binding.ttsMissingBanner.visibility = View.GONE
-        binding.ttsSettings.isEnabled = true
-        val busy = state is TtsState.Speaking || state is TtsState.Initializing
-        binding.ttsRefresh.isEnabled = !busy
-        binding.ttsVoice.isEnabled = !busy && ttsController.availableVoices().isNotEmpty()
-        when (state) {
-            TtsState.Initializing -> {
-                binding.ttsEngineLabel.text = getString(R.string.tts_initializing)
-                binding.ttsPlay.isEnabled = false
-                binding.ttsStop.isEnabled = false
-            }
-            is TtsState.Ready -> {
-                binding.ttsEngineLabel.text = getString(
-                    R.string.tts_engine_format,
-                    state.engineName,
-                    state.voiceName,
-                )
-                binding.ttsPlay.isEnabled = true
-                binding.ttsStop.isEnabled = false
-            }
-            TtsState.Speaking -> {
-                binding.ttsEngineLabel.text = getString(R.string.tts_speaking)
-                binding.ttsPlay.isEnabled = false
-                binding.ttsStop.isEnabled = true
-            }
-            is TtsState.MissingVoice -> {
-                binding.ttsMissingBanner.visibility = View.VISIBLE
-                binding.ttsEngineLabel.text = getString(R.string.tts_missing_voice)
-                binding.ttsPlay.isEnabled = false
-                binding.ttsStop.isEnabled = false
-            }
-            is TtsState.Error -> {
-                binding.ttsEngineLabel.text = getString(R.string.tts_error_format, state.message)
-                binding.ttsPlay.isEnabled = true
-                binding.ttsStop.isEnabled = false
-            }
-        }
-    }
-
-    private fun showVoiceDialog() {
-        // Defensive: the registry already hides non-Armenian voices, and
-        // selecting one here would bypass the MissingVoice guarantee.
-        val voices = ttsController.availableVoices().filter { it.isArmenian }
-        if (voices.isEmpty()) {
-            Toast.makeText(this, R.string.tts_no_voices, Toast.LENGTH_SHORT).show()
+    private fun speakBlock(block: TranslatedBlock) {
+        if (speakingBlockId == block.id) {
+            ttsController.stop()
             return
         }
-        val labels = voices.map { voice ->
-            getString(
-                R.string.tts_voice_item_format,
-                voice.engineId,
-                voice.name,
-                voice.locale.toLanguageTag(),
-            )
-        }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle(R.string.tts_select_voice)
-            .setItems(labels) { _, which -> ttsController.selectVoice(voices[which]) }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
-    }
-
-    private fun speak(text: String) {
+        if (speakingBlockId != null || ttsController.state.value is TtsState.Speaking) {
+            ttsController.stop()
+            speakingBlockId = null
+            adapter.setSpeakingBlock(null)
+        }
         if (ttsController.state.value is TtsState.MissingVoice) {
-            AlertDialog.Builder(this)
-                .setMessage(R.string.tts_missing_voice)
-                .setPositiveButton(R.string.tts_settings) { _, _ -> openTtsSettings() }
-                .setNegativeButton(R.string.cancel, null)
-                .show()
+            showTtsProblem()
             return
         }
-        lifecycleScope.launch { ttsController.speak(text) }
+        lifecycleScope.launch {
+            val current = ttsController.state.value
+            if (current is TtsState.Initializing || current is TtsState.Error) {
+                ttsController.refresh()
+            }
+            if (ttsController.state.value !is TtsState.Ready) {
+                showTtsProblem()
+                return@launch
+            }
+            speakingBlockId = block.id
+            adapter.setSpeakingBlock(block.id)
+            ttsController.speak(block.originalText)
+            showTtsProblem()
+        }
+    }
+
+    private fun speakOriginal(text: String) {
+        if (ttsController.state.value is TtsState.MissingVoice) {
+            showTtsProblem()
+            return
+        }
+        lifecycleScope.launch {
+            val current = ttsController.state.value
+            if (current is TtsState.Initializing || current is TtsState.Error) {
+                ttsController.refresh()
+            }
+            if (ttsController.state.value !is TtsState.Ready) {
+                showTtsProblem()
+                return@launch
+            }
+            ttsController.speak(text)
+            showTtsProblem()
+        }
+    }
+
+    private fun showTtsProblem() {
+        when (val state = ttsController.state.value) {
+            is TtsState.MissingVoice -> binding.mainMessageBar.show(
+                getString(R.string.tts_missing_voice_short),
+                getString(R.string.tts_configure),
+            ) { openTtsSettings() }
+            is TtsState.Error -> binding.mainMessageBar.show(
+                getString(R.string.tts_error_format, state.message),
+                getString(R.string.tts_configure),
+            ) { openTtsSettings() }
+            else -> Unit
+        }
     }
 
     private fun openTtsSettings() {
@@ -496,13 +477,6 @@ class MainActivity : AppCompatActivity() {
             }
         )
         renderAppBar(state)
-
-
-        val newSelectedText = state.blocks.firstOrNull { it.isSelected }?.originalText
-        val newSelectedId = state.blocks.firstOrNull { it.isSelected }?.id
-        if (newSelectedId != selectedBlockId) { latinShown = false; selectedBlockId = newSelectedId }
-        selectedBlockText = newSelectedText
-        renderTts(ttsController.state.value)
 
         editBackCallback.isEnabled = state.editActive
         syncViewVisibility()
@@ -680,6 +654,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (::ttsController.isInitialized) {
+            val tts = ttsController.state.value
+            if (tts is TtsState.MissingVoice || tts is TtsState.Error) {
+                lifecycleScope.launch { ttsController.refresh() }
+            }
+        }
         if (viewModel.state.value?.lensActive == true) {
             val granted = ContextCompat.checkSelfPermission(
                 this,

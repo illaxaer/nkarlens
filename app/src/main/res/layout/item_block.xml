@@ -7,6 +7,7 @@
     android:background="@drawable/bg_card"
     android:clickable="true"
     android:focusable="true"
+    android:foreground="?attr/selectableItemBackground"
     android:orientation="vertical"
     android:padding="12dp">
 
@@ -17,30 +18,39 @@
         android:orientation="horizontal">
 
         <TextView
-            android:id="@+id/blockTitle"
+            android:id="@+id/blockNumber"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_number_circle"
+            android:gravity="center"
+            android:textColor="@android:color/white"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/translation"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:textColor="@color/nkarlens_text"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textIsSelectable="false"
+            android:textSize="16sp" />
 
         <TextView
-            android:id="@+id/confidence"
+            android:id="@+id/confidencePill"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="@color/nkarlens_muted"
-            android:textSize="11sp" />
+            android:layout_height="20dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_confidence_pill"
+            android:gravity="center"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:textColor="@color/nkarlens_banner_text"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/translation"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:textColor="@color/nkarlens_text"
-        android:textSize="16sp"
-        android:textIsSelectable="true" />
 
     <TextView
         android:id="@+id/correctionBadge"
@@ -67,8 +77,9 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:text="@string/original"
+        android:textAllCaps="true"
         android:textColor="@color/nkarlens_muted"
-        android:textSize="11sp"
+        android:textSize="10sp"
         android:textStyle="bold"
         android:visibility="gone" />
 
@@ -77,70 +88,66 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:textColor="#555B66"
-        android:textIsSelectable="true"
-        android:textSize="14sp"
+        android:background="@drawable/bg_original_box"
+        android:padding="8dp"
+        android:textColor="@color/nkarlens_text"
+        android:textIsSelectable="false"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/blockRetry"
+        style="@style/Widget.Nkarlens.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_marginTop="4dp"
+        android:minWidth="0dp"
+        android:text="@string/retry"
         android:visibility="gone" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:gravity="end"
+        android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <Button
             android:id="@+id/toggleOriginal"
-            style="?attr/borderlessButtonStyle"
+            style="@style/Widget.Nkarlens.TextButton"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="48dp"
             android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="@string/original"
-            android:textAllCaps="false"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/editBlock"
-            style="?attr/borderlessButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="@string/edit"
-            android:textAllCaps="false"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/copyBlock"
-            style="?attr/borderlessButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="@string/copy"
-            android:textAllCaps="false"
-            android:textSize="12sp" />
+            android:text="@string/original" />
 
         <Button
             android:id="@+id/accurateBlock"
-            style="?attr/borderlessButtonStyle"
+            style="@style/Widget.Nkarlens.TextButton"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="48dp"
             android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="@string/accurate_translate"
-            android:textAllCaps="false"
-            android:textSize="12sp"
-            android:visibility="gone" />
+            android:text="@string/accurate_translate" />
+
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageButton
+            android:id="@+id/speakBlock"
+            style="@style/Widget.Nkarlens.IconButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:contentDescription="@string/speak_block_desc"
+            android:src="@drawable/ic_speaker" />
+
+        <ImageButton
+            android:id="@+id/moreBlock"
+            style="@style/Widget.Nkarlens.IconButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:contentDescription="@string/block_more_desc"
+            android:src="@drawable/ic_more_vert" />
     </LinearLayout>
 
 </LinearLayout>

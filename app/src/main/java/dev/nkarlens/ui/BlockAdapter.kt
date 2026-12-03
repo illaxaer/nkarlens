@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import dev.nkarlens.R
 import dev.nkarlens.databinding.ItemBlockBinding
+import dev.nkarlens.domain.BlockStrategy
 import dev.nkarlens.domain.TranslatedBlock
 
 /**
@@ -28,14 +29,21 @@ class BlockAdapter(
     interface Callbacks {
         fun onSelect(id: Int)
         fun onToggle(id: Int)
-        fun onEdit(block: TranslatedBlock)
-        fun onCopy(block: TranslatedBlock)
         fun onAccurate(block: TranslatedBlock)
+        fun onSpeak(block: TranslatedBlock)
+        fun onMore(block: TranslatedBlock, anchor: View)
+        fun onRetry(block: TranslatedBlock)
     }
 
     // v1.4: ids currently being retranslated after an edit commit — their cards
     // show «переводится…» instead of the (still empty) translation text.
     var translatingIds: Set<Int> = emptySet()
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyDataSetChanged()
+            }
+        }
 
     // The button state depends on this id, not on block contents; force a rebind
     // when it changes so DiffUtil cannot leave a stale enabled/disabled button.
@@ -46,6 +54,24 @@ class BlockAdapter(
                 notifyDataSetChanged()
             }
         }
+
+    // The speaking state depends on this id, not on block contents, so only the
+    // two affected cards need a rebind when speech moves between blocks.
+    private var speakingBlockId: Int? = null
+
+    fun setSpeakingBlock(id: Int?) {
+        if (speakingBlockId == id) return
+        val previous = speakingBlockId
+        speakingBlockId = id
+        notifyBlockChanged(previous)
+        notifyBlockChanged(id)
+    }
+
+    private fun notifyBlockChanged(id: Int?) {
+        if (id == null) return
+        val position = currentList.indexOfFirst { it.block.id == id }
+        if (position >= 0) notifyItemChanged(position)
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): BlockViewHolder {
         val binding = ItemBlockBinding.inflate(
@@ -67,15 +93,21 @@ class BlockAdapter(
         fun bind(item: NumberedBlock) {
             val block = item.block
             val context = binding.root.context
-            binding.blockTitle.text = context.getString(R.string.block_title_format, item.number)
-            binding.confidence.text = context.getString(R.string.confidence_format, block.confidence)
-            binding.confidence.setTextColor(
-                if (block.lowConfidence) {
-                    0xFFB3261E.toInt()
-                } else {
-                    ContextCompat.getColor(context, R.color.nkarlens_muted)
-                },
-            )
+            binding.blockNumber.text = item.number.toString()
+
+            val badge = ConfidenceBadge.text(block.confidence)
+            if (badge == null) {
+                binding.confidencePill.visibility = View.GONE
+                binding.confidencePill.contentDescription = null
+            } else {
+                binding.confidencePill.visibility = View.VISIBLE
+                binding.confidencePill.text = badge
+                binding.confidencePill.contentDescription = context.getString(
+                    R.string.low_confidence_badge_desc,
+                    block.confidence,
+                )
+            }
+
             val translating = block.id in translatingIds
             binding.translation.text = if (translating && block.translation.isBlank()) {
                 context.getString(R.string.block_translating)
@@ -116,27 +148,33 @@ class BlockAdapter(
                 if (block.isExpanded) R.string.hide_original else R.string.original,
             )
 
+            binding.blockRetry.visibility =
+                if (block.strategy == BlockStrategy.NO_TRANSLATION) View.VISIBLE else View.GONE
+            binding.blockRetry.setOnClickListener { callbacks.onRetry(block) }
+
+            val speaking = block.id == speakingBlockId
+            binding.speakBlock.setImageResource(
+                if (speaking) R.drawable.ic_stop else R.drawable.ic_speaker,
+            )
+            binding.speakBlock.contentDescription = context.getString(
+                if (speaking) R.string.stop_speaking_desc else R.string.speak_block_desc,
+            )
+            binding.speakBlock.setOnClickListener { callbacks.onSpeak(block) }
+            binding.moreBlock.setOnClickListener { callbacks.onMore(block, binding.moreBlock) }
+
             binding.cardRoot.setBackgroundResource(
                 if (block.isSelected) R.drawable.bg_card_selected else R.drawable.bg_card,
             )
             binding.cardRoot.setOnClickListener { callbacks.onSelect(block.id) }
             binding.toggleOriginal.setOnClickListener { callbacks.onToggle(block.id) }
-            binding.editBlock.setOnClickListener { callbacks.onEdit(block) }
-            binding.copyBlock.setOnClickListener { callbacks.onCopy(block) }
 
-            when (accurateButtonState(block, translatingIds, accurateBlockId)) {
-                AccurateButtonState.HIDDEN -> binding.accurateBlock.visibility = View.GONE
-                AccurateButtonState.DISABLED -> {
-                    binding.accurateBlock.visibility = View.VISIBLE
-                    binding.accurateBlock.isEnabled = false
-                    binding.accurateBlock.text = context.getString(R.string.block_translating)
-                }
-                AccurateButtonState.ENABLED -> {
-                    binding.accurateBlock.visibility = View.VISIBLE
-                    binding.accurateBlock.isEnabled = true
-                    binding.accurateBlock.text = context.getString(R.string.accurate_translate)
-                }
-            }
+            binding.accurateBlock.visibility = View.VISIBLE
+            binding.accurateBlock.isEnabled =
+                accurateButtonState(block, translatingIds, accurateBlockId) ==
+                AccurateButtonState.ENABLED
+            binding.accurateBlock.text = context.getString(
+                if (translating) R.string.block_translating else R.string.accurate_translate,
+            )
             binding.accurateBlock.setOnClickListener { callbacks.onAccurate(block) }
         }
     }

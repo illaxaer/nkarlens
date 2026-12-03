@@ -23,22 +23,33 @@ class AccurateButtonTest {
     }
 
     @Test
-    fun accurateBlockHidden() {
-        assertEquals(AccurateButtonState.HIDDEN, accurateButtonState(block(4), emptySet(), null))
+    fun accurateBlockDisabled() {
+        assertEquals(AccurateButtonState.DISABLED, accurateButtonState(block(4), emptySet(), null))
     }
 
     @Test
-    fun nonNmtHidden() {
-        assertEquals(AccurateButtonState.HIDDEN, accurateButtonState(block(0), emptySet(), null))
+    fun nonNmtDisabled() {
+        assertEquals(AccurateButtonState.DISABLED, accurateButtonState(block(0), emptySet(), null))
     }
 
     @Test
-    fun translatingBlockHidden() {
-        assertEquals(AccurateButtonState.HIDDEN, accurateButtonState(block(1), setOf(0), null))
+    fun translatingBlockDisabled() {
+        assertEquals(AccurateButtonState.DISABLED, accurateButtonState(block(1), setOf(0), null))
     }
 
     @Test
     fun ownAccurateRunDisabled() {
         assertEquals(AccurateButtonState.DISABLED, accurateButtonState(block(1), emptySet(), 0))
+    }
+
+    @Test
+    fun translatedBlockNeverHidden() {
+        val states = (0..4).map {
+            accurateButtonState(block(it), emptySet(), null)
+        }.toSet()
+        assertEquals(
+            setOf(AccurateButtonState.DISABLED, AccurateButtonState.ENABLED),
+            states,
+        )
     }
 }
