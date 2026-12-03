@@ -32,6 +32,7 @@
     <string name="status_model_installed">Model installed: %1$s</string>
     <string name="status_model_installed_skipped">Model installed: %1$s. Skipped: %2$s.</string>
     <string name="error_model_install">Could not install model: %1$s</string>
+    <string name="error_ocr_missing">OCR model unavailable. Reinstall the app or restore its assets.</string>
     <string name="language_ru">RU</string>
     <string name="language_en">EN</string>
     <string name="language_content_desc">Translation target</string>
@@ -44,6 +45,7 @@
     <string name="menu_more">More</string>
     <string name="status_ready">Take a photo of text or choose a photo from the gallery.</string>
     <string name="status_loading">Loading photo…</string>
+    <string name="status_models_loading">Models are loading…</string>
     <string name="status_ocr">Recognizing text…</string>
     <string name="status_translate">Translating…</string>
     <string name="status_no_text">No text found. Try taking a closer, straighter photo.</string>

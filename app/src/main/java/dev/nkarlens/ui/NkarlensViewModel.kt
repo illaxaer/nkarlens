@@ -15,6 +15,7 @@ import dev.nkarlens.domain.BlockChange
 import dev.nkarlens.domain.BlockInput
 import dev.nkarlens.domain.BlockStrategy
 import dev.nkarlens.domain.BlockTextFilter
+import dev.nkarlens.domain.ArmenianTextFilter
 import dev.nkarlens.domain.NestedBlockFilter
 import dev.nkarlens.domain.EditEvent
 import dev.nkarlens.domain.EditPlan
@@ -169,11 +170,25 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 AppLog.i("SPELL", "normalizer assets failed: ${e.message}")
             }
         }
-        viewModelScope.launch(Dispatchers.Default) {
+        viewModelScope.launch {
+            update {
+                copy(
+                    modelsLoading = true,
+                    status = StatusText(R.string.status_models_loading),
+                )
+            }
             try {
                 ensureTranslator()
             } catch (e: Exception) {
                 AppLog.i("TRANSLATE", "preload failed: ${e.message}")
+            }
+            val target = _state.value?.language ?: Language.RU
+            update {
+                copy(
+                    modelsLoading = false,
+                    translationAvailable = isTranslationAvailable(target),
+                    status = if (status?.resId == R.string.status_models_loading) null else status,
+                )
             }
         }
     }
@@ -312,7 +327,17 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 update { copy(status = StatusText(R.string.status_ocr)) }
                 val bitmapForOcr = current.acquire() ?: return@launchAnalysis
                 val result = try {
-                    val engine = ensureOcrEngine() ?: return@launchAnalysis
+                    val engine = ensureOcrEngine()
+                    if (engine == null) {
+                        update {
+                            copy(
+                                busy = false,
+                                status = StatusText(R.string.error_ocr_missing),
+                                error = app.getString(R.string.error_ocr_missing),
+                            )
+                        }
+                        return@launchAnalysis
+                    }
                     withContext(Dispatchers.Default) {
                         val precomputed = gateDetBoxes
                         if (precomputed != null && precomputed.isNotEmpty()) {
@@ -392,6 +417,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         // like "300.00") from the display+translate pipeline. The
                         // receipt context below still sees every raw block.
                         if (!BlockTextFilter.hasLetters(normalized)) return@forEachIndexed
+                        if (!ArmenianTextFilter.hasArmenian(normalized)) return@forEachIndexed
                         blockMembership[index] = block.lines
                         blockInputs += BlockInput(
                             id = index,
@@ -1112,18 +1138,22 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
      * (LensTapController) or not at all (stop-frame).
      */
     private fun buildLensOverlayState(result: OcrResult): LensState {
-        // Build untranslated blocks (pattern: id=index, originalText=normalize, translation="",
-        // confidence, bbox, NMT_ONLY, isProperNoun).
-        val properFlags = result.blocks.map { properNounDetector.isProperNoun(it.text) }
-        val untranslated = result.blocks.mapIndexed { index, ocrBlock ->
+        // The live Lens path must use the same source gate as the Full photo
+        // path: drop digit-only noise, mixed-script junk and blocks without
+        // Armenian letters. Keep the original OCR index as the block id so
+        // LensStateBuilder can still find the OCR lines for words/bbox.
+        val untranslated = result.blocks.mapIndexedNotNull { index, ocrBlock ->
+            val normalized = TextNormalizer.normalize(ocrBlock.text)
+            if (!BlockTextFilter.hasLetters(normalized)) return@mapIndexedNotNull null
+            if (!ArmenianTextFilter.hasArmenian(normalized)) return@mapIndexedNotNull null
             TranslatedBlock(
                 id = index,
-                originalText = TextNormalizer.normalize(ocrBlock.text),
+                originalText = normalized,
                 translation = "",
                 confidence = ocrBlock.confidence,
                 bbox = ocrBlock.bbox,
                 strategy = BlockStrategy.NMT_ONLY,
-                isProperNoun = properFlags[index],
+                isProperNoun = properNounDetector.isProperNoun(normalized),
             )
         }
 
@@ -1196,11 +1226,16 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             try {
                 val engine = ensureOcrEngine()
                 if (engine == null) {
-                    lensStateWriter.update(token) { it.copy(busy = false) }
+                    lensStateWriter.update(token) {
+                        it.copy(
+                            busy = false,
+                            error = StatusText(R.string.error_ocr_missing),
+                        )
+                    }
                     return@launchLens
                 }
                 val result = withContext(Dispatchers.Default) {
-                    engine.recognize(bitmap)
+                    engine.recognize(bitmap, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE))
                 }
 
                 if (result.blocks.isEmpty()) {
@@ -1283,11 +1318,17 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             try {
                 val engine = ensureOcrEngine()
                 if (engine == null) {
-                    lensStateWriter.update(token) { it.copy(busy = false, isCapture = false) }
+                    lensStateWriter.update(token) {
+                        it.copy(
+                            busy = false,
+                            isCapture = false,
+                            error = StatusText(R.string.error_ocr_missing),
+                        )
+                    }
                     return@launchLens
                 }
                 val result = withContext(Dispatchers.Default) {
-                    engine.recognize(bitmap, OcrConfig(detLongSide = 960))
+                    engine.recognize(bitmap, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE))
                 }
 
                 if (result.blocks.isEmpty()) {

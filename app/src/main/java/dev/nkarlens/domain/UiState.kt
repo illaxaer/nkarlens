@@ -11,6 +11,9 @@ data class UiState(
     val busy: Boolean = false,
     val lowConfidence: Boolean = false,
     val translationAvailable: Boolean = true,
+    // DEBUG/UX: model preload is in progress; show a localized status instead
+    // of a blank window on cold start.
+    val modelsLoading: Boolean = false,
     val ocrEngine: String? = null,
     val ocrMs: Long = 0,
     val translateMs: Long = 0,

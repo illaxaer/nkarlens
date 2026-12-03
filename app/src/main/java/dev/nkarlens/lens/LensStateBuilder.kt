@@ -30,9 +30,9 @@ object LensStateBuilder {
             return LensState(rotationHint = rotationHint, translatingIds = translatingIds)
         }
         val items = mutableListOf<LensOverlayItem>()
-        blocks.forEachIndexed { index, block ->
-            if (block.strategy == BlockStrategy.PASS_THROUGH) return@forEachIndexed
-            val ocrBlock = result.blocks.getOrNull(index)
+        blocks.forEach { block ->
+            if (block.strategy == BlockStrategy.PASS_THROUGH) return@forEach
+            val ocrBlock = result.blocks.getOrNull(block.id)
             val words = ocrBlock?.lines?.flatMap { it.words } ?: emptyList()
             items += LensOverlayItem(
                 id = block.id,

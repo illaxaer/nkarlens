@@ -11,15 +11,13 @@ class AppBarPresentationTest {
         val p = AppBarPresentationRules.of(lensActive = false)
         assertEquals(AppMode.FULL, p.mode)
         assertTrue(p.showLanguageSegments)
-        assertFalse(p.showLensLanguage)
         assertTrue(p.showOverflow)
     }
 
-    @Test fun lensModeShowsLensLanguageAndNoOverflow() {
+    @Test fun lensModeKeepsLanguageSegmentsAndHidesOverflow() {
         val p = AppBarPresentationRules.of(lensActive = true)
         assertEquals(AppMode.LENS, p.mode)
-        assertFalse(p.showLanguageSegments)
-        assertTrue(p.showLensLanguage)
+        assertTrue(p.showLanguageSegments)
         assertFalse(p.showOverflow)
     }
 }

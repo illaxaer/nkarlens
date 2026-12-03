@@ -12,30 +12,26 @@ internal enum class AppMode { FULL, LENS }
 internal data class AppBarPresentation(
     val mode: AppMode,
     val showLanguageSegments: Boolean,
-    val showLensLanguage: Boolean,
     val showOverflow: Boolean,
 )
 
 /**
  * Maps [UiState.lensActive] to the app-bar presentation:
- * - FULL (list): RU/EN language segments visible, lens-language pill hidden,
- *   overflow menu visible.
- * - LENS: language segments hidden, lens-language pill visible, overflow hidden.
+ * - FULL (list): RU/EN language segments visible, overflow menu visible.
+ * - LENS: the same RU/EN segments stay visible; overflow hidden.
  */
 internal object AppBarPresentationRules {
     fun of(lensActive: Boolean): AppBarPresentation =
         if (lensActive) {
             AppBarPresentation(
                 mode = AppMode.LENS,
-                showLanguageSegments = false,
-                showLensLanguage = true,
+                showLanguageSegments = true,
                 showOverflow = false,
             )
         } else {
             AppBarPresentation(
                 mode = AppMode.FULL,
                 showLanguageSegments = true,
-                showLensLanguage = false,
                 showOverflow = true,
             )
         }

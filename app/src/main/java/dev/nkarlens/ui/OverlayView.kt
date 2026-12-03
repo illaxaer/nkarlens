@@ -45,7 +45,9 @@ class OverlayView @JvmOverloads constructor(
 
     private val rectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0x66000000
+        // 75% dark translucent plate: the photo texture stays visible, while
+        // the translation replaces the original text instead of competing with it.
+        color = 0xBF000000.toInt()
     }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -60,6 +62,13 @@ class OverlayView @JvmOverloads constructor(
         color = Color.WHITE
         textSize = 14f * density
         textAlign = Paint.Align.CENTER
+    }
+    private val speakerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 1.7f * density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
     }
     private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
@@ -142,12 +151,42 @@ class OverlayView @JvmOverloads constructor(
                 drawLabel(canvas, rect, displayText, corrected = !transliterated && item.correctionCount > 0)
             }
 
-            // transcribe button sits on the top-right corner of the block (speak hidden for now)
-            val transcribeCx = mapped.right - buttonSize / 2f
-            val transcribeCy = mapped.top + buttonSize / 2f
-            canvas.drawCircle(transcribeCx, transcribeCy, buttonSize / 2f, buttonPaint)
+            // Two independent actions: T toggles transliteration; the speaker
+            // speaks the Armenian original. The speaker sits left of T.
+            val buttonRadius = buttonSize / 2f
+            val transcribeCx = mapped.right - buttonRadius
+            val transcribeCy = mapped.top + buttonRadius
+            val speakCx = transcribeCx - buttonSize - buttonGap
+            val speakCy = transcribeCy
+            canvas.drawCircle(speakCx, speakCy, buttonRadius, buttonPaint)
+            drawSpeakerIcon(canvas, speakCx, speakCy)
+            canvas.drawCircle(transcribeCx, transcribeCy, buttonRadius, buttonPaint)
             canvas.drawText("T", transcribeCx, buttonBaseline(transcribeCy), buttonTextPaint)
         }
+    }
+
+    private fun drawSpeakerIcon(canvas: Canvas, cx: Float, cy: Float) {
+        val s = 8.5f * density
+        val path = android.graphics.Path().apply {
+            moveTo(cx - s * 0.75f, cy - s * 0.3f)
+            lineTo(cx - s * 0.3f, cy - s * 0.3f)
+            lineTo(cx + s * 0.15f, cy - s * 0.7f)
+            lineTo(cx + s * 0.15f, cy + s * 0.7f)
+            lineTo(cx - s * 0.3f, cy + s * 0.3f)
+            lineTo(cx - s * 0.75f, cy + s * 0.3f)
+            close()
+        }
+        canvas.drawPath(path, speakerPaint)
+        canvas.drawArc(
+            cx - s * 0.15f, cy - s * 0.55f,
+            cx + s * 0.95f, cy + s * 0.55f,
+            -55f, 110f, false, speakerPaint,
+        )
+        canvas.drawArc(
+            cx - s * 0.15f, cy - s * 0.9f,
+            cx + s * 1.45f, cy + s * 0.9f,
+            -55f, 110f, false, speakerPaint,
+        )
     }
 
     /** Draws the "переводится…" label centered in the block rect. */
@@ -271,7 +310,17 @@ class OverlayView @JvmOverloads constructor(
             val buttonSize = BUTTON_DP * density
             val buttonGap = BUTTON_GAP_DP * density
             val buttonRadius = buttonSize / 2f
-            // 1. transcribe button area (speak hidden for now)
+            // 1. speaker then transcribe button area (both on the block top edge)
+            for (item in items.asReversed()) {
+                val mapped = transform.mapBox(item.bbox)
+                val speakCx = mapped.right - buttonSize - buttonGap - buttonRadius
+                val speakCy = mapped.top + buttonRadius
+                val sdx = x - speakCx
+                val sdy = y - speakCy
+                if (sdx * sdx + sdy * sdy <= buttonRadius * buttonRadius) {
+                    return TapTarget.Button(item)
+                }
+            }
             for (item in items.asReversed()) {
                 val mapped = transform.mapBox(item.bbox)
                 val transcribeCx = mapped.right - buttonRadius

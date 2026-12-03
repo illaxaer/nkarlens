@@ -319,6 +319,10 @@ object SettingsDialog {
             setText(textRes)
             isChecked = checked
             setPadding(indent, 0, 0, 0)
+            // SwitchCompat concatenates textOn/textOff with bidi marks into the
+            // accessibility text; keep the visible label clean.
+            textOn = ""
+            textOff = ""
         }
         val description = hint(context, hintRes, density).apply {
             setPadding(indent, 0, 0, 0)

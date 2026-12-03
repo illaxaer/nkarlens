@@ -32,6 +32,7 @@
     <string name="status_model_installed">Модель установлена: %1$s</string>
     <string name="status_model_installed_skipped">Модель установлена: %1$s. Пропущено: %2$s.</string>
     <string name="error_model_install">Не удалось установить модель: %1$s</string>
+    <string name="error_ocr_missing">Модель распознавания недоступна. Переустановите приложение или восстановите файлы.</string>
     <string name="language_ru">RU</string>
     <string name="language_en">EN</string>
     <string name="language_content_desc">Язык перевода</string>
@@ -44,6 +45,7 @@
     <string name="menu_more">Ещё</string>
     <string name="status_ready">Сфотографируйте текст или выберите фото из галереи.</string>
     <string name="status_loading">Загружаю фото…</string>
+    <string name="status_models_loading">Модели загружаются…</string>
     <string name="status_ocr">Распознаю текст…</string>
     <string name="status_translate">Перевожу…</string>
     <string name="status_no_text">Текст не найден. Попробуйте снять ближе и ровнее.</string>

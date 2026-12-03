@@ -46,8 +46,10 @@
         <LinearLayout
             android:id="@+id/emptyPhotoCard"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="300dp"
+            android:layout_marginTop="12dp"
             android:background="@drawable/bg_card"
+            android:gravity="center_vertical"
             android:orientation="vertical"
             android:padding="16dp"
             android:visibility="gone">
@@ -67,35 +69,6 @@
                 android:text="@string/empty_photo_message"
                 android:textColor="@color/nkarlens_muted"
                 android:textSize="13sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/emptyTakePhoto"
-                    style="@style/Widget.Nkarlens.Button.Filled"
-                    android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1"
-                    android:drawableStart="@drawable/ic_camera"
-                    android:drawablePadding="8dp"
-                    android:text="@string/take_photo" />
-
-                <Button
-                    android:id="@+id/emptyPickGallery"
-                    style="@style/Widget.Nkarlens.Button.Outlined"
-                    android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:drawableStart="@drawable/ic_gallery"
-                    android:drawablePadding="8dp"
-                    android:text="@string/pick_gallery" />
-            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
@@ -105,27 +78,51 @@
             android:layout_marginTop="10dp"
             android:orientation="horizontal">
 
-            <Button
+            <LinearLayout
                 android:id="@+id/takePhoto"
-                style="@style/Widget.Nkarlens.Button.Filled"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:drawableStart="@drawable/ic_camera"
-                android:drawablePadding="8dp"
-                android:text="@string/take_photo" />
+                android:background="@drawable/bg_button_filled"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="horizontal">
 
-            <Button
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:drawableStart="@drawable/ic_camera"
+                    android:drawablePadding="8dp"
+                    android:gravity="center"
+                    android:text="@string/take_photo"
+                    android:textColor="@android:color/white"
+                    android:textSize="15sp" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:id="@+id/pickGallery"
-                style="@style/Widget.Nkarlens.Button.Outlined"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
-                android:drawableStart="@drawable/ic_gallery"
-                android:drawablePadding="8dp"
-                android:text="@string/pick_gallery" />
+                android:background="@drawable/bg_button_outlined"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:drawableStart="@drawable/ic_gallery"
+                    android:drawablePadding="8dp"
+                    android:gravity="center"
+                    android:text="@string/pick_gallery"
+                    android:textColor="@color/nkarlens_blue"
+                    android:textSize="15sp" />
+            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
@@ -644,22 +641,6 @@
                 android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/lensLanguage"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:background="@drawable/bg_lens_language_pill"
-            android:clickable="true"
-            android:drawableEnd="@drawable/ic_chevron_down"
-            android:drawablePadding="4dp"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:text="@string/lens_language_ru"
-            android:textColor="@android:color/white"
-            android:visibility="gone" />
 
         <ImageButton
             android:id="@+id/menuButton"

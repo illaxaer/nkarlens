@@ -73,6 +73,7 @@ class LensTapController(
         // Capture the expected text key at the time of the tap. When the frame rebuilds
         // before the translation returns, the item at the same positional id may now carry
         // different text — in that case we must NOT attach the stale translation to it.
+        val startedMs = System.currentTimeMillis()
         val expectedKey = TextNormalizer.toSingleLine(item.originalText)
         try {
             // Ensure the translator is loaded before looking it up. The VM's ensureTranslator
@@ -96,6 +97,11 @@ class LensTapController(
                     )
                 }
             }
+            AppLog.i(
+                "LENS",
+                "tap translated id=${item.id} target=${target.code} " +
+                    "textMs=${System.currentTimeMillis() - startedMs}",
+            )
             // Verify that the item at this id still has the same text before applying.
             // A1/A3: tolerate OCR wobble — if the frame rebuilt with a SIMILAR text
             // (same content, a few case/substitution diffs) we APPLY the translation

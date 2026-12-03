@@ -43,6 +43,7 @@ import dev.nkarlens.domain.FrameEditSession
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.TranslatedBlock
+import dev.nkarlens.image.BitmapLoader
 import dev.nkarlens.spell.NormalizerPreferences
 import dev.nkarlens.tts.SharedPreferencesTtsPreferences
 import dev.nkarlens.tts.SystemTtsEngine
@@ -178,15 +179,15 @@ class MainActivity : AppCompatActivity() {
         binding.blocksList.layoutManager = LinearLayoutManager(this)
         binding.blocksList.adapter = adapter
 
-        binding.photoBox.onBlockTap = { _ -> openPhotoViewer() }
-        binding.previewExpand.setOnClickListener { openPhotoViewer() }
+        binding.photoBox.onBlockTap = { id -> openPhotoViewer(id) }
+        binding.previewExpand.setOnClickListener {
+            openPhotoViewer(viewModel.state.value?.blocks?.firstOrNull { it.isSelected }?.id)
+        }
 
         binding.editFrames.setOnClickListener { viewModel.setEditMode(true) }
 
         binding.takePhoto.setOnClickListener { openCamera() }
         binding.pickGallery.setOnClickListener { pickGallery.launch("image/*") }
-        binding.emptyTakePhoto.setOnClickListener { openCamera() }
-        binding.emptyPickGallery.setOnClickListener { pickGallery.launch("image/*") }
         binding.statusRetry.setOnClickListener { retryLastAction() }
         binding.modelMissingInstall.setOnClickListener { launchModelPicker() }
         binding.languageRu.contentDescription =
@@ -199,7 +200,6 @@ class MainActivity : AppCompatActivity() {
         binding.modeFull.setOnClickListener { exitLens() }
         binding.modeLens.setOnClickListener { enterLens() }
         binding.menuButton.setOnClickListener { showOverflowMenu(it) }
-        binding.lensLanguage.setOnClickListener { showLensLanguageMenu() }
 
         binding.copyAll.setOnClickListener { copyText(viewModel.buildShareText(this@MainActivity)) }
         binding.shareAll.setOnClickListener { shareText(viewModel.buildShareText(this@MainActivity)) }
@@ -326,24 +326,33 @@ class MainActivity : AppCompatActivity() {
         }
 
         viewModel.state.observe(this) { render(it) }
+        maybeInjectDebugLensImage()
     }
 
-    private fun showLensLanguageMenu() {
-        val popup = PopupMenu(this, binding.lensLanguage)
-        popup.menuInflater.inflate(R.menu.menu_lens_language, popup.menu)
-        val current = viewModel.state.value?.language ?: Language.RU
-        popup.menu.findItem(
-            if (current == Language.RU) R.id.action_lens_ru else R.id.action_lens_en,
-        ).isChecked = true
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                R.id.action_lens_ru -> viewModel.setLanguage(Language.RU)
-                R.id.action_lens_en -> viewModel.setLanguage(Language.EN)
-                else -> return@setOnMenuItemClickListener false
-            }
-            true
+    /**
+     * DEBUG-ONLY: feed a fixed image through the real Lens capture path.
+     * Usage: adb shell am start -n dev.nkarlens/.ui.MainActivity \
+     *   --es dev.nkarlens.DEBUG_LENS_IMAGE /sdcard/Pictures/sample.jpg
+     * Keep until Lens OCR/translation stabilizes; remove before release.
+     */
+    private fun maybeInjectDebugLensImage() {
+        if (!BuildConfig.DEBUG) return
+        val path = intent.getStringExtra(DEBUG_LENS_IMAGE) ?: return
+        val file = File(path)
+        if (!file.isFile) {
+            AppLog.w("LENS", "debug image not found: $path")
+            return
         }
-        popup.show()
+        val bitmap = runCatching {
+            BitmapLoader(contentResolver).load(Uri.fromFile(file), 4096)
+        }.getOrNull() ?: run {
+            AppLog.w("LENS", "debug image decode failed: $path")
+            return
+        }
+        AppLog.i("LENS", "DEBUG-ONLY injected image: $path ${bitmap.width}x${bitmap.height}")
+        viewModel.setLensMode(true)
+        syncViewVisibility()
+        onLensCaptured(bitmap)
     }
 
     private fun showOverflowMenu(anchor: View) {
@@ -351,7 +360,6 @@ class MainActivity : AppCompatActivity() {
         popup.menuInflater.inflate(R.menu.menu_main, popup.menu)
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
-                R.id.action_install_model -> launchModelPicker()
                 R.id.action_settings -> showSettings()
                 R.id.action_send_log -> sendLog()
                 R.id.action_about -> showAbout()
@@ -560,14 +568,13 @@ class MainActivity : AppCompatActivity() {
                 (!state.busy || state.translatingIds.isNotEmpty())
         binding.takePhoto.isEnabled = !state.busy
         binding.pickGallery.isEnabled = !state.busy
-        binding.emptyTakePhoto.isEnabled = !state.busy
-        binding.emptyPickGallery.isEnabled = !state.busy
 
         val empty = state.image == null
         binding.emptyPhotoCard.visibility = if (empty) View.VISIBLE else View.GONE
         binding.photoFrame.visibility = if (empty) View.GONE else View.VISIBLE
-        binding.actionRow.visibility = if (empty) View.GONE else View.VISIBLE
-        binding.statusRow.visibility = if (empty) View.GONE else View.VISIBLE
+        binding.actionRow.visibility = View.VISIBLE
+        binding.statusRow.visibility =
+            if (empty && !state.modelsLoading) View.GONE else View.VISIBLE
         binding.footer.visibility = if (state.blocks.isNotEmpty()) View.VISIBLE else View.GONE
 
         val tech = TechLine.format(state.ocrMs, state.translateMs, mainScreenCopy)
@@ -577,7 +584,7 @@ class MainActivity : AppCompatActivity() {
         binding.shareAll.isEnabled = state.blocks.isNotEmpty() && !state.busy
 
         binding.modelMissingCard.visibility =
-            if (!state.translationAvailable && state.blocks.isNotEmpty()) View.VISIBLE else View.GONE
+            if (!state.translationAvailable && !state.modelsLoading) View.VISIBLE else View.GONE
         binding.modelMissingInstall.isEnabled = !state.busy
 
         binding.photoBox.setContent(
@@ -639,8 +646,8 @@ class MainActivity : AppCompatActivity() {
         val unselected = if (dark) white else muted
 
         binding.languageSwitch.visibility = if (p.showLanguageSegments) View.VISIBLE else View.GONE
-        binding.lensLanguage.visibility = if (p.showLensLanguage) View.VISIBLE else View.GONE
-        binding.menuButton.visibility = if (p.showOverflow) View.VISIBLE else View.GONE
+        binding.menuButton.visibility =
+            if (p.showOverflow) View.VISIBLE else View.INVISIBLE
 
         binding.appBar.setBackgroundResource(
             if (dark) R.drawable.bg_lens_top_scrim else R.drawable.bg_app_bar,
@@ -652,15 +659,8 @@ class MainActivity : AppCompatActivity() {
 
         setSegment(binding.modeFull, p.mode == AppMode.FULL, text, unselected)
         setSegment(binding.modeLens, p.mode == AppMode.LENS, text, unselected)
-        setSegment(binding.languageRu, state.language == Language.RU, text, muted)
-        setSegment(binding.languageEn, state.language == Language.EN, text, muted)
-
-        val lensLanguage = getString(
-            if (state.language == Language.RU) R.string.lens_language_ru else R.string.lens_language_en,
-        )
-        binding.lensLanguage.text = lensLanguage
-        binding.lensLanguage.contentDescription =
-            getString(R.string.lens_language_desc, lensLanguage)
+        setSegment(binding.languageRu, state.language == Language.RU, text, unselected)
+        setSegment(binding.languageEn, state.language == Language.EN, text, unselected)
     }
 
     private fun setSegment(
@@ -685,8 +685,19 @@ class MainActivity : AppCompatActivity() {
         AppLog.Level.ERROR -> android.util.Log.ERROR
     }
 
-    private fun openPhotoViewer() {
-        viewModel.state.value?.image?.let { PhotoViewerDialog.show(this, it) }
+    private fun openPhotoViewer(selectedId: Int? = null) {
+        val state = viewModel.state.value ?: return
+        val image = state.image ?: return
+        val boxes = state.blocks.map { it.id to it.bbox }
+        PhotoViewerDialog.show(this, image, boxes, selectedId) { id ->
+            if (id != null) {
+                val index = state.blocks.indexOfFirst { it.id == id }
+                if (index >= 0) {
+                    viewModel.selectBlock(id)
+                    binding.blocksList.scrollToPosition(index)
+                }
+            }
+        }
     }
 
     private fun openCamera() {
@@ -798,6 +809,7 @@ class MainActivity : AppCompatActivity() {
         try { cameraProvider?.unbindAll() } catch (_: Exception) {}
         camera = null
         frameAnalyzer = null
+        imageCapture = null
         cameraProvider = null
         cameraExecutor?.shutdown()
         cameraExecutor = null
@@ -811,6 +823,7 @@ class MainActivity : AppCompatActivity() {
     private var cameraProvider: androidx.camera.lifecycle.ProcessCameraProvider? = null
     private var camera: androidx.camera.core.Camera? = null
     private var frameAnalyzer: dev.nkarlens.lens.FrameAnalyzer? = null
+    private var imageCapture: androidx.camera.core.ImageCapture? = null
     private var torchOn = false
 
     private fun toggleTorch() {
@@ -881,12 +894,65 @@ class MainActivity : AppCompatActivity() {
         }
         val closed = camera?.cameraInfo?.cameraState?.value?.type ==
             androidx.camera.core.CameraState.Type.CLOSED
-        if (camera == null || cameraProvider == null || frameAnalyzer == null || closed) {
+        if (camera == null || cameraProvider == null || closed) {
             startCameraOrShowError("capture")
-            if (frameAnalyzer == null) return
+        }
+        val capture = imageCapture
+        if (capture == null) {
+            // Fallback for cameras where ImageCapture could not be bound.
+            frameAnalyzer?.requestCapture()
+            return
         }
         binding.lensStatus.visibility = View.GONE
-        frameAnalyzer?.requestCapture()
+        val dir = getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES)
+            ?: File(filesDir, "images").also { it.mkdirs() }
+        val file = File.createTempFile("nkarlens_lens_", ".jpg", dir)
+        val output = androidx.camera.core.ImageCapture.OutputFileOptions.Builder(file).build()
+        val executor = cameraExecutor ?: run {
+            file.delete()
+            return
+        }
+        capture.takePicture(
+            output,
+            executor,
+            object : androidx.camera.core.ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(
+                    outputFileResults: androidx.camera.core.ImageCapture.OutputFileResults,
+                ) {
+                    val bitmap = runCatching {
+                        BitmapLoader(contentResolver).load(Uri.fromFile(file), 4096)
+                    }.getOrNull()
+                    file.delete()
+                    if (bitmap == null) {
+                        runOnUiThread {
+                            Toast.makeText(
+                                this@MainActivity,
+                                R.string.camera_error,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                        return
+                    }
+                    onLensCaptured(bitmap)
+                }
+
+                override fun onError(
+                    exception: androidx.camera.core.ImageCaptureException,
+                ) {
+                    file.delete()
+                    AppLog.e("CAM", "lens capture failed", exception)
+                    runOnUiThread {
+                        showLensError(
+                            messageRes = R.string.lens_camera_error,
+                            primaryTextRes = R.string.lens_retry,
+                            primaryAction = { startCameraOrShowError("retry") },
+                            secondaryTextRes = R.string.lens_open_settings,
+                            secondaryAction = { openAppSettings() },
+                        )
+                    }
+                }
+            },
+        )
     }
 
     private fun startCamera() {
@@ -916,6 +982,10 @@ class MainActivity : AppCompatActivity() {
                 .setBackpressureStrategy(androidx.camera.core.ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .setTargetRotation(windowManager.defaultDisplay.rotation)
                 .build()
+            val imageCapture = androidx.camera.core.ImageCapture.Builder()
+                .setCaptureMode(androidx.camera.core.ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                .setTargetRotation(windowManager.defaultDisplay.rotation)
+                .build()
             val analyzer = dev.nkarlens.lens.FrameAnalyzer(
                 onFrame = { bitmap ->
                     if (lensFrozen) {
@@ -928,10 +998,17 @@ class MainActivity : AppCompatActivity() {
                 onCapture = { bitmap -> onLensCaptured(bitmap) },
             )
             frameAnalyzer = analyzer
+            this.imageCapture = imageCapture
             imageAnalysis.setAnalyzer(executor, analyzer)
             val cameraSelector = androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA
             cameraProvider.unbindAll()
-            val bound = cameraProvider.bindToLifecycle(this, cameraSelector, preview, imageAnalysis)
+            val bound = cameraProvider.bindToLifecycle(
+                this,
+                cameraSelector,
+                preview,
+                imageAnalysis,
+                imageCapture,
+            )
             camera = bound
             torchOn = false
             binding.lensStatus.visibility = View.GONE
@@ -941,6 +1018,7 @@ class MainActivity : AppCompatActivity() {
             cameraExecutor = null
             camera = null
             frameAnalyzer = null
+            imageCapture = null
             cameraProvider = null
             throw e
         }
@@ -1158,5 +1236,10 @@ class MainActivity : AppCompatActivity() {
                 Uri.fromParts("package", packageName, null),
             ),
         )
+    }
+
+    private companion object {
+        // DEBUG-ONLY: remove with maybeInjectDebugLensImage before release.
+        const val DEBUG_LENS_IMAGE = "dev.nkarlens.DEBUG_LENS_IMAGE"
     }
 }

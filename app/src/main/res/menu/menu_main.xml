@@ -2,10 +2,6 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
 
     <item
-        android:id="@+id/action_install_model"
-        android:title="@string/install_model" />
-
-    <item
         android:id="@+id/action_settings"
         android:title="@string/settings_title" />
 

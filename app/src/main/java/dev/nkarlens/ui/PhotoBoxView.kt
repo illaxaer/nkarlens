@@ -13,8 +13,6 @@ import android.view.View
 import androidx.core.content.ContextCompat
 import dev.nkarlens.R
 import dev.nkarlens.ocr.BoundingBox
-import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Draws the photo and static OCR boxes. The image is cover-fit to the top of the view (width/height
@@ -127,8 +125,13 @@ class PhotoBoxView @JvmOverloads constructor(
     private fun drawIndex(canvas: Canvas, index: Int, rect: RectF) {
         val radius = 9f * density
         val margin = 2f * density
-        val cx = min(max(rect.left + radius + margin, radius), width - radius)
-        val cy = min(max(rect.top + radius + margin, radius), height - radius)
+        // The number belongs to the frame. If the frame's top-left corner is
+        // outside the visible photo, do not clamp a detached number to the
+        // screen edge; skip it together with the invisible frame.
+        if (rect.right < 0f || rect.left > width || rect.bottom < 0f || rect.top > height) return
+        val cx = rect.left + radius + margin
+        val cy = rect.top + radius + margin
+        if (cx - radius < 0f || cy - radius < 0f || cx + radius > width || cy + radius > height) return
         canvas.drawCircle(cx, cy, radius, labelBackgroundPaint)
         val baseline = cy - (labelTextPaint.descent() + labelTextPaint.ascent()) / 2f
         canvas.drawText(index.toString(), cx, baseline, labelTextPaint)
