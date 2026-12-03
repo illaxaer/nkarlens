@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -45,6 +46,7 @@ import dev.nkarlens.tts.TtsEngineRegistry
 import dev.nkarlens.tts.TtsState
 import dev.nkarlens.text.ArmenianTransliterator
 import java.io.File
+import java.text.DecimalFormatSymbols
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -53,6 +55,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: BlockAdapter
     private val viewModel: NkarlensViewModel by viewModels()
     private var cameraUri: android.net.Uri? = null
+    private var lastImageUri: Uri? = null
+    private lateinit var mainScreenCopy: MainScreenCopy
     private lateinit var ttsController: TtsController
     private var selectedBlockText: String? = null
     private var selectedBlockId: Int? = null
@@ -64,14 +68,20 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.TakePicture(),
     ) { success ->
         if (success) {
-            cameraUri?.let(viewModel::analyze)
+            cameraUri?.let { uri ->
+                lastImageUri = uri
+                viewModel.analyze(uri)
+            }
         }
     }
 
     private val pickGallery = registerForActivityResult(
         ActivityResultContracts.GetContent(),
     ) { uri ->
-        uri?.let(viewModel::analyze)
+        uri?.let {
+            lastImageUri = it
+            viewModel.analyze(it)
+        }
     }
 
     private val installModelPack = registerForActivityResult(
@@ -94,6 +104,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        mainScreenCopy = buildMainScreenCopy()
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -140,6 +151,10 @@ class MainActivity : AppCompatActivity() {
 
         binding.takePhoto.setOnClickListener { openCamera() }
         binding.pickGallery.setOnClickListener { pickGallery.launch("image/*") }
+        binding.emptyTakePhoto.setOnClickListener { openCamera() }
+        binding.emptyPickGallery.setOnClickListener { pickGallery.launch("image/*") }
+        binding.statusRetry.setOnClickListener { retryLastAction() }
+        binding.modelMissingInstall.setOnClickListener { launchModelPicker() }
         binding.languageRu.contentDescription =
             getString(R.string.language_content_desc) + ": " + getString(R.string.language_ru)
         binding.languageEn.contentDescription =
@@ -434,20 +449,38 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun render(state: dev.nkarlens.domain.UiState) {
-        binding.status.text = state.status
+        binding.status.text = statusText(state)
+        val done = !state.busy && state.error == null && state.blocks.isNotEmpty() && state.image != null
+        binding.statusDot.visibility = if (done) View.VISIBLE else View.GONE
         binding.progress.visibility = if (state.busy) View.VISIBLE else View.GONE
-        binding.takePhoto.isEnabled = !state.busy
-        binding.pickGallery.isEnabled = !state.busy
-        binding.lowConfidenceBanner.visibility = if (state.lowConfidence) View.VISIBLE else View.GONE
-        binding.copyAll.isEnabled = state.blocks.isNotEmpty() && !state.busy
-        binding.shareAll.isEnabled = state.blocks.isNotEmpty() && !state.busy
-        binding.photoHint.visibility = if (state.image == null) View.VISIBLE else View.GONE
-        // Device round 3: во время перевода кнопка активна (вход прерывает
-        // выборочный проход, бланки добьются на «Готово»); во время
-        // распознавания — нет.
+        binding.statusRetry.visibility =
+            if (state.error != null || (!state.busy && state.image != null && state.blocks.isEmpty())) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
         binding.editFrames.isEnabled =
             state.blocks.isNotEmpty() && !state.lensActive &&
-                (!state.busy || state.status == getString(R.string.status_translate))
+                (!state.busy || state.translatingIds.isNotEmpty())
+        binding.takePhoto.isEnabled = !state.busy
+        binding.pickGallery.isEnabled = !state.busy
+
+        val empty = state.image == null
+        binding.emptyPhotoCard.visibility = if (empty) View.VISIBLE else View.GONE
+        binding.photoFrame.visibility = if (empty) View.GONE else View.VISIBLE
+        binding.actionRow.visibility = if (empty) View.GONE else View.VISIBLE
+        binding.statusRow.visibility = if (empty) View.GONE else View.VISIBLE
+        binding.footer.visibility = if (state.blocks.isNotEmpty()) View.VISIBLE else View.GONE
+
+        val tech = TechLine.format(state.ocrMs, state.translateMs, mainScreenCopy)
+        binding.techLine.text = tech
+        binding.techLine.visibility = if (tech.isBlank()) View.GONE else View.VISIBLE
+        binding.copyAll.isEnabled = state.blocks.isNotEmpty() && !state.busy
+        binding.shareAll.isEnabled = state.blocks.isNotEmpty() && !state.busy
+
+        binding.modelMissingCard.visibility =
+            if (!state.translationAvailable && state.blocks.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.modelMissingInstall.isEnabled = !state.busy
 
         binding.photoBox.setContent(
             image = state.image,
@@ -475,6 +508,48 @@ class MainActivity : AppCompatActivity() {
 
         editBackCallback.isEnabled = state.editActive
         syncViewVisibility()
+    }
+
+    private fun statusText(state: dev.nkarlens.domain.UiState): String = when {
+        state.busy && state.translatingIds.isNotEmpty() ->
+            MainStatus.translating(
+                state.blocks.size - state.translatingIds.size,
+                state.blocks.size,
+                mainScreenCopy,
+            )
+        !state.busy && state.error == null && state.blocks.isNotEmpty() && state.image != null ->
+            MainStatus.done(state.blocks.size, mainScreenCopy)
+        else -> state.status
+    }
+
+    private fun retryLastAction() {
+        if (viewModel.state.value?.blocks?.isNotEmpty() == true) {
+            viewModel.retryTranslation()
+        } else {
+            lastImageUri?.let(viewModel::analyze)
+        }
+    }
+
+    private fun buildMainScreenCopy(): MainScreenCopy {
+        val locale = resources.configuration.locales[0]
+        val blockWords = mapOf(
+            PluralCategory.ONE to getString(R.string.block_count_one),
+            PluralCategory.FEW to getString(R.string.block_count_few),
+            PluralCategory.MANY to getString(R.string.block_count_many),
+            PluralCategory.OTHER to getString(R.string.block_count_other),
+        )
+        return MainScreenCopy(
+            techOcrFormat = getString(R.string.tech_ocr_format),
+            techTranslateFormat = getString(R.string.tech_translate_format),
+            done = getString(R.string.status_done),
+            doneFormat = getString(R.string.status_done_format),
+            translating = getString(R.string.status_translate),
+            translatingFormat = getString(R.string.status_translating_format),
+            blockWord = { n ->
+                blockWords.getValue(PluralRules.forLanguage(locale.language, n))
+            },
+            decimalSeparator = DecimalFormatSymbols.getInstance(locale).decimalSeparator,
+        )
     }
 
     private fun renderAppBar(state: dev.nkarlens.domain.UiState) {

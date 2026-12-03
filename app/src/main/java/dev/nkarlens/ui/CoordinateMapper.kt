@@ -1,6 +1,7 @@
 package dev.nkarlens.ui
 
 import dev.nkarlens.ocr.BoundingBox
+import kotlin.math.max
 
 /**
  * An axis-aligned rectangle in view coordinates, produced by [Transform.mapBox].
@@ -54,6 +55,19 @@ object CoordinateMapper {
     /** Image covers the view, centered; edges outside the view are cropped. */
     fun fillTransform(imageW: Int, imageH: Int, viewW: Int, viewH: Int): Transform =
         transformOf(imageW, imageH, viewW, viewH, Float::coerceAtLeast)
+
+    /**
+     * Image covers the view with `max` scale, centered horizontally, and pinned to the top edge
+     * (dy = 0): the bottom of a portrait crop, not the middle, is what is cropped away.
+     */
+    fun coverTopTransform(imageW: Int, imageH: Int, viewW: Int, viewH: Int): Transform {
+        val scale = max(viewW.toFloat() / imageW, viewH.toFloat() / imageH)
+        return Transform(
+            scale = scale,
+            dx = (viewW - imageW * scale) / 2f,
+            dy = 0f,
+        )
+    }
 
     private fun transformOf(
         imageW: Int,

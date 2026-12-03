@@ -14,4 +14,5 @@
     <color name="nkarlens_lens_status">#12161C</color>
     <color name="nkarlens_message_bg">#E61A1A1A</color>
     <color name="nkarlens_error">#B3261E</color>
+    <color name="nkarlens_photo_preview">#E4E7EC</color>
 </resources>

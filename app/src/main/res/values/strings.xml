@@ -3,6 +3,11 @@
     <string name="app_name">Nkarlens</string>
     <string name="take_photo">Снять фото</string>
     <string name="pick_gallery">Из галереи</string>
+    <string name="empty_photo_title">Нет фото</string>
+    <string name="empty_photo_message">Сфотографируйте текст или выберите фото из галереи.</string>
+    <string name="model_missing_short">Для перевода нужен офлайн-пакет</string>
+    <string name="install">Установить</string>
+    <string name="retry">Повторить</string>
     <string name="install_model">Установить модель</string>
     <string name="install_model_hint">Выберите ZIP-архив с папками hy-ru и/или hy-en.</string>
     <string name="status_model_installing">Устанавливаю модель…</string>
@@ -24,6 +29,14 @@
     <string name="status_no_text">Текст не найден. Попробуйте снять ближе и ровнее.</string>
     <string name="status_done">Готово</string>
     <string name="status_translation_unavailable">Модель перевода не найдена. Показан распознанный текст.</string>
+    <string name="status_done_format">Готово · %1$d %2$s</string>
+    <string name="status_translating_format">Перевожу %1$d из %2$d…</string>
+    <string name="tech_ocr_format">OCR %1$s с</string>
+    <string name="tech_translate_format">Перевод %1$s с</string>
+    <string name="block_count_one">блок</string>
+    <string name="block_count_few">блока</string>
+    <string name="block_count_many">блоков</string>
+    <string name="block_count_other">блоков</string>
     <string name="rotation_format">поворот: %1$d°</string>
     <string name="low_confidence">Часть текста распознана неуверенно — проверьте оригинал.</string>
     <string name="receipt_partial">Поля чека распознаны частично.</string>
@@ -88,7 +101,6 @@
     <string name="share_chooser">Поделиться переводом</string>
     <string name="copied">Скопировано</string>
     <string name="model_missing">Модели перевода не найдены в %1$s. Приложение покажет распознанный текст.</string>
-    <string name="photo_hint">Здесь появится фото с рамками распознанного текста</string>
     <string name="photo_content_desc">Фото с рамками распознанного текста</string>
     <string name="select_block_hint">Нажмите на блок, чтобы выделить его на фото</string>
     <string name="edit_block_title">Редактировать распознанный текст</string>

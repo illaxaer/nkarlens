@@ -17,8 +17,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Draws the photo and static OCR boxes. The image is fitted (letterboxed) inside the view; boxes
- * are mapped from OCR pixel coordinates to the fitted rectangle.
+ * Draws the photo and static OCR boxes. The image is cover-fit to the top of the view (width/height
+ * cropped from the bottom); boxes are mapped from OCR pixel coordinates to the drawn rectangle.
  */
 class PhotoBoxView @JvmOverloads constructor(
     context: Context,
@@ -96,7 +96,7 @@ class PhotoBoxView @JvmOverloads constructor(
         }
         if (image.width <= 0 || image.height <= 0 || width <= 0 || height <= 0) return
 
-        val t = CoordinateMapper.fitTransform(image.width, image.height, width, height)
+        val t = CoordinateMapper.coverTopTransform(image.width, image.height, width, height)
         transform = t
         val scale = t.scale
         val left = t.dx

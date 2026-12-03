@@ -20,27 +20,72 @@
         <FrameLayout
             android:id="@+id/photoFrame"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
+            android:layout_height="300dp"
             android:layout_marginTop="12dp"
-            android:layout_weight="3"
-            android:background="@drawable/bg_photo">
+            android:background="@drawable/bg_photo_preview"
+            android:clipToOutline="true">
 
             <dev.nkarlens.ui.PhotoBoxView
                 android:id="@+id/photoBox"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:contentDescription="@string/photo_content_desc" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:id="@+id/emptyPhotoCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:visibility="gone">
 
             <TextView
-                android:id="@+id/photoHint"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:padding="24dp"
-                android:text="@string/photo_hint"
+                android:layout_height="wrap_content"
+                android:text="@string/empty_photo_title"
+                android:textColor="@color/nkarlens_text"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/empty_photo_message"
                 android:textColor="@color/nkarlens_muted"
-                android:textSize="14sp" />
-        </FrameLayout>
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/emptyTakePhoto"
+                    style="@style/Widget.Nkarlens.Button.Filled"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:drawableStart="@drawable/ic_camera"
+                    android:drawablePadding="8dp"
+                    android:text="@string/take_photo" />
+
+                <Button
+                    android:id="@+id/emptyPickGallery"
+                    style="@style/Widget.Nkarlens.Button.Outlined"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:drawableStart="@drawable/ic_gallery"
+                    android:drawablePadding="8dp"
+                    android:text="@string/pick_gallery" />
+            </LinearLayout>
+        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/actionRow"
@@ -51,78 +96,105 @@
 
             <Button
                 android:id="@+id/takePhoto"
+                style="@style/Widget.Nkarlens.Button.Filled"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:text="@string/take_photo"
-                android:textAllCaps="false" />
+                android:drawableStart="@drawable/ic_camera"
+                android:drawablePadding="8dp"
+                android:text="@string/take_photo" />
 
             <Button
                 android:id="@+id/pickGallery"
+                style="@style/Widget.Nkarlens.Button.Outlined"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
-                android:text="@string/pick_gallery"
-                android:textAllCaps="false" />
+                android:drawableStart="@drawable/ic_gallery"
+                android:drawablePadding="8dp"
+                android:text="@string/pick_gallery" />
         </LinearLayout>
-
-        <Button
-            android:id="@+id/editFrames"
-            style="?attr/borderlessButtonStyle"
-            android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:layout_marginTop="2dp"
-            android:enabled="false"
-            android:minHeight="0dp"
-            android:text="@string/edit_frames"
-            android:textAllCaps="false"
-            android:textColor="@color/nkarlens_blue"
-            android:textSize="13sp" />
 
         <LinearLayout
             android:id="@+id/statusRow"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_height="48dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
+
+            <View
+                android:id="@+id/statusDot"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_status_dot" />
 
             <TextView
                 android:id="@+id/status"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="@string/status_ready"
                 android:textColor="@color/nkarlens_muted"
-                android:textSize="12sp" />
+                android:textSize="13sp" />
 
             <ProgressBar
                 android:id="@+id/progress"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
                 android:visibility="gone" />
+
+            <Button
+                android:id="@+id/statusRetry"
+                style="@style/Widget.Nkarlens.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:text="@string/retry"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/editFrames"
+                style="@style/Widget.Nkarlens.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:enabled="false"
+                android:text="@string/edit_frames" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/lowConfidenceBanner"
+        <LinearLayout
+            android:id="@+id/modelMissingCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:background="@drawable/bg_banner"
-            android:padding="8dp"
-            android:text="@string/low_confidence"
-            android:textColor="@color/nkarlens_banner_text"
-            android:textSize="12sp"
-            android:visibility="gone" />
+            android:background="@drawable/bg_card"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="12dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/model_missing_short"
+                android:textColor="@color/nkarlens_text"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/modelMissingInstall"
+                style="@style/Widget.Nkarlens.Button.Outlined"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:text="@string/install" />
+        </LinearLayout>
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/blocksList"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="8dp"
-            android:layout_weight="2"
+            android:layout_weight="1"
             android:clipToPadding="false"
             android:paddingBottom="8dp" />
 
@@ -262,30 +334,41 @@
         </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/copyShareRow"
+            android:id="@+id/footer"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
+            android:layout_height="56dp"
+            android:background="@drawable/bg_footer"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:visibility="gone">
 
-            <Button
+            <TextView
+                android:id="@+id/techLine"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/nkarlens_muted"
+                android:textSize="10sp" />
+
+            <ImageButton
                 android:id="@+id/copyAll"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_marginEnd="6dp"
-                android:layout_weight="1"
-                android:enabled="false"
-                android:text="@string/copy_all"
-                android:textAllCaps="false" />
+                style="@style/Widget.Nkarlens.IconButton"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:contentDescription="@string/copy_all"
+                android:src="@drawable/ic_copy" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/shareAll"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_marginStart="6dp"
-                android:layout_weight="1"
-                android:enabled="false"
-                android:text="@string/share_all"
-                android:textAllCaps="false" />
+                style="@style/Widget.Nkarlens.IconButton"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:contentDescription="@string/share_all"
+                android:src="@drawable/ic_share" />
         </LinearLayout>
     </LinearLayout>
 

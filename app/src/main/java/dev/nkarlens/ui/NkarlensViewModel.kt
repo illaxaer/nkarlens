@@ -173,6 +173,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     busy = true,
                     status = app.getString(R.string.status_loading),
                     error = null,
+                    ocrMs = 0,
+                    translateMs = 0,
                 )
             }
             try {
@@ -503,6 +505,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                             copy(
                                 busy = false,
                                 status = app.getString(R.string.error_translate, e.message ?: ""),
+                                error = e.message ?: "translate",
                                 translatingIds = emptySet(),
                             )
                         }
@@ -538,6 +541,14 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         // Even while analysis is running, restart translation now: the inline
         // retranslate inside analyze() reads the target only after OCR, and a
         // later pass would otherwise leave the UI on the old language.
+        if (synchronized(blockInputs) { blockInputs.isNotEmpty() }) retranslate()
+    }
+
+    /**
+     * Re-runs translation for the current photo (status-row «Повторить»). No-op
+     * when there is nothing to translate, e.g. after a failed load with no blocks.
+     */
+    fun retryTranslation() {
         if (synchronized(blockInputs) { blockInputs.isNotEmpty() }) retranslate()
     }
 
@@ -778,7 +789,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         copy(
                             busy = false,
                             status = app.getString(R.string.error_translate, e.message ?: ""),
-                            error = e.message,
+                            error = e.message ?: "translate",
                             translationAvailable = isTranslationAvailable(target),
                             translatingIds = emptySet(),
                         )
@@ -911,7 +922,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     copy(
                         busy = false,
                         status = app.getString(R.string.error_translate, e.message ?: ""),
-                        error = e.message,
+                        error = e.message ?: "translate",
                         translationAvailable = isTranslationAvailable(target),
                         translatingIds = emptySet(),
                     )
@@ -1433,7 +1444,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     copy(
                         busy = false,
                         status = app.getString(R.string.error_translate, e.message ?: ""),
-                        error = e.message,
+                        error = e.message ?: "translate",
                         translationAvailable = isTranslationAvailable(target),
                     )
                 }

@@ -116,4 +116,30 @@ class CoordinateMapperTest {
             assertEquals(0f, t.dy, delta)
         }
     }
+
+    // (g) coverTop: `max` scale, centered dx, top-pinned dy = 0.
+
+    @Test
+    fun coverTopOfPortraitFillsWidthAndKeepsTopEdge() {
+        val t = CoordinateMapper.coverTopTransform(480, 640, 320, 200)
+        assertEquals(2f / 3f, t.scale, delta) // max(320/480, 200/640)
+        assertEquals(0f, t.dx, delta)
+        assertEquals(0f, t.dy, delta)
+    }
+
+    @Test
+    fun coverTopOfLandscapeFillsHeightAndCropsBottom() {
+        val t = CoordinateMapper.coverTopTransform(640, 480, 320, 200)
+        assertEquals(0.5f, t.scale, delta) // max(320/640, 200/480)
+        assertEquals(0f, t.dx, delta)
+        assertEquals(0f, t.dy, delta) // centre-fill would give dy = -20
+    }
+
+    @Test
+    fun coverTopOfNarrowImageCentresHorizontally() {
+        val t = CoordinateMapper.coverTopTransform(200, 400, 320, 200)
+        assertEquals(1.6f, t.scale, delta)
+        assertEquals(0f, t.dx, delta)
+        assertEquals(0f, t.dy, delta)
+    }
 }
