@@ -26,7 +26,7 @@ data class LensState(
      * busy=true every OCR cycle, and that must not show a «Стоп-кадр» banner.
      */
     val isCapture: Boolean = false,
-    val error: String? = null,
+    val error: StatusText? = null,
     val rotationHint: Boolean = false,
     val translatingIds: Set<Int> = emptySet(),
 )

@@ -57,6 +57,9 @@
     <string name="accurate_translate">Refine</string>
     <string name="copy_all">Copy all</string>
     <string name="share_all">Share</string>
+    <string name="share_header_format">Nkarlens — Armenian → %1$s</string>
+    <string name="share_target_russian">Russian</string>
+    <string name="share_target_english">English</string>
     <string name="original">Original</string>
     <string name="hide_original">Hide original</string>
     <string name="corrected_original">Corrected original</string>

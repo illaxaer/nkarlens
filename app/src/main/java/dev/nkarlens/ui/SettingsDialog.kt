@@ -20,6 +20,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import dev.nkarlens.R
+import dev.nkarlens.domain.StatusText
 import dev.nkarlens.spell.NormalizerPreferences
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch

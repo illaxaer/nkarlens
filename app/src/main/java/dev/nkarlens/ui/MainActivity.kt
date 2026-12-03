@@ -197,8 +197,8 @@ class MainActivity : AppCompatActivity() {
         binding.menuButton.setOnClickListener { showOverflowMenu(it) }
         binding.lensLanguage.setOnClickListener { showLensLanguageMenu() }
 
-        binding.copyAll.setOnClickListener { copyText(viewModel.buildShareText()) }
-        binding.shareAll.setOnClickListener { shareText(viewModel.buildShareText()) }
+        binding.copyAll.setOnClickListener { copyText(viewModel.buildShareText(this@MainActivity)) }
+        binding.shareAll.setOnClickListener { shareText(viewModel.buildShareText(this@MainActivity)) }
 
         binding.lensTorch.setOnClickListener { toggleTorch() }
         binding.lensTorchIcon.setOnClickListener { toggleTorch() }
@@ -294,7 +294,7 @@ class MainActivity : AppCompatActivity() {
                         binding.lensErrorPanel.visibility == View.VISIBLE ->
                             binding.lensStatus.visibility = View.GONE
                         state.error != null -> {
-                            binding.lensStatus.text = state.error
+                            binding.lensStatus.text = state.error?.format(this@MainActivity) ?: ""
                             binding.lensStatus.visibility = View.VISIBLE
                         }
                         state.busy && state.isCapture -> {
@@ -589,7 +589,7 @@ class MainActivity : AppCompatActivity() {
             )
         !state.busy && state.error == null && state.blocks.isNotEmpty() && state.image != null ->
             MainStatus.done(state.blocks.size, mainScreenCopy)
-        else -> state.status
+        else -> state.status?.format(this) ?: ""
     }
 
     private fun retryLastAction() {

@@ -57,6 +57,9 @@
     <string name="accurate_translate">Точнее</string>
     <string name="copy_all">Копировать всё</string>
     <string name="share_all">Поделиться</string>
+    <string name="share_header_format">Nkarlens — армянский → %1$s</string>
+    <string name="share_target_russian">русский</string>
+    <string name="share_target_english">английский</string>
     <string name="original">Оригинал</string>
     <string name="hide_original">Скрыть оригинал</string>
     <string name="corrected_original">Исправленный оригинал</string>

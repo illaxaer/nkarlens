@@ -24,6 +24,7 @@ import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.LensState
 import dev.nkarlens.domain.PlannedBlock
+import dev.nkarlens.domain.StatusText
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.domain.UiState
 import dev.nkarlens.image.BitmapLoader
@@ -90,7 +91,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     private val app: Application get() = getApplication()
 
     private val _state = MutableLiveData(
-        UiState(status = getApplication<Application>().getString(R.string.status_ready)),
+        UiState(status = StatusText(R.string.status_ready)),
     )
     val state: LiveData<UiState> = _state
 
@@ -184,7 +185,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             update {
                 copy(
                     busy = true,
-                    status = app.getString(R.string.status_loading),
+                    status = StatusText(R.string.status_loading),
                     error = null,
                     ocrMs = 0,
                     translateMs = 0,
@@ -204,7 +205,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 update {
                     copy(
                         image = loaded,
-                        status = app.getString(R.string.status_ocr),
+                        status = StatusText(R.string.status_ocr),
                         blocks = emptyList(),
                         translatingIds = emptySet(),
                     )
@@ -267,7 +268,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                             // the unrotated `loaded` — UI may still hold a ref
                             // to `loaded` from the earlier thumbnail emit, and
                             // recycling first would flash a blank image.
-                            update { copy(image = rotated, status = app.getString(R.string.status_ocr)) }
+                            update { copy(image = rotated, status = StatusText(R.string.status_ocr)) }
                             if (rotated !== loaded) {
                                 loaded.recycle()
                             }
@@ -305,7 +306,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 }
                 previous?.retire()
 
-                update { copy(status = app.getString(R.string.status_ocr)) }
+                update { copy(status = StatusText(R.string.status_ocr)) }
                 val bitmapForOcr = current.acquire() ?: return@launchAnalysis
                 val result = try {
                     val engine = ensureOcrEngine() ?: return@launchAnalysis
@@ -329,10 +330,14 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
 
                 if (result.lines.isEmpty()) {
                     val noTextStatus = if (rotationAngle != 0) {
-                        app.getString(R.string.status_no_text) + " · " +
-                            app.getString(R.string.rotation_format, rotationAngle)
+                        StatusText(
+                            R.string.status_no_text,
+                            parts = listOf(
+                                StatusText(R.string.rotation_format, listOf(rotationAngle)),
+                            ),
+                        )
                     } else {
-                        app.getString(R.string.status_no_text)
+                        StatusText(R.string.status_no_text)
                     }
                     update {
                         copy(
@@ -412,7 +417,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                                 isProperNoun = properNounDetector.isProperNoun(it.text),
                             )
                         },
-                        status = app.getString(R.string.status_translate),
+                        status = StatusText(R.string.status_translate),
                         lowConfidence = result.lines.any {
                             it.confidence < TranslatedBlock.LOW_CONFIDENCE
                         },
@@ -517,7 +522,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         update {
                             copy(
                                 busy = false,
-                                status = app.getString(R.string.error_translate, e.message ?: ""),
+                                status = StatusText(R.string.error_translate, listOf(e.message ?: "")),
                                 error = e.message ?: "translate",
                                 translatingIds = emptySet(),
                             )
@@ -539,7 +544,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 update {
                     copy(
                         busy = false,
-                        status = app.getString(R.string.error_load),
+                        status = StatusText(R.string.error_load),
                         error = e.message,
                         translationAvailable = isTranslationAvailable(target),
                     )
@@ -602,7 +607,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         update {
             copy(
                 busy = true,
-                status = app.getString(R.string.status_translate),
+                status = StatusText(R.string.status_translate),
                 translatingIds = translatingIds + id,
                 error = null,
             )
@@ -616,7 +621,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 update {
                     copy(
                         busy = false,
-                        status = app.getString(R.string.error_translate, e.message ?: ""),
+                        status = StatusText(R.string.error_translate, listOf(e.message ?: "")),
                         error = e.message ?: "translate",
                         translatingIds = translatingIds - id,
                     )
@@ -670,7 +675,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             // ПЕРЕВОДА — прерывает выборочный проход; бланки добьются на
             // «Готово». Во время распознавания вход запрещён: блоки под новым
             // фото ещё не показаны.
-            if (current.status != app.getString(R.string.status_translate)) return
+            if (current.status?.resId != R.string.status_translate) return
             jobs.cancelRetranslate()
             update { copy(busy = false, translatingIds = emptySet()) }
         }
@@ -841,7 +846,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 copy(
                     editActive = false,
                     busy = true,
-                    status = app.getString(R.string.status_translate),
+                    status = StatusText(R.string.status_translate),
                     translatingIds = blankIds,
                 )
             }
@@ -861,7 +866,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     update {
                         copy(
                             busy = false,
-                            status = app.getString(R.string.error_translate, e.message ?: ""),
+                            status = StatusText(R.string.error_translate, listOf(e.message ?: "")),
                             error = e.message ?: "translate",
                             translationAvailable = isTranslationAvailable(target),
                             translatingIds = emptySet(),
@@ -972,7 +977,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 lowConfidence = plan.blocks.any { b ->
                     b.lines.any { it.confidence < TranslatedBlock.LOW_CONFIDENCE }
                 },
-                status = app.getString(R.string.status_translate),
+                status = StatusText(R.string.status_translate),
             )
         }
         jobs.launchRetranslate {
@@ -994,7 +999,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 update {
                     copy(
                         busy = false,
-                        status = app.getString(R.string.error_translate, e.message ?: ""),
+                        status = StatusText(R.string.error_translate, listOf(e.message ?: "")),
                         error = e.message ?: "translate",
                         translationAvailable = isTranslationAvailable(target),
                         translatingIds = emptySet(),
@@ -1247,14 +1252,14 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 lensStateWriter.update(token) {
                     it.copy(
                         busy = false,
-                        error = app.getString(R.string.error_image_too_large),
+                        error = StatusText(R.string.error_image_too_large),
                     )
                 }
             } catch (e: Exception) {
                 lensStateWriter.update(token) {
                     it.copy(
                         busy = false,
-                        error = app.getString(R.string.lens_camera_error),
+                        error = StatusText(R.string.lens_camera_error),
                     )
                 }
             }
@@ -1325,7 +1330,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     it.copy(
                         busy = false,
                         isCapture = false,
-                        error = app.getString(R.string.error_image_too_large),
+                        error = StatusText(R.string.error_image_too_large),
                     )
                 }
             } catch (e: Exception) {
@@ -1333,7 +1338,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     it.copy(
                         busy = false,
                         isCapture = false,
-                        error = app.getString(R.string.lens_camera_error),
+                        error = StatusText(R.string.lens_camera_error),
                     )
                 }
             }
@@ -1418,7 +1423,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             update {
                 copy(
                     busy = true,
-                    status = app.getString(R.string.status_model_installing),
+                    status = StatusText(R.string.status_model_installing),
                     error = null,
                 )
             }
@@ -1447,9 +1452,12 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         .sorted()
                         .joinToString(", ") { it.uppercase() }
                     val status = if (skipped.isEmpty()) {
-                        app.getString(R.string.status_model_installed, installed)
+                        StatusText(R.string.status_model_installed, listOf(installed))
                     } else {
-                        app.getString(R.string.status_model_installed_skipped, installed, skipped)
+                        StatusText(
+                            R.string.status_model_installed_skipped,
+                            listOf(installed, skipped),
+                        )
                     }
                     update {
                         copy(
@@ -1466,9 +1474,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 update {
                     copy(
                         busy = false,
-                        status = app.getString(
+                        status = StatusText(
                             R.string.error_model_install,
-                            e.message ?: "",
+                            listOf(e.message ?: ""),
                         ),
                         error = e.message,
                     )
@@ -1477,12 +1485,18 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun buildShareText(): String {
+    fun buildShareText(context: Context): String {
         val current = _state.value ?: return ""
         if (current.blocks.isEmpty()) return ""
-        val targetName = if (current.language == Language.RU) "русский" else "английский"
+        val targetName = context.getString(
+            if (current.language == Language.RU) {
+                R.string.share_target_russian
+            } else {
+                R.string.share_target_english
+            },
+        )
         return buildString {
-            appendLine("Nkarlens — армянский → $targetName")
+            appendLine(context.getString(R.string.share_header_format, targetName))
             current.blocks.forEach { block ->
                 appendLine()
                 appendLine(block.translation.ifBlank { block.originalText })
@@ -1495,7 +1509,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             update {
                 copy(
                     busy = true,
-                    status = app.getString(R.string.status_translate),
+                    status = StatusText(R.string.status_translate),
                     error = null,
                     // Wholesale retranslate replaces every card; a cancelled
                     // selective pass must not leave stale «переводится…» ids.
@@ -1524,7 +1538,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 update {
                     copy(
                         busy = false,
-                        status = app.getString(R.string.error_translate, e.message ?: ""),
+                        status = StatusText(R.string.error_translate, listOf(e.message ?: "")),
                         error = e.message ?: "translate",
                         translationAvailable = isTranslationAvailable(target),
                     )
@@ -1784,27 +1798,27 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun buildDoneStatus(result: OcrResult?, target: Language, rotationDegrees: Int = 0): String {
+    private fun buildDoneStatus(result: OcrResult?, target: Language, rotationDegrees: Int = 0): StatusText {
         val ocr = result?.let {
-            app.getString(R.string.ocr_engine_format, it.engineName, it.elapsedMs)
+            StatusText(R.string.ocr_engine_format, listOf(it.engineName, it.elapsedMs))
         }
-        val rotationSuffix = if (rotationDegrees != 0) {
-            app.getString(R.string.rotation_format, rotationDegrees)
+        val rotation = if (rotationDegrees != 0) {
+            StatusText(R.string.rotation_format, listOf(rotationDegrees))
         } else null
         return if (isTranslationAvailable(target)) {
-            val translate = app.getString(
+            val translate = StatusText(
                 R.string.translate_engine_format,
-                translator?.name ?: "—",
-                lastTranslateMs,
+                listOf(translator?.name ?: "—", lastTranslateMs),
             )
-            listOfNotNull(app.getString(R.string.status_done), ocr, translate, rotationSuffix)
-                .joinToString(" · ")
+            StatusText(
+                R.string.status_done,
+                parts = listOfNotNull(ocr, translate, rotation),
+            )
         } else {
-            listOfNotNull(
-                app.getString(R.string.status_translation_unavailable),
-                ocr,
-                rotationSuffix,
-            ).joinToString(" · ")
+            StatusText(
+                R.string.status_translation_unavailable,
+                parts = listOfNotNull(ocr, rotation),
+            )
         }
     }
 

@@ -347,7 +347,6 @@
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
             android:background="@drawable/bg_lens_bottom_scrim"
-            android:clickable="true"
             android:orientation="vertical"
             android:paddingStart="16dp"
             android:paddingTop="48dp"
