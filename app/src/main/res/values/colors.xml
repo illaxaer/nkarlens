@@ -8,4 +8,10 @@
     <color name="nkarlens_border">#E2E5EA</color>
     <color name="nkarlens_banner_bg">#FFF4D6</color>
     <color name="nkarlens_banner_text">#7A5B00</color>
+    <color name="nkarlens_surface">#FFFFFF</color>
+    <color name="nkarlens_green">#2E7D32</color>
+    <color name="nkarlens_blue_light">#9CC0FF</color>
+    <color name="nkarlens_lens_status">#12161C</color>
+    <color name="nkarlens_message_bg">#E61A1A1A</color>
+    <color name="nkarlens_error">#B3261E</color>
 </resources>

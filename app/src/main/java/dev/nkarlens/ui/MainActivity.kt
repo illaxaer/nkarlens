@@ -6,11 +6,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.view.Menu
-import android.view.MenuItem
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -20,8 +19,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.widget.TextViewCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -56,7 +58,6 @@ class MainActivity : AppCompatActivity() {
     private var selectedBlockId: Int? = null
     private var latinShown = false
     private var lastBlocks: List<TranslatedBlock> = emptyList()
-    private var toggleModeItem: MenuItem? = null
     private lateinit var editBackCallback: OnBackPressedCallback
 
     private val takePicture = registerForActivityResult(
@@ -86,7 +87,7 @@ class MainActivity : AppCompatActivity() {
             enterLens()
         } else {
             // A permanent ("don't ask again") denial lands here too and gets the
-            // same handling: the menu entry disappears for the rest of the session.
+            // same handling: exit Lens and keep the entry point available.
             onLensPermissionDenied()
         }
     }
@@ -95,7 +96,6 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        setSupportActionBar(binding.toolbar)
 
         editBackCallback = object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() { showEditBackDialog() }
@@ -140,16 +140,6 @@ class MainActivity : AppCompatActivity() {
 
         binding.takePhoto.setOnClickListener { openCamera() }
         binding.pickGallery.setOnClickListener { pickGallery.launch("image/*") }
-        binding.installModel.setOnClickListener {
-            Toast.makeText(this, R.string.install_model_hint, Toast.LENGTH_LONG).show()
-            installModelPack.launch(
-                arrayOf(
-                    "application/zip",
-                    "application/x-zip-compressed",
-                    "application/octet-stream",
-                ),
-            )
-        }
         binding.languageRu.contentDescription =
             getString(R.string.language_content_desc) + ": " + getString(R.string.language_ru)
         binding.languageEn.contentDescription =
@@ -157,10 +147,13 @@ class MainActivity : AppCompatActivity() {
         binding.languageRu.setOnClickListener { viewModel.setLanguage(Language.RU) }
         binding.languageEn.setOnClickListener { viewModel.setLanguage(Language.EN) }
 
+        binding.modeFull.setOnClickListener { exitLens() }
+        binding.modeLens.setOnClickListener { enterLens() }
+        binding.menuButton.setOnClickListener { showOverflowMenu(it) }
+
         binding.copyAll.setOnClickListener { copyText(viewModel.buildShareText()) }
         binding.shareAll.setOnClickListener { shareText(viewModel.buildShareText()) }
 
-        binding.lensToggle.setOnClickListener { enterLens() }
         binding.lensExit.setOnClickListener { exitLens() }
         binding.lensTorch.setOnClickListener { toggleTorch() }
         binding.lensShutter.setOnClickListener { captureNow() }
@@ -275,50 +268,56 @@ class MainActivity : AppCompatActivity() {
         viewModel.state.observe(this) { render(it) }
     }
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.menu_main, menu)
-        toggleModeItem = menu.findItem(R.id.action_toggle_mode)
-        return true
+    private fun showOverflowMenu(anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        popup.menuInflater.inflate(R.menu.menu_main, popup.menu)
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                R.id.action_install_model -> launchModelPicker()
+                R.id.action_settings -> showSettings()
+                R.id.action_send_log -> sendLog()
+                R.id.action_about -> showAbout()
+                else -> return@setOnMenuItemClickListener false
+            }
+            true
+        }
+        popup.show()
     }
 
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        return when (item.itemId) {
-            R.id.action_toggle_mode -> {
-                val currentlyLens = viewModel.state.value?.lensActive == true
-                if (currentlyLens) exitLens() else enterLens()
-                true
-            }
-            R.id.action_settings -> {
-                SettingsDialog.show(
-                    context = this,
-                    normalizerStatus = viewModel.normalizerStatus,
-                    translatorStatus = viewModel.translatorStatus,
-                    onChanged = { adapter.notifyDataSetChanged() },
-                    beamOverride = viewModel.debugBeamOverride(),
-                    hybridMinWords = viewModel.hybridMinWords(),
-                    hybridConfidence = viewModel.hybridConfidenceThreshold(),
-                    onBeamSelected = { viewModel.setDebugBeamOverride(it) },
-                    onHybridChanged = { minWords, confidence ->
-                        viewModel.setHybridMinWords(minWords)
-                        viewModel.setHybridConfidenceThreshold(confidence)
-                    },
-                )
-                true
-            }
-            R.id.action_about -> {
-                AlertDialog.Builder(this)
-                    .setTitle(R.string.about_title)
-                    .setMessage(R.string.about_message)
-                    .setPositiveButton(android.R.string.ok, null)
-                    .show()
-                true
-            }
-            R.id.action_send_log -> {
-                sendLog()
-                true
-            }
-            else -> super.onOptionsItemSelected(item)
-        }
+    private fun launchModelPicker() {
+        Toast.makeText(this, R.string.install_model_hint, Toast.LENGTH_LONG).show()
+        installModelPack.launch(
+            arrayOf(
+                "application/zip",
+                "application/x-zip-compressed",
+                "application/octet-stream",
+            ),
+        )
+    }
+
+    private fun showSettings() {
+        SettingsDialog.show(
+            context = this,
+            normalizerStatus = viewModel.normalizerStatus,
+            translatorStatus = viewModel.translatorStatus,
+            onChanged = { adapter.notifyDataSetChanged() },
+            beamOverride = viewModel.debugBeamOverride(),
+            hybridMinWords = viewModel.hybridMinWords(),
+            hybridConfidence = viewModel.hybridConfidenceThreshold(),
+            onBeamSelected = { viewModel.setDebugBeamOverride(it) },
+            onHybridChanged = { minWords, confidence ->
+                viewModel.setHybridMinWords(minWords)
+                viewModel.setHybridConfidenceThreshold(confidence)
+            },
+        )
+    }
+
+    private fun showAbout() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.about_title)
+            .setMessage(R.string.about_message)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     private fun sendLog() {
@@ -439,7 +438,6 @@ class MainActivity : AppCompatActivity() {
         binding.progress.visibility = if (state.busy) View.VISIBLE else View.GONE
         binding.takePhoto.isEnabled = !state.busy
         binding.pickGallery.isEnabled = !state.busy
-        binding.installModel.isEnabled = !state.busy
         binding.lowConfidenceBanner.visibility = if (state.lowConfidence) View.VISIBLE else View.GONE
         binding.copyAll.isEnabled = state.blocks.isNotEmpty() && !state.busy
         binding.shareAll.isEnabled = state.blocks.isNotEmpty() && !state.busy
@@ -466,7 +464,7 @@ class MainActivity : AppCompatActivity() {
             }
         )
         lastBlocks = state.blocks
-        updateLanguageButtons(state.language)
+        renderAppBar(state)
 
 
         val newSelectedText = state.blocks.firstOrNull { it.isSelected }?.originalText
@@ -479,11 +477,49 @@ class MainActivity : AppCompatActivity() {
         syncViewVisibility()
     }
 
-    private fun updateLanguageButtons(language: Language) {
-        val active = ContextCompat.getColor(this, R.color.nkarlens_blue)
-        val inactive = ContextCompat.getColor(this, R.color.nkarlens_muted)
-        binding.languageRu.setTextColor(if (language == Language.RU) active else inactive)
-        binding.languageEn.setTextColor(if (language == Language.EN) active else inactive)
+    private fun renderAppBar(state: dev.nkarlens.domain.UiState) {
+        val p = AppBarPresentationRules.of(state.lensActive)
+        val dark = p.mode == AppMode.LENS
+        val text = ContextCompat.getColor(this, R.color.nkarlens_text)
+        val muted = ContextCompat.getColor(this, R.color.nkarlens_muted)
+        val white = ContextCompat.getColor(this, android.R.color.white)
+        val unselected = if (dark) white else muted
+
+        binding.languageSwitch.visibility = if (p.showLanguageSegments) View.VISIBLE else View.GONE
+        binding.lensLanguage.visibility = if (p.showLensLanguage) View.VISIBLE else View.GONE
+        binding.menuButton.visibility = if (p.showOverflow) View.VISIBLE else View.GONE
+
+        binding.appBar.setBackgroundResource(
+            if (dark) R.drawable.bg_lens_top_scrim else R.drawable.bg_app_bar,
+        )
+        binding.appTitle.setTextColor(if (dark) white else text)
+        binding.modeSwitch.setBackgroundResource(
+            if (dark) R.drawable.bg_segment_track_dark else R.drawable.bg_segment_track_light,
+        )
+
+        setSegment(binding.modeFull, p.mode == AppMode.FULL, text, unselected)
+        setSegment(binding.modeLens, p.mode == AppMode.LENS, text, unselected)
+        setSegment(binding.languageRu, state.language == Language.RU, text, muted)
+        setSegment(binding.languageEn, state.language == Language.EN, text, muted)
+
+        binding.lensLanguage.setText(
+            if (state.language == Language.EN) R.string.lens_language_en else R.string.lens_language_ru,
+        )
+    }
+
+    private fun setSegment(
+        view: android.widget.TextView,
+        selected: Boolean,
+        selectedColor: Int,
+        unselectedColor: Int,
+    ) {
+        val color = if (selected) selectedColor else unselectedColor
+        view.isSelected = selected
+        view.setBackgroundResource(
+            if (selected) R.drawable.bg_segment_thumb else android.R.color.transparent,
+        )
+        view.setTextColor(color)
+        TextViewCompat.setCompoundDrawableTintList(view, ColorStateList.valueOf(color))
     }
 
     private fun levelPriority(level: AppLog.Level): Int = when (level) {
@@ -745,75 +781,41 @@ class MainActivity : AppCompatActivity() {
         val state = viewModel.state.value
         val lensActive = state?.lensActive == true
         val editActive = state?.editActive == true
-        binding.lensContainer.visibility = if (lensActive) View.VISIBLE else View.GONE
-        binding.editContainer.visibility = if (editActive) View.VISIBLE else View.GONE
 
-        val listViews = listOf(
-            binding.headerRow,
-            binding.photoFrame,
-            binding.statusRow,
-            binding.actionRow,
-            binding.editFrames,
-            binding.installModel,
-            binding.copyShareRow,
-            binding.lensToggle,
-            binding.blocksList,
-            binding.lowConfidenceBanner,
-            binding.ttsPanel,
+        // Lens runs on a dark status bar with light icons; Full/edit on white
+        // with dark icons (the theme default).
+        window.statusBarColor = ContextCompat.getColor(
+            this,
+            if (lensActive) R.color.nkarlens_lens_status else android.R.color.white,
         )
-        val density = resources.displayMetrics.density
-        val padH = (16 * density).toInt()
-        val padV = (12 * density).toInt()
+        WindowInsetsControllerCompat(window, binding.root).isAppearanceLightStatusBars = !lensActive
+
         when {
-            lensActive -> {
-                listViews.forEach { it.visibility = View.GONE }
-                // Ruling 1: lens keeps the legacy fixed photo frame params.
-                (binding.photoFrame.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
-                    height = (260 * density).toInt()
-                    weight = 0f
-                }
-                binding.root.setPadding(padH, padV, padH, padV)
-                binding.toolbar.visibility = View.VISIBLE
-            }
             editActive -> {
-                // v1.4 edit mode: the fullscreen frame editor owns the window —
-                // list chrome (toolbar included) and root padding go away.
-                // editContainer is wired in Task 7; until then this branch only
-                // proves the mode switch.
-                listViews.forEach { it.visibility = View.GONE }
-                binding.root.setPadding(0, 0, 0, 0)
-                binding.toolbar.visibility = View.GONE
+                // v1.4 edit mode: the fullscreen frame editor owns the window,
+                // so the shared app bar is hidden too.
+                binding.listRoot.visibility = View.GONE
+                binding.lensContainer.visibility = View.GONE
+                binding.editContainer.visibility = View.VISIBLE
+                binding.appBar.visibility = View.GONE
+            }
+            lensActive -> {
+                binding.listRoot.visibility = View.GONE
+                binding.lensContainer.visibility = View.VISIBLE
+                binding.editContainer.visibility = View.GONE
+                binding.appBar.visibility = View.VISIBLE
             }
             else -> {
-                // Ruling 1: list mode — photo takes ~60% of the split (weight 3 vs 2).
-                (binding.photoFrame.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
-                    height = 0
-                    weight = 3f
-                }
-                binding.headerRow.visibility = View.VISIBLE
-                binding.photoFrame.visibility = View.VISIBLE
-                binding.statusRow.visibility = View.VISIBLE
-                binding.actionRow.visibility = View.VISIBLE
-                binding.editFrames.visibility = View.VISIBLE
-                binding.installModel.visibility = View.VISIBLE
-                binding.copyShareRow.visibility = View.VISIBLE
-                binding.lensToggle.visibility = View.VISIBLE
-                binding.blocksList.visibility = View.VISIBLE
-                binding.lowConfidenceBanner.visibility =
-                    if (state?.lowConfidence == true) View.VISIBLE else View.GONE
-                binding.ttsPanel.visibility =
-                    if (state?.blocks?.any { it.isSelected } == true) View.VISIBLE else View.GONE
-                binding.root.setPadding(padH, padV, padH, padV)
-                binding.toolbar.visibility = View.VISIBLE
+                binding.listRoot.visibility = View.VISIBLE
+                binding.lensContainer.visibility = View.GONE
+                binding.editContainer.visibility = View.GONE
+                binding.appBar.visibility = View.VISIBLE
             }
         }
     }
 
     private fun onLensPermissionDenied() {
-        toggleModeItem?.isVisible = false
         exitLens()
-        // The entry point disappears for the rest of the session (spec §2.2).
-        binding.lensToggle.visibility = View.GONE
         Toast.makeText(this, R.string.lens_permission_denied, Toast.LENGTH_SHORT).show()
     }
 

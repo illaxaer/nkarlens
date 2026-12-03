@@ -1,25 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<menu xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto">
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Toggles Lens <-> list mode; hidden after a CAMERA permission denial. -->
     <item
-        android:id="@+id/action_toggle_mode"
-        android:title="@string/lens_mode_on"
-        app:showAsAction="ifRoom" />
+        android:id="@+id/action_install_model"
+        android:title="@string/install_model" />
 
     <item
         android:id="@+id/action_settings"
-        android:title="@string/settings_title"
-        app:showAsAction="never" />
-
-    <item
-        android:id="@+id/action_about"
-        android:title="@string/about_title"
-        app:showAsAction="never" />
+        android:title="@string/settings_title" />
 
     <item
         android:id="@+id/action_send_log"
-        android:title="@string/send_log_title"
-        app:showAsAction="never" />
+        android:title="@string/send_log_title" />
+
+    <item
+        android:id="@+id/action_about"
+        android:title="@string/about_title" />
 </menu>

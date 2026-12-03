@@ -1,222 +1,300 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/nkarlens_bg"
-    android:fitsSystemWindows="true"
-    android:orientation="vertical"
-    android:paddingStart="16dp"
-    android:paddingTop="12dp"
-    android:paddingEnd="16dp"
-    android:paddingBottom="12dp">
+    android:fitsSystemWindows="true">
 
-    <!-- Hosts the options menu: the app theme is NoActionBar, so
-         MainActivity calls setSupportActionBar() on this toolbar. -->
-    <androidx.appcompat.widget.Toolbar
-        android:id="@+id/toolbar"
-        android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize" />
-
+    <!-- List screen body. The shared 56dp app bar overlays it; listRoot's top
+         padding reserves that space. Later tasks replace this body. -->
     <LinearLayout
-        android:id="@+id/headerRow"
+        android:id="@+id/listRoot"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:baselineAligned="false"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingStart="8dp"
+        android:paddingTop="56dp"
+        android:paddingEnd="8dp">
 
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
+        <FrameLayout
+            android:id="@+id/photoFrame"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="12dp"
+            android:layout_weight="3"
+            android:background="@drawable/bg_photo">
+
+            <dev.nkarlens.ui.PhotoBoxView
+                android:id="@+id/photoBox"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@string/photo_content_desc" />
 
             <TextView
-                android:id="@+id/appName"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/app_name"
-                android:textColor="@color/nkarlens_text"
-                android:textSize="24sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tagline"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/tagline"
+                android:id="@+id/photoHint"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:padding="24dp"
+                android:text="@string/photo_hint"
                 android:textColor="@color/nkarlens_muted"
-                android:textSize="12sp" />
-        </LinearLayout>
+                android:textSize="14sp" />
+        </FrameLayout>
 
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:id="@+id/actionRow"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
+            android:layout_marginTop="10dp"
             android:orientation="horizontal">
 
             <Button
-                android:id="@+id/languageRu"
-                style="?attr/borderlessButtonStyle"
-                android:layout_width="48dp"
-                android:layout_height="40dp"
-                android:minWidth="0dp"
-                android:minHeight="0dp"
-                android:padding="0dp"
-                android:text="@string/language_ru"
-                android:textColor="@color/nkarlens_blue"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:id="@+id/takePhoto"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:text="@string/take_photo"
+                android:textAllCaps="false" />
 
             <Button
-                android:id="@+id/languageEn"
-                style="?attr/borderlessButtonStyle"
-                android:layout_width="48dp"
-                android:layout_height="40dp"
-                android:minWidth="0dp"
-                android:minHeight="0dp"
-                android:padding="0dp"
-                android:text="@string/language_en"
-                android:textColor="@color/nkarlens_muted"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:id="@+id/pickGallery"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="@string/pick_gallery"
+                android:textAllCaps="false" />
+        </LinearLayout>
 
+        <Button
+            android:id="@+id/editFrames"
+            style="?attr/borderlessButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginTop="2dp"
+            android:enabled="false"
+            android:minHeight="0dp"
+            android:text="@string/edit_frames"
+            android:textAllCaps="false"
+            android:textColor="@color/nkarlens_blue"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:id="@+id/statusRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/status"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/status_ready"
+                android:textColor="@color/nkarlens_muted"
+                android:textSize="12sp" />
+
+            <ProgressBar
+                android:id="@+id/progress"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/lowConfidenceBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_banner"
+            android:padding="8dp"
+            android:text="@string/low_confidence"
+            android:textColor="@color/nkarlens_banner_text"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/blocksList"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="8dp"
+            android:layout_weight="2"
+            android:clipToPadding="false"
+            android:paddingBottom="8dp" />
+
+        <LinearLayout
+            android:id="@+id/ttsPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/ttsOriginal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="3"
+                android:textColor="@color/nkarlens_text"
+                android:textIsSelectable="true"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/ttsLatin"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/nkarlens_muted"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/ttsRussian"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/nkarlens_muted"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+            <!-- Default raised buttons like takePhoto/copyAll rows; the paired
+                 ButtonStyle lint warning is pre-existing across this layout. -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:baselineAligned="false"
+                android:orientation="horizontal"
+                tools:ignore="ButtonStyle">
+
+                <Button
+                    android:id="@+id/ttsPlay"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:enabled="false"
+                    android:text="@string/tts_play"
+                    android:textAllCaps="false" />
+
+                <Button
+                    android:id="@+id/ttsStop"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:enabled="false"
+                    android:text="@string/tts_stop"
+                    android:textAllCaps="false" />
+
+                <Button
+                    android:id="@+id/ttsVoice"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:text="@string/tts_voice"
+                    android:textAllCaps="false" />
+            </LinearLayout>
+
+            <!-- Own full-width line: in the button row it stole width from the
+                 primary "Озвучить" action and forced its label to wrap/clip. -->
+            <TextView
+                android:id="@+id/ttsEngineLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/tts_initializing"
+                android:textColor="@color/nkarlens_muted"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/ttsMissingBanner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_banner"
+                android:padding="8dp"
+                android:text="@string/tts_missing_voice"
+                android:textColor="@color/nkarlens_banner_text"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
+            <!-- Kept as default raised buttons like copyAll/shareAll, so the
+                 ButtonStyle warning matches the existing rows instead of a restyle. -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="horizontal"
+                tools:ignore="ButtonStyle">
+
+                <Button
+                    android:id="@+id/ttsSettings"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:text="@string/tts_settings"
+                    android:textAllCaps="false" />
+
+                <Button
+                    android:id="@+id/ttsLatinToggle"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:text="@string/tts_latin"
+                    android:textAllCaps="false" />
+
+                <Button
+                    android:id="@+id/ttsRefresh"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:text="@string/tts_refresh"
+                    android:textAllCaps="false" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/copyShareRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/copyAll"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:enabled="false"
+                android:text="@string/copy_all"
+                android:textAllCaps="false" />
+
+            <Button
+                android:id="@+id/shareAll"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:enabled="false"
+                android:text="@string/share_all"
+                android:textAllCaps="false" />
         </LinearLayout>
     </LinearLayout>
 
-    <Button
-        android:id="@+id/lensToggle"
-        style="?attr/borderlessButtonStyle"
-        android:layout_width="match_parent"
-        android:layout_height="44dp"
-        android:layout_marginTop="4dp"
-        android:minHeight="0dp"
-        android:text="@string/lens_mode_on"
-        android:textAllCaps="false"
-        android:textColor="@color/nkarlens_blue"
-        android:textSize="14sp"
-        android:textStyle="bold" />
-
-    <FrameLayout
-        android:id="@+id/photoFrame"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="12dp"
-        android:layout_weight="3"
-        android:background="@drawable/bg_photo">
-
-        <dev.nkarlens.ui.PhotoBoxView
-            android:id="@+id/photoBox"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:contentDescription="@string/photo_content_desc" />
-
-        <TextView
-            android:id="@+id/photoHint"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:padding="24dp"
-            android:text="@string/photo_hint"
-            android:textColor="@color/nkarlens_muted"
-            android:textSize="14sp" />
-    </FrameLayout>
-
-    <LinearLayout
-        android:id="@+id/actionRow"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/takePhoto"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_marginEnd="6dp"
-            android:layout_weight="1"
-            android:text="@string/take_photo"
-            android:textAllCaps="false" />
-
-        <Button
-            android:id="@+id/pickGallery"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_marginStart="6dp"
-            android:layout_weight="1"
-            android:text="@string/pick_gallery"
-            android:textAllCaps="false" />
-    </LinearLayout>
-
-    <Button
-        android:id="@+id/editFrames"
-        style="?attr/borderlessButtonStyle"
-        android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:layout_marginTop="2dp"
-        android:enabled="false"
-        android:minHeight="0dp"
-        android:text="@string/edit_frames"
-        android:textAllCaps="false"
-        android:textColor="@color/nkarlens_blue"
-        android:textSize="13sp" />
-
-    <Button
-        android:id="@+id/installModel"
-        style="?attr/borderlessButtonStyle"
-        android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:layout_marginTop="2dp"
-        android:minHeight="0dp"
-        android:text="@string/install_model"
-        android:textAllCaps="false"
-        android:textColor="@color/nkarlens_blue"
-        android:textSize="13sp" />
-
-    <LinearLayout
-        android:id="@+id/statusRow"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/status"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="@string/status_ready"
-            android:textColor="@color/nkarlens_muted"
-            android:textSize="12sp" />
-
-        <ProgressBar
-            android:id="@+id/progress"
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:visibility="gone" />
-    </LinearLayout>
-
-    <TextView
-        android:id="@+id/lowConfidenceBanner"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:background="@drawable/bg_banner"
-        android:padding="8dp"
-        android:text="@string/low_confidence"
-        android:textColor="@color/nkarlens_banner_text"
-        android:textSize="12sp"
-        android:visibility="gone" />
-
-    <!-- Lens live preview: covers the list UI while lensActive. -->
+    <!-- Lens live preview: covers the list UI while lensActive. Becomes
+         full-screen in Task 6. -->
     <FrameLayout
         android:id="@+id/lensContainer"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="8dp"
-        android:layout_weight="1"
+        android:layout_height="match_parent"
         android:visibility="gone">
 
         <androidx.camera.view.PreviewView
@@ -296,9 +374,7 @@
     <FrameLayout
         android:id="@+id/editContainer"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="8dp"
-        android:layout_weight="1"
+        android:layout_height="match_parent"
         android:visibility="gone">
 
         <dev.nkarlens.ui.EditFramesView
@@ -404,175 +480,121 @@
         </LinearLayout>
     </FrameLayout>
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/blocksList"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="8dp"
-        android:layout_weight="2"
-        android:clipToPadding="false"
-        android:paddingBottom="8dp" />
-
+    <!-- Single 56dp app bar shared by the Full and Lens screens. Last child so
+         it overlays the Lens preview. -->
     <LinearLayout
-        android:id="@+id/ttsPanel"
+        android:id="@+id/appBar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:orientation="vertical"
-        android:visibility="gone">
+        android:layout_height="56dp"
+        android:background="@drawable/bg_app_bar"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="0dp">
 
         <TextView
-            android:id="@+id/ttsOriginal"
-            android:layout_width="match_parent"
+            android:id="@+id/appTitle"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
             android:ellipsize="end"
-            android:maxLines="3"
+            android:maxLines="1"
+            android:text="@string/app_name"
             android:textColor="@color/nkarlens_text"
-            android:textIsSelectable="true"
-            android:textSize="14sp" />
+            android:textSize="18sp"
+            android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/ttsLatin"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textColor="@color/nkarlens_muted"
-            android:textSize="13sp"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/ttsRussian"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textColor="@color/nkarlens_muted"
-            android:textSize="13sp"
-            android:visibility="gone" />
-
-        <!-- Default raised buttons like takePhoto/copyAll rows; the paired
-             ButtonStyle lint warning is pre-existing across this layout. -->
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:baselineAligned="false"
-            android:orientation="horizontal"
-            tools:ignore="ButtonStyle">
+            android:id="@+id/modeSwitch"
+            android:layout_width="148dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_segment_track_light"
+            android:gravity="center"
+            android:orientation="horizontal">
 
-            <Button
-                android:id="@+id/ttsPlay"
+            <TextView
+                android:id="@+id/modeFull"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_marginEnd="6dp"
+                android:layout_height="48dp"
                 android:layout_weight="1"
-                android:enabled="false"
-                android:text="@string/tts_play"
-                android:textAllCaps="false" />
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="@string/mode_full"
+                android:textSize="14sp"
+                android:textStyle="bold" />
 
-            <Button
-                android:id="@+id/ttsStop"
+            <TextView
+                android:id="@+id/modeLens"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_marginEnd="6dp"
+                android:layout_height="48dp"
                 android:layout_weight="1"
-                android:enabled="false"
-                android:text="@string/tts_stop"
-                android:textAllCaps="false" />
-
-            <Button
-                android:id="@+id/ttsVoice"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
-                android:text="@string/tts_voice"
-                android:textAllCaps="false" />
+                android:clickable="true"
+                android:drawablePadding="4dp"
+                android:drawableStart="@drawable/ic_scan"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="@string/mode_lens"
+                android:textSize="14sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Own full-width line: in the button row it stole width from the
-             primary "Озвучить" action and forced its label to wrap/clip. -->
-        <TextView
-            android:id="@+id/ttsEngineLabel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="@string/tts_initializing"
-            android:textColor="@color/nkarlens_muted"
-            android:textSize="12sp" />
+        <LinearLayout
+            android:id="@+id/languageSwitch"
+            android:layout_width="96dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_segment_track_light"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/languageRu"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="@string/language_ru"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/languageEn"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="@string/language_en"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <TextView
-            android:id="@+id/ttsMissingBanner"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:background="@drawable/bg_banner"
-            android:padding="8dp"
-            android:text="@string/tts_missing_voice"
-            android:textColor="@color/nkarlens_banner_text"
-            android:textSize="12sp"
+            android:id="@+id/lensLanguage"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_lens_language_pill"
+            android:clickable="true"
+            android:drawableEnd="@drawable/ic_chevron_down"
+            android:drawablePadding="4dp"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="@string/lens_language_ru"
+            android:textColor="@android:color/white"
             android:visibility="gone" />
 
-        <!-- Kept as default raised buttons like copyAll/shareAll, so the
-             ButtonStyle warning matches the existing rows instead of a restyle. -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:orientation="horizontal"
-            tools:ignore="ButtonStyle">
-
-            <Button
-                android:id="@+id/ttsSettings"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_marginEnd="6dp"
-                android:layout_weight="1"
-                android:text="@string/tts_settings"
-                android:textAllCaps="false" />
-
-            <Button
-                android:id="@+id/ttsLatinToggle"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_marginStart="6dp"
-                android:layout_marginEnd="6dp"
-                android:layout_weight="1"
-                android:text="@string/tts_latin"
-                android:textAllCaps="false" />
-
-            <Button
-                android:id="@+id/ttsRefresh"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_marginStart="6dp"
-                android:layout_weight="1"
-                android:text="@string/tts_refresh"
-                android:textAllCaps="false" />
-        </LinearLayout>
+        <ImageButton
+            android:id="@+id/menuButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/menu_more"
+            android:src="@drawable/ic_more_vert" />
     </LinearLayout>
 
-    <LinearLayout
-        android:id="@+id/copyShareRow"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/copyAll"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_marginEnd="6dp"
-            android:layout_weight="1"
-            android:enabled="false"
-            android:text="@string/copy_all"
-            android:textAllCaps="false" />
-
-        <Button
-            android:id="@+id/shareAll"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_marginStart="6dp"
-            android:layout_weight="1"
-            android:enabled="false"
-            android:text="@string/share_all"
-            android:textAllCaps="false" />
-    </LinearLayout>
-
-</LinearLayout>
+</FrameLayout>

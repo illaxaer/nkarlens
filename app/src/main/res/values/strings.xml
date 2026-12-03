@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Nkarlens</string>
-    <string name="tagline">Армянский текст → перевод, полностью офлайн</string>
     <string name="take_photo">Снять фото</string>
     <string name="pick_gallery">Из галереи</string>
     <string name="install_model">Установить модель</string>
@@ -13,6 +12,11 @@
     <string name="language_ru">RU</string>
     <string name="language_en">EN</string>
     <string name="language_content_desc">Язык перевода</string>
+    <string name="mode_full">Полный</string>
+    <string name="mode_lens">Lens</string>
+    <string name="lens_language_ru">HY → RU</string>
+    <string name="lens_language_en">HY → EN</string>
+    <string name="menu_more">Ещё</string>
     <string name="status_ready">Сфотографируйте текст или выберите фото из галереи.</string>
     <string name="status_loading">Загружаю фото…</string>
     <string name="status_ocr">Распознаю текст…</string>
@@ -111,7 +115,6 @@
     <string name="tts_select_voice">Выберите голос</string>
     <string name="tts_voice_item_format">%1$s · %2$s (%3$s)</string>
     <string name="tts_no_voices">Нет доступных голосов</string>
-    <string name="lens_mode_on">Режим Lens</string>
     <string name="lens_permission_denied">Нет доступа к камере — режим Lens недоступен</string>
     <string name="lens_camera_error">Камера недоступна</string>
     <string name="lens_rotate_hint">Поверните камеру</string>
