@@ -17,6 +17,11 @@
     <string name="model_missing_short">Offline translation pack required</string>
     <string name="install">Install</string>
     <string name="retry">Retry</string>
+    <string name="note_empty">Text not recognized.</string>
+    <string name="note_receipt_partial">Receipt fields partially recognized.</string>
+    <string name="note_translation_unavailable">Translation model not found.</string>
+    <string name="note_translation_failed">Could not translate the text.</string>
+    <string name="note_restore_failed">Could not preserve numbers; original and translation shown.</string>
     <string name="low_confidence_badge_desc">Low OCR confidence: %1$d%%</string>
     <string name="speak_block_desc">Speak original</string>
     <string name="stop_speaking_desc">Stop speaking</string>
@@ -104,6 +109,7 @@
     <string name="error_image_too_large">The image is too large to process.</string>
     <string name="error_translate">Translation error: %1$s</string>
     <string name="camera_error">Could not open the camera.</string>
+    <string name="camera_permission_denied">No camera access. Allow camera access in the app settings.</string>
     <string name="send_log_title">Send log</string>
     <string name="send_log_missing">Log file not found.</string>
     <string name="share_chooser">Share translation</string>

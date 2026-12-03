@@ -104,9 +104,13 @@ class MainActivity : AppCompatActivity() {
         if (granted) {
             if (viewModel.state.value?.lensActive == true) {
                 startCameraOrShowError("permission")
+            } else {
+                openCamera()
             }
         } else if (viewModel.state.value?.lensActive == true) {
             showLensPermissionError()
+        } else {
+            showCameraPermissionDialog()
         }
     }
 
@@ -686,6 +690,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openCamera() {
+        if (!hasCameraPermission()) {
+            requestCameraAccess()
+            return
+        }
         try {
             val dir = getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES)
                 ?: File(filesDir, "images")
@@ -1087,6 +1095,14 @@ class MainActivity : AppCompatActivity() {
         shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) ||
             !cameraPermissionRequested
 
+    private fun showCameraPermissionDialog() {
+        AlertDialog.Builder(this)
+            .setMessage(R.string.camera_permission_denied)
+            .setPositiveButton(R.string.lens_open_settings) { _, _ -> openAppSettings() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
     private fun showLensPermissionError() {
         if (canAskCameraPermission()) {
             showLensError(
@@ -1125,10 +1141,14 @@ class MainActivity : AppCompatActivity() {
         }
         binding.lensErrorPanel.visibility = View.VISIBLE
         binding.lensStatus.visibility = View.GONE
+        binding.lensHint.visibility = View.GONE
+        binding.lensControls.visibility = View.GONE
     }
 
     private fun hideLensError() {
         binding.lensErrorPanel.visibility = View.GONE
+        binding.lensHint.visibility = View.VISIBLE
+        binding.lensControls.visibility = View.VISIBLE
     }
 
     private fun openAppSettings() {

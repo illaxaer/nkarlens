@@ -132,8 +132,11 @@ class BlockAdapter(
             binding.correctionBadge.visibility =
                 if (block.correctionCount > 0) View.VISIBLE else View.GONE
 
-            binding.note.visibility = if (block.note.isNullOrBlank()) View.GONE else View.VISIBLE
-            binding.note.text = block.note
+            val localizedNote = BlockNoteText.resId(block.note)
+                ?.let(context::getString)
+                ?: block.note
+            binding.note.visibility = if (localizedNote.isNullOrBlank()) View.GONE else View.VISIBLE
+            binding.note.text = localizedNote
 
             val originalVisibility = if (block.isExpanded) View.VISIBLE else View.GONE
             val corrected = block.correctedText

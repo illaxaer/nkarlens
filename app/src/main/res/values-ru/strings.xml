@@ -17,6 +17,11 @@
     <string name="model_missing_short">Для перевода нужен офлайн-пакет</string>
     <string name="install">Установить</string>
     <string name="retry">Повторить</string>
+    <string name="note_empty">Текст не распознан.</string>
+    <string name="note_receipt_partial">Поля чека распознаны частично.</string>
+    <string name="note_translation_unavailable">Модель перевода не найдена.</string>
+    <string name="note_translation_failed">Не удалось перевести текст.</string>
+    <string name="note_restore_failed">Не удалось сохранить числа; показан оригинал и перевод.</string>
     <string name="low_confidence_badge_desc">Низкая уверенность OCR: %1$d%%</string>
     <string name="speak_block_desc">Озвучить оригинал</string>
     <string name="stop_speaking_desc">Остановить озвучивание</string>
@@ -104,6 +109,7 @@
     <string name="error_image_too_large">Изображение слишком большое для обработки.</string>
     <string name="error_translate">Ошибка перевода: %1$s</string>
     <string name="camera_error">Не удалось открыть камеру.</string>
+    <string name="camera_permission_denied">Нет доступа к камере. Разрешите доступ в настройках приложения.</string>
     <string name="send_log_title">Отправить лог</string>
     <string name="send_log_missing">Файл лога не найден.</string>
     <string name="share_chooser">Поделиться переводом</string>
