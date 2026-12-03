@@ -729,7 +729,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateTorchUi(enabled: Boolean, on: Boolean) {
-        binding.lensTorch.visibility = if (enabled) View.VISIBLE else View.GONE
+        // INVISIBLE, not GONE: lensTorch is the left weighted spacer that keeps
+        // the wrap-content shutter centred when the camera has no flash unit.
+        binding.lensTorch.visibility = if (enabled) View.VISIBLE else View.INVISIBLE
         binding.lensTorchIcon.isEnabled = enabled
         binding.lensTorchIcon.setImageResource(
             if (on) R.drawable.ic_flash_on else R.drawable.ic_flash_off,
