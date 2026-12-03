@@ -35,8 +35,8 @@ object SettingsDialog {
 
     fun show(
         context: Context,
-        normalizerStatus: StateFlow<String>,
-        translatorStatus: StateFlow<String>,
+        normalizerStatus: StateFlow<StatusText>,
+        translatorStatus: StateFlow<StatusText>,
         onChanged: () -> Unit = {},
         beamOverride: Int = 0,
         hybridMinWords: Int = 4,
@@ -44,6 +44,8 @@ object SettingsDialog {
         onBeamSelected: (Int) -> Unit = {},
         onHybridChanged: (Int, Int) -> Unit = { _, _ -> },
         onInstallModel: () -> Unit = {},
+        uiLanguage: UiLanguage = UiLanguage.RU,
+        onUiLanguageSelected: (UiLanguage) -> Unit = {},
     ) {
         val prefs = NormalizerPreferences(
             context.getSharedPreferences(NormalizerPreferences.FILE, Context.MODE_PRIVATE),
@@ -56,6 +58,47 @@ object SettingsDialog {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, 0)
         }
+
+        layout.addView(sectionTitle(context, R.string.ui_language_title, density))
+        val uiLanguageLabels = context.resources.getStringArray(R.array.ui_language_labels)
+        val uiLanguageSpinner = Spinner(context).apply {
+            adapter = ArrayAdapter.createFromResource(
+                context,
+                R.array.ui_language_labels,
+                android.R.layout.simple_spinner_item,
+            ).apply {
+                setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            }
+            setSelection(uiLanguage.ordinal)
+            contentDescription = context.getString(
+                R.string.ui_language_desc,
+                uiLanguageLabels[uiLanguage.ordinal],
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        uiLanguageSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(
+                parent: AdapterView<*>?,
+                view: View?,
+                position: Int,
+                id: Long,
+            ) {
+                val selected = UiLanguage.entries[position]
+                uiLanguageSpinner.contentDescription = context.getString(
+                    R.string.ui_language_desc,
+                    uiLanguageLabels[position],
+                )
+                if (selected != uiLanguage) onUiLanguageSelected(selected)
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        layout.addView(uiLanguageSpinner)
+        layout.addView(hint(context, R.string.ui_language_hint, density))
+        layout.addView(divider(context, density))
 
         val normalizerStatusView = statusLine(context, normalizerStatus.value, density)
         val translatorStatusView = statusLine(context, translatorStatus.value, density)
@@ -224,8 +267,8 @@ object SettingsDialog {
         if (owner != null) {
             val statusJob = owner.lifecycleScope.launch {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    launch { normalizerStatus.collect { normalizerStatusView.text = it } }
-                    launch { translatorStatus.collect { translatorStatusView.text = it } }
+                    launch { normalizerStatus.collect { normalizerStatusView.text = it.format(context) } }
+                    launch { translatorStatus.collect { translatorStatusView.text = it.format(context) } }
                 }
             }
             dialog.setOnDismissListener { statusJob.cancel() }
@@ -298,9 +341,9 @@ object SettingsDialog {
             alpha = 0.7f
         }
 
-    private fun statusLine(context: Context, text: String, density: Float): TextView =
+    private fun statusLine(context: Context, status: StatusText, density: Float): TextView =
         TextView(context).apply {
-            this.text = text
+            text = status.format(context)
             textSize = 12f
             setPadding(0, (2 * density).toInt(), 0, 0)
         }

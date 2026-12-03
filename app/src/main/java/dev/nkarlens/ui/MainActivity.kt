@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -20,10 +21,12 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.os.LocaleListCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.widget.ImageViewCompat
 import androidx.core.widget.TextViewCompat
@@ -58,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private var cameraUri: android.net.Uri? = null
     private var lastImageUri: Uri? = null
     private lateinit var mainScreenCopy: MainScreenCopy
+    private lateinit var uiLanguageStore: UiLanguageStore
     private lateinit var ttsController: TtsController
     private var speakingBlockId: Int? = null
     private lateinit var editBackCallback: OnBackPressedCallback
@@ -106,8 +110,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            val saved = UiLanguageStore(
+                newBase.getSharedPreferences(UiLanguageStore.FILE, MODE_PRIVATE),
+            ).load()
+            AppCompatDelegate.setApplicationLocales(
+                LocaleListCompat.forLanguageTags(saved.tag),
+            )
+        }
+        super.attachBaseContext(newBase)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        uiLanguageStore = UiLanguageStore(
+            getSharedPreferences(UiLanguageStore.FILE, MODE_PRIVATE),
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            applySavedUiLanguageIfNeeded()
+        }
         mainScreenCopy = buildMainScreenCopy()
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -377,7 +399,33 @@ class MainActivity : AppCompatActivity() {
                 viewModel.setHybridConfidenceThreshold(confidence)
             },
             onInstallModel = { launchModelPicker() },
+            uiLanguage = uiLanguageStore.load(),
+            onUiLanguageSelected = { selectUiLanguage(it) },
         )
+    }
+
+    private fun applySavedUiLanguageIfNeeded() {
+        val saved = uiLanguageStore.load()
+        val current = AppCompatDelegate.getApplicationLocales()
+        val currentLanguage = current.toLanguageTags()
+            .substringBefore(',')
+            .substringBefore('-')
+            .lowercase()
+        if (current.isEmpty || currentLanguage != saved.tag) {
+            AppCompatDelegate.setApplicationLocales(
+                LocaleListCompat.forLanguageTags(saved.tag),
+            )
+        }
+    }
+
+    private fun selectUiLanguage(language: UiLanguage) {
+        if (uiLanguageStore.load() == language) return
+        uiLanguageStore.save(language)
+        AppCompatDelegate.setApplicationLocales(
+            LocaleListCompat.forLanguageTags(language.tag),
+        )
+        // AppCompat recreates this Activity automatically.
+        // Do not call recreate(), finish(), startActivity(), or restart the process.
     }
 
     private fun showAbout() {

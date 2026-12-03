@@ -103,10 +103,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     private val normalizerPrefs by lazy { NormalizerPreferences(settingsPrefs()) }
     @Volatile private var wordOracle: AssetWordOracle? = null
 
-    private val _normalizerStatus = MutableStateFlow(app.getString(R.string.settings_normalizer_loading))
-    val normalizerStatus: StateFlow<String> = _normalizerStatus.asStateFlow()
-    private val _translatorStatus = MutableStateFlow(app.getString(R.string.settings_translator_loading))
-    val translatorStatus: StateFlow<String> = _translatorStatus.asStateFlow()
+    private val _normalizerStatus = MutableStateFlow(StatusText(R.string.settings_normalizer_loading))
+    val normalizerStatus: StateFlow<StatusText> = _normalizerStatus.asStateFlow()
+    private val _translatorStatus = MutableStateFlow(StatusText(R.string.settings_translator_loading))
+    val translatorStatus: StateFlow<StatusText> = _translatorStatus.asStateFlow()
 
     @Volatile private var ocrEngine: OcrEngine? = null
     @Volatile private var translator: Translator? = null
@@ -159,9 +159,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 wordOracle = AssetWordOracle.fromAssets(app)
-                _normalizerStatus.value = app.getString(R.string.settings_normalizer_ready)
+                _normalizerStatus.value = StatusText(R.string.settings_normalizer_ready)
             } catch (e: Exception) {
-                _normalizerStatus.value = app.getString(R.string.settings_normalizer_failed)
+                _normalizerStatus.value = StatusText(R.string.settings_normalizer_failed)
                 AppLog.i("SPELL", "normalizer assets failed: ${e.message}")
             }
         }
@@ -1573,7 +1573,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 translator = null
                 blockTranslator = liveBlockTranslator(null)
                 translatorChecked = true
-                _translatorStatus.value = app.getString(R.string.settings_translator_missing)
+                _translatorStatus.value = StatusText(R.string.settings_translator_missing)
                 return@withLock
             }
             var created: Translator? = null
@@ -1587,9 +1587,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     translator = created
                     translatorChecked = true
                     published = true
-                    _translatorStatus.value = app.getString(
+                    _translatorStatus.value = StatusText(
                         R.string.settings_translator_ready,
-                        availableTargets.joinToString(", ") { it.uppercase() },
+                        listOf(availableTargets.joinToString(", ") { it.uppercase() }),
                     )
                 }
             } finally {
@@ -1597,7 +1597,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 // so close it here; also restore the check flag as the old catch path did.
                 if (!published) {
                     translatorChecked = false
-                    _translatorStatus.value = app.getString(R.string.settings_translator_failed)
+                    _translatorStatus.value = StatusText(R.string.settings_translator_failed)
                     runCatching { created?.close() }
                 }
             }
@@ -1611,7 +1611,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             translatorChecked = false
             availableTargets = emptySet()
             blockTranslator = liveBlockTranslator(null)
-            _translatorStatus.value = app.getString(R.string.settings_translator_loading)
+            _translatorStatus.value = StatusText(R.string.settings_translator_loading)
             if (old != null) {
                 withContext(Dispatchers.Default) {
                     runCatching { old.close() }
