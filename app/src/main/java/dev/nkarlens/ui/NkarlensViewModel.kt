@@ -558,18 +558,22 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         // retranslate inside analyze() reads the target only after OCR, and a
         // later pass would otherwise leave the UI on the old language.
         if (synchronized(blockInputs) { blockInputs.isNotEmpty() }) retranslate()
-        if (_state.value?.lensActive == true) {
+        if (_state.value?.lensActive == true && !captureInFlight) {
             val current = lensStateWriter.current()
             val ids = LensLanguageRefresh.translatedIds(current)
-            if (ids.isNotEmpty()) {
-                // Old-target tap results must not win the race with the re-run.
-                jobs.cancelTap()
-                val token = lensStateWriter.begin()
-                lensStateWriter.update(token) { LensLanguageRefresh.reset(it, ids) }
-                current.items
-                    .filter { it.id in ids }
-                    .forEach { translateLensBlock(it) }
+            // Old-target tap results must not win the race with the re-run. Begin a
+            // new generation even when no plaque is translated yet: an in-flight tap
+            // on an untranslated block must not apply its old-target result either.
+            jobs.cancelTap()
+            val token = lensStateWriter.begin()
+            // Cancelled taps can no longer clear their own busy ids (their token is
+            // stale), so clear every busy id before re-marking the retranslated ones.
+            lensStateWriter.update(token) {
+                LensLanguageRefresh.reset(it, ids).copy(translatingIds = emptySet())
             }
+            current.items
+                .filter { it.id in ids }
+                .forEach { translateLensBlock(it) }
         }
     }
 
