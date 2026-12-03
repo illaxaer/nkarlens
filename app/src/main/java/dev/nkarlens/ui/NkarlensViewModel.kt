@@ -553,11 +553,16 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Re-runs translation for one failed card («Повторить»). No-op while the
-     * block is already pending or when its OCR input is gone.
+     * Re-runs translation for one failed card («Повторить»). No-op while any
+     * other translation or accurate pass is active, or when its OCR input is gone.
      */
     fun retryBlock(id: Int) {
-        if (_state.value?.translatingIds?.contains(id) == true) return
+        val state = _state.value ?: return
+        // A full pass clears translatingIds but keeps busy=true; accurate passes
+        // do not set busy. Both would be cancelled by launchRetranslate below.
+        if (state.busy || state.translatingIds.isNotEmpty() || state.accurateBlockId != null) {
+            return
+        }
         synchronized(blockInputs) {
             if (blockInputs.none { it.id == id }) return
         }
