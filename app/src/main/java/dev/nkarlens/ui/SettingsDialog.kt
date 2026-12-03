@@ -47,6 +47,8 @@ object SettingsDialog {
         onInstallModel: () -> Unit = {},
         uiLanguage: UiLanguage = UiLanguage.RU,
         onUiLanguageSelected: (UiLanguage) -> Unit = {},
+        diagnosticsOcr: String = "",
+        diagnosticsTranslator: String = "",
     ) {
         val prefs = NormalizerPreferences(
             context.getSharedPreferences(NormalizerPreferences.FILE, Context.MODE_PRIVATE),
@@ -185,6 +187,29 @@ object SettingsDialog {
         val confInput = numberInput(context, hybridConfidence)
         layout.addView(confInput)
         layout.addView(hint(context, R.string.hybrid_confidence_hint, density))
+
+        if (diagnosticsOcr.isNotBlank() || diagnosticsTranslator.isNotBlank()) {
+            layout.addView(divider(context, density))
+            layout.addView(sectionTitle(context, R.string.diagnostics_title, density))
+            if (diagnosticsOcr.isNotBlank()) {
+                layout.addView(
+                    infoLine(
+                        context,
+                        context.getString(R.string.diagnostics_ocr, diagnosticsOcr),
+                        density,
+                    ),
+                )
+            }
+            if (diagnosticsTranslator.isNotBlank()) {
+                layout.addView(
+                    infoLine(
+                        context,
+                        context.getString(R.string.diagnostics_translator, diagnosticsTranslator),
+                        density,
+                    ),
+                )
+            }
+        }
 
         val scroll = ScrollView(context).apply {
             addView(
@@ -339,6 +364,14 @@ object SettingsDialog {
             setText(textRes)
             textSize = 12f
             setPadding(0, (2 * density).toInt(), 0, 0)
+            alpha = 0.7f
+        }
+
+    private fun infoLine(context: Context, text: String, density: Float): TextView =
+        TextView(context).apply {
+            this.text = text
+            textSize = 12f
+            setPadding(0, (4 * density).toInt(), 0, 0)
             alpha = 0.7f
         }
 

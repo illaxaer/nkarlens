@@ -25,6 +25,9 @@ data class UiState(
     val editActive: Boolean = false,
     // v1.4: blocks being retranslated after an edit commit («переводится…» cards).
     val translatingIds: Set<Int> = emptySet(),
+    // v1.4: the in-flight pass is selective (single-block retry / edit commit),
+    // so the status row must not show full-pass «done of total» counts.
+    val selectivePass: Boolean = false,
     // Manual «Точнее» pass in flight for this block (button shows «переводится…»).
     val accurateBlockId: Int? = null,
 )

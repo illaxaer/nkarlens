@@ -109,6 +109,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     private val _translatorStatus = MutableStateFlow(StatusText(R.string.settings_translator_loading))
     val translatorStatus: StateFlow<StatusText> = _translatorStatus.asStateFlow()
 
+    /** Current backend name for the settings diagnostics section. */
+    fun currentTranslatorName(): String? = translator?.name
+
     @Volatile private var ocrEngine: OcrEngine? = null
     @Volatile private var translator: Translator? = null
     @Volatile private var translatorChecked = false
@@ -425,6 +428,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         ocrMs = result.elapsedMs,
                         ocrLines = result.lines,
                         translatingIds = pending.map { it.id }.toSet(),
+                        selectivePass = false,
                     )
                 }
                 AppLog.i(
@@ -505,7 +509,6 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         update {
                             copy(
                                 busy = false,
-                                status = buildDoneStatus(result, target, rotationAngle),
                                 translateMs = lastTranslateMs,
                                 translationAvailable = isTranslationAvailable(target),
                                 translatingIds = emptySet(),
@@ -514,7 +517,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         AppLog.i(
                             "JOB",
                             "photo done ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
-                                "translateMs=$lastTranslateMs target=$target blocks=${pending.size}",
+                                "translateMs=$lastTranslateMs target=$target blocks=${pending.size} " +
+                                "translator=${translator?.name}",
                         )
                     } catch (e: CancellationException) {
                         throw e
@@ -564,21 +568,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         // later pass would otherwise leave the UI on the old language.
         if (synchronized(blockInputs) { blockInputs.isNotEmpty() }) retranslate()
         if (_state.value?.lensActive == true && !captureInFlight) {
-            val current = lensStateWriter.current()
-            val ids = LensLanguageRefresh.translatedIds(current)
-            // Old-target tap results must not win the race with the re-run. Begin a
-            // new generation even when no plaque is translated yet: an in-flight tap
-            // on an untranslated block must not apply its old-target result either.
-            jobs.cancelTap()
-            val token = lensStateWriter.begin()
-            // Cancelled taps can no longer clear their own busy ids (their token is
-            // stale), so clear every busy id before re-marking the retranslated ones.
-            lensStateWriter.update(token) {
-                LensLanguageRefresh.reset(it, ids).copy(translatingIds = emptySet())
-            }
-            current.items
-                .filter { it.id in ids }
-                .forEach { translateLensBlock(it) }
+            LensLanguageRefresh.relaunchInNewLanguage(jobs, lensStateWriter) { translateLensBlock(it) }
         }
     }
 
@@ -609,6 +599,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 busy = true,
                 status = StatusText(R.string.status_translate),
                 translatingIds = translatingIds + id,
+                // Selective pass: one card, not «done of total» counts.
+                selectivePass = true,
                 error = null,
             )
         }
@@ -875,18 +867,14 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         } else if (blocksNow.isNotEmpty()) {
-            // No blanks: recompute an honest done status instead of leaving
-            // the stale «Перевожу…» from the interrupted pass.
+            // No blanks: the pass is over. The status row derives «Готово ·
+            // N блоков» from the blocks themselves (MainStatus), so no
+            // recomputed status is needed here.
             update {
                 copy(
                     editActive = false,
                     busy = false,
                     translatingIds = emptySet(),
-                    status = buildDoneStatus(
-                        ocrResult,
-                        _state.value?.language ?: Language.RU,
-                        _state.value?.rotationDegrees ?: 0,
-                    ),
                 )
             }
         } else {
@@ -974,6 +962,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 translatingIds = toTranslateIds,
                 editActive = false,
                 busy = true,
+                // Edit commit retranslates a subset: plain «Перевожу…», not counts.
+                selectivePass = true,
                 lowConfidence = plan.blocks.any { b ->
                     b.lines.any { it.confidence < TranslatedBlock.LOW_CONFIDENCE }
                 },
@@ -1073,11 +1063,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             }
         }
         lastTranslateMs = System.currentTimeMillis() - started
-        val currentRotation = _state.value?.rotationDegrees ?: 0
         update {
             copy(
                 busy = false,
-                status = buildDoneStatus(ocrResult, target, currentRotation),
                 translateMs = lastTranslateMs,
                 translationAvailable = isTranslationAvailable(target),
                 translatingIds = emptySet(),
@@ -1514,18 +1502,17 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     // Wholesale retranslate replaces every card; a cancelled
                     // selective pass must not leave stale «переводится…» ids.
                     translatingIds = emptySet(),
+                    selectivePass = false,
                 )
             }
             try {
                 ensureTranslator()
                 val target = _state.value?.language ?: Language.RU
                 val translated = withContext(Dispatchers.Default) { translateInputs(target) }
-                val currentRotation = _state.value?.rotationDegrees ?: 0
                 update {
                     copy(
                         blocks = translated,
                         busy = false,
-                        status = buildDoneStatus(ocrResult, target, currentRotation),
                         translateMs = lastTranslateMs,
                         translationAvailable = isTranslationAvailable(target),
                         translatingIds = emptySet(),
@@ -1795,30 +1782,6 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             }
             lastTranslateMs = System.currentTimeMillis() - started
             translated
-        }
-    }
-
-    private fun buildDoneStatus(result: OcrResult?, target: Language, rotationDegrees: Int = 0): StatusText {
-        val ocr = result?.let {
-            StatusText(R.string.ocr_engine_format, listOf(it.engineName, it.elapsedMs))
-        }
-        val rotation = if (rotationDegrees != 0) {
-            StatusText(R.string.rotation_format, listOf(rotationDegrees))
-        } else null
-        return if (isTranslationAvailable(target)) {
-            val translate = StatusText(
-                R.string.translate_engine_format,
-                listOf(translator?.name ?: "—", lastTranslateMs),
-            )
-            StatusText(
-                R.string.status_done,
-                parts = listOfNotNull(ocr, translate, rotation),
-            )
-        } else {
-            StatusText(
-                R.string.status_translation_unavailable,
-                parts = listOfNotNull(ocr, rotation),
-            )
         }
     }
 

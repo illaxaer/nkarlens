@@ -39,7 +39,10 @@ import kotlin.jvm.Volatile
  * ViewModel itself needs an Application, so it stays off the JVM):
  * - [LensMode.apply] is the state transform setLensMode applies to UiState;
  * - [JobCoordinator.launchLens]/[cancelLens] is the in-flight lens-work hook
- *   setLensMode(false) cancels through.
+ *   setLensMode(false) cancels through;
+ * - [LensLanguageRefresh.relaunchInNewLanguage] is the lens branch of the
+ *   ViewModel setLanguage: cancel old taps, begin a new writer generation,
+ *   reset translated plaques and relaunch exactly them.
  */
 class NkarlensLensModeTest {
 
@@ -616,4 +619,129 @@ class NkarlensLensModeTest {
         )
         scope.cancel()
     }
+
+    // region setLanguage — language-refresh orchestration (LensLanguageRefresh.relaunchInNewLanguage)
+
+    private val refreshTranslated = LensOverlayItem(
+        id = 7,
+        bbox = BoundingBox(1, 2, 3, 4),
+        words = emptyList(),
+        originalText = "Բարև",
+        translatedText = "Привет",
+        strategy = BlockStrategy.NMT_ONLY,
+        isProperNoun = false,
+        correctionCount = 1,
+    )
+
+    private val refreshUntranslated = LensOverlayItem(
+        id = 8,
+        bbox = BoundingBox(5, 6, 7, 8),
+        words = emptyList(),
+        originalText = "Այսօր",
+        translatedText = "Այսօր",
+        strategy = BlockStrategy.NMT_ONLY,
+        isProperNoun = false,
+    )
+
+    private val refreshMidTap = LensOverlayItem(
+        id = 9,
+        bbox = BoundingBox(9, 10, 11, 12),
+        words = emptyList(),
+        originalText = "Վաղը",
+        translatedText = "Երեկ",
+        strategy = BlockStrategy.NMT_ONLY,
+        isProperNoun = false,
+        correctionCount = 2,
+    )
+
+    @Test
+    fun languageRefreshResetsTranslatedPlaquesAndRelaunchesOnlyThem() {
+        val writer = LensStateWriter(
+            LensState(
+                items = listOf(refreshTranslated, refreshUntranslated, refreshMidTap),
+                // 8 is an untranslated block with an in-flight tap: cancelTap
+                // kills it and the refresh must clear its busy id even though
+                // reset() never touches it (it is not in the translated ids).
+                translatingIds = setOf(refreshUntranslated.id, refreshMidTap.id),
+            ),
+        )
+        val jobs = JobCoordinator(CoroutineScope(Dispatchers.Default + Job()))
+        val relaunched = mutableListOf<LensOverlayItem>()
+
+        LensLanguageRefresh.relaunchInNewLanguage(jobs, writer) { relaunched += it }
+
+        val refreshed = writer.current()
+        val byId = refreshed.items.associateBy { it.id }
+        assertEquals(
+            "a translated plaque must drop back to the original text",
+            "Բարև",
+            byId.getValue(refreshTranslated.id).translatedText,
+        )
+        assertEquals(
+            "the reset must zero the correction counter",
+            0,
+            byId.getValue(refreshTranslated.id).correctionCount,
+        )
+        assertEquals(
+            "a mid-tap translated plaque must drop back to the original text too",
+            "Վաղը",
+            byId.getValue(refreshMidTap.id).translatedText,
+        )
+        assertEquals(
+            "an untranslated plaque must stay untouched",
+            "Այսօր",
+            byId.getValue(refreshUntranslated.id).translatedText,
+        )
+        assertTrue(
+            "cancelled taps cannot clear their own busy ids, so the refresh must clear them all",
+            refreshed.translatingIds.isEmpty(),
+        )
+        assertEquals(
+            "only translated plaques get a fresh tap pass, in items order",
+            listOf(refreshTranslated.id, refreshMidTap.id),
+            relaunched.map { it.id },
+        )
+    }
+
+    @Test
+    fun languageRefreshStalesOldTapTokens() {
+        val writer = LensStateWriter(LensState(items = listOf(refreshTranslated)))
+        val staleToken = writer.currentToken()
+        val jobs = JobCoordinator(CoroutineScope(Dispatchers.Default + Job()))
+
+        LensLanguageRefresh.relaunchInNewLanguage(jobs, writer) { }
+
+        // A new generation is begun even when a plaque is translated, so an
+        // old-target tap that lands after the refresh must not attach.
+        assertFalse(
+            "a pre-refresh token must be rejected after the refresh",
+            writer.update(staleToken) { it.copy(busy = true) },
+        )
+        assertFalse("a rejected stale write must leave no trace", writer.current().busy)
+        assertTrue(
+            "the current generation must keep accepting writes",
+            writer.update(writer.currentToken()) { it.copy(busy = true) },
+        )
+    }
+
+    @Test
+    fun languageRefreshCancelsInFlightTapJobs() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.Default + Job())
+        val jobs = JobCoordinator(scope)
+        val writer = LensStateWriter(LensState(items = listOf(refreshTranslated)))
+        val started = CountDownLatch(1)
+        val tap = jobs.launchTap {
+            started.countDown()
+            delay(60_000)
+        }
+        assertTrue("tap body never started", started.await(5, TimeUnit.SECONDS))
+
+        LensLanguageRefresh.relaunchInNewLanguage(jobs, writer) { }
+
+        assertTrue("an old-target in-flight tap must be cancelled", tap.isCancelled)
+        tap.join()
+        scope.cancel()
+    }
+
+    // endregion
 }

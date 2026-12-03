@@ -96,3 +96,72 @@ object MainStatus {
         return String.format(Locale.ROOT, copy.translatingFormat, clamped, total)
     }
 }
+
+/**
+ * Which text the main status row shows, derived from the UiState snapshot.
+ * Kept as data so tests can pin the rule without string formatting.
+ */
+sealed interface MainStatusText {
+    data class FullPass(val done: Int, val total: Int) : MainStatusText
+    data object PerCard : MainStatusText
+    data class Done(val blockCount: Int) : MainStatusText
+    data object FromState : MainStatusText
+}
+
+/**
+ * Pure view-state for the main status row: text choice, "settled" dot and
+ * retry visibility. No Android imports so the rule is testable on the JVM
+ * (same seam as [MainStatus] / [AppBarPresentation]).
+ *
+ * Rules:
+ * - A selective pass (single-block retry or edit commit) translates a subset,
+ *   so full-pass "done of total" counts would be misleading — show plain
+ *   «Перевожу…» instead.
+ * - An accurate pass («Точнее») runs without busy; without this rule the row
+ *   would already show Done with a green dot mid-flight.
+ * - The settled dot requires no accurate pass in flight.
+ * - Retry is offered for recoverable errors and for the 0-block no-text
+ *   outcome, so the user can retry the same photo.
+ */
+object MainStatusRow {
+
+    data class Input(
+        val busy: Boolean,
+        val selectivePass: Boolean,
+        val translatingIds: Set<Int>,
+        val accurateBlockId: Int?,
+        val blockCount: Int,
+        val error: String?,
+        val hasImage: Boolean,
+        val noText: Boolean,
+    )
+
+    data class Output(
+        val text: MainStatusText,
+        val done: Boolean,
+        val retryVisible: Boolean,
+    )
+
+    fun of(input: Input): Output {
+        val accurateInFlight = input.accurateBlockId != null
+        val settled = !input.busy &&
+            input.error == null &&
+            input.blockCount > 0 &&
+            input.hasImage &&
+            !accurateInFlight
+        val text = when {
+            input.busy && input.selectivePass && input.translatingIds.isNotEmpty() ->
+                MainStatusText.PerCard
+            input.busy && input.translatingIds.isNotEmpty() ->
+                MainStatusText.FullPass(input.blockCount - input.translatingIds.size, input.blockCount)
+            accurateInFlight -> MainStatusText.PerCard
+            settled -> MainStatusText.Done(input.blockCount)
+            else -> MainStatusText.FromState
+        }
+        return Output(
+            text = text,
+            done = settled,
+            retryVisible = input.error != null || (input.noText && input.hasImage),
+        )
+    }
+}

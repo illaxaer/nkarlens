@@ -401,6 +401,10 @@ class MainActivity : AppCompatActivity() {
             onInstallModel = { launchModelPicker() },
             uiLanguage = uiLanguageStore.load(),
             onUiLanguageSelected = { selectUiLanguage(it) },
+            diagnosticsOcr = viewModel.state.value?.ocrEngine
+                ?: getString(R.string.diagnostics_ocr_default),
+            diagnosticsTranslator = viewModel.currentTranslatorName()
+                ?: getString(R.string.diagnostics_not_loaded),
         )
     }
 
@@ -525,16 +529,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun render(state: dev.nkarlens.domain.UiState) {
-        binding.status.text = statusText(state)
-        val done = !state.busy && state.error == null && state.blocks.isNotEmpty() && state.image != null
-        binding.statusDot.visibility = if (done) View.VISIBLE else View.GONE
+        val statusRow = MainStatusRow.of(
+            MainStatusRow.Input(
+                busy = state.busy,
+                selectivePass = state.selectivePass,
+                translatingIds = state.translatingIds,
+                accurateBlockId = state.accurateBlockId,
+                blockCount = state.blocks.size,
+                error = state.error,
+                hasImage = state.image != null,
+                noText = state.status?.resId == R.string.status_no_text,
+            )
+        )
+        binding.status.text = when (val text = statusRow.text) {
+            is MainStatusText.FullPass ->
+                MainStatus.translating(text.done, text.total, mainScreenCopy)
+            MainStatusText.PerCard -> MainStatus.translating(0, 0, mainScreenCopy)
+            is MainStatusText.Done -> MainStatus.done(text.blockCount, mainScreenCopy)
+            MainStatusText.FromState -> state.status?.format(this) ?: ""
+        }
+        binding.statusDot.visibility = if (statusRow.done) View.VISIBLE else View.GONE
         binding.progress.visibility = if (state.busy) View.VISIBLE else View.GONE
-        binding.statusRetry.visibility =
-            if (state.error != null || (!state.busy && state.image != null && state.blocks.isEmpty())) {
-                View.VISIBLE
-            } else {
-                View.GONE
-            }
+        binding.statusRetry.visibility = if (statusRow.retryVisible) View.VISIBLE else View.GONE
         binding.editFrames.isEnabled =
             state.blocks.isNotEmpty() && !state.lensActive &&
                 (!state.busy || state.translatingIds.isNotEmpty())
@@ -578,18 +594,6 @@ class MainActivity : AppCompatActivity() {
 
         editBackCallback.isEnabled = state.editActive
         syncViewVisibility()
-    }
-
-    private fun statusText(state: dev.nkarlens.domain.UiState): String = when {
-        state.busy && state.translatingIds.isNotEmpty() ->
-            MainStatus.translating(
-                state.blocks.size - state.translatingIds.size,
-                state.blocks.size,
-                mainScreenCopy,
-            )
-        !state.busy && state.error == null && state.blocks.isNotEmpty() && state.image != null ->
-            MainStatus.done(state.blocks.size, mainScreenCopy)
-        else -> state.status?.format(this) ?: ""
     }
 
     private fun retryLastAction() {
@@ -803,7 +807,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun toggleTorch() {
         val cam = camera ?: return
-        if (cam.cameraInfo.hasFlashUnit() != true) {
+        if (!cam.cameraInfo.hasFlashUnit()) {
             updateTorchUi(enabled = false, on = false)
             return
         }
@@ -935,6 +939,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startCameraOrShowError(source: String) {
+        // Permission grant callback starts the camera and the onResume that
+        // follows would rebind it a second time; skip when already bound.
+        // A failed startCamera() nulls cameraProvider, so retry still passes.
+        if (cameraProvider != null) return
         hideLensError()
         binding.lensStatus.setText(R.string.lens_starting)
         binding.lensStatus.visibility = View.VISIBLE

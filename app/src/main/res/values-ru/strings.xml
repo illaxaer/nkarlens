@@ -43,7 +43,6 @@
     <string name="status_translate">Перевожу…</string>
     <string name="status_no_text">Текст не найден. Попробуйте снять ближе и ровнее.</string>
     <string name="status_done">Готово</string>
-    <string name="status_translation_unavailable">Модель перевода не найдена. Показан распознанный текст.</string>
     <string name="status_done_format">Готово · %1$d %2$s</string>
     <string name="status_translating_format">Перевожу %1$d из %2$d…</string>
     <string name="tech_ocr_format">OCR %1$s с</string>
@@ -115,8 +114,6 @@
     <string name="edit_block_title">Редактировать распознанный текст</string>
     <string name="edit_block_hint">Исправьте ошибки OCR и нажмите «Перевести заново».</string>
     <string name="empty_translation">Перевод появится здесь.</string>
-    <string name="ocr_engine_format">OCR: %1$s · %2$d мс</string>
-    <string name="translate_engine_format">Перевод: %1$s · %2$d мс</string>
     <string name="block_translating">переводится…</string>
     <string name="edit_back_title">Выйти из правки?</string>
     <string name="edit_back_message">Несохранённые правки рамок будут потеряны.</string>
@@ -150,4 +147,9 @@
     <string name="edit_add_frame">+ рамка</string>
     <string name="about_title">О приложении</string>
     <string name="about_message">Nkarlens — офлайн распознавание армянского текста и перевод.\n\nРаспознавание: PP-OCRv5 mobile (детекция, Apache 2.0) + Calfa tiny (распознавание, CC BY-NC 4.0, © Calfa).\n\nИсточники моделей:\n- https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx\n- https://github.com/calfa-co/hye-paddle (v1.0.0)\n\nCalfa tiny распространяется по лицензии CC BY-NC 4.0 (Attribution-NonCommercial):\nhttps://creativecommons.org/licenses/by-nc/4.0/\nКоммерческое использование запрещено.\n\nСм. THIRD_PARTY_NOTICES.md.</string>
+    <string name="diagnostics_title">Диагностика</string>
+    <string name="diagnostics_ocr">OCR: %1$s</string>
+    <string name="diagnostics_translator">Перевод: %1$s</string>
+    <string name="diagnostics_ocr_default">Paddle (PP-OCRv5 + Calfa tiny)</string>
+    <string name="diagnostics_not_loaded">ещё не загружен</string>
 </resources>

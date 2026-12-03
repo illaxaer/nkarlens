@@ -43,7 +43,6 @@
     <string name="status_translate">Translating…</string>
     <string name="status_no_text">No text found. Try taking a closer, straighter photo.</string>
     <string name="status_done">Done</string>
-    <string name="status_translation_unavailable">Translation model not found. Showing recognized text.</string>
     <string name="status_done_format">Done · %1$d %2$s</string>
     <string name="status_translating_format">Translating %1$d of %2$d…</string>
     <string name="tech_ocr_format">OCR %1$s s</string>
@@ -115,8 +114,6 @@
     <string name="edit_block_title">Edit recognized text</string>
     <string name="edit_block_hint">Fix OCR errors and tap “Translate again”.</string>
     <string name="empty_translation">Translation will appear here.</string>
-    <string name="ocr_engine_format">OCR: %1$s · %2$d ms</string>
-    <string name="translate_engine_format">Translation: %1$s · %2$d ms</string>
     <string name="block_translating">translating…</string>
     <string name="edit_back_title">Exit editing?</string>
     <string name="edit_back_message">Unsaved frame edits will be lost.</string>
@@ -150,4 +147,9 @@
     <string name="edit_add_frame">+ frame</string>
     <string name="about_title">About</string>
     <string name="about_message">Nkarlens — offline Armenian text recognition and translation.\n\nRecognition: PP-OCRv5 mobile (detection, Apache 2.0) + Calfa tiny (recognition, CC BY-NC 4.0, © Calfa).\n\nModel sources:\n- https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx\n- https://github.com/calfa-co/hye-paddle (v1.0.0)\n\nCalfa tiny is distributed under CC BY-NC 4.0 (Attribution-NonCommercial):\nhttps://creativecommons.org/licenses/by-nc/4.0/\nCommercial use is prohibited.\n\nSee THIRD_PARTY_NOTICES.md.</string>
+    <string name="diagnostics_title">Diagnostics</string>
+    <string name="diagnostics_ocr">OCR: %1$s</string>
+    <string name="diagnostics_translator">Translation: %1$s</string>
+    <string name="diagnostics_ocr_default">Paddle (PP-OCRv5 + Calfa tiny)</string>
+    <string name="diagnostics_not_loaded">not loaded yet</string>
 </resources>
