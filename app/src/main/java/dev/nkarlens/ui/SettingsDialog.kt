@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -42,6 +43,7 @@ object SettingsDialog {
         hybridConfidence: Int = 85,
         onBeamSelected: (Int) -> Unit = {},
         onHybridChanged: (Int, Int) -> Unit = { _, _ -> },
+        onInstallModel: () -> Unit = {},
     ) {
         val prefs = NormalizerPreferences(
             context.getSharedPreferences(NormalizerPreferences.FILE, Context.MODE_PRIVATE),
@@ -59,6 +61,17 @@ object SettingsDialog {
         val translatorStatusView = statusLine(context, translatorStatus.value, density)
         layout.addView(normalizerStatusView)
         layout.addView(translatorStatusView)
+        layout.addView(
+            Button(context).apply {
+                setText(R.string.install_model)
+                isAllCaps = false
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    (48 * density).toInt(),
+                )
+                setOnClickListener { onInstallModel() }
+            },
+        )
         layout.addView(divider(context, density))
 
         val master = switchRow(
@@ -174,12 +187,12 @@ object SettingsDialog {
         val dialog = AlertDialog.Builder(context)
             .setTitle(R.string.settings_title)
             .setView(scroll)
-            .setNegativeButton(R.string.normalizer_reset, null)
+            .setNeutralButton(R.string.normalizer_reset, null)
             .setPositiveButton(R.string.normalizer_done, null)
             .create()
 
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 prefs.reset()
                 master.switch.isChecked = prefs.enabled
                 edge.switch.isChecked = prefs.edge

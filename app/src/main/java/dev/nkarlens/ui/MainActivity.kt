@@ -376,6 +376,7 @@ class MainActivity : AppCompatActivity() {
                 viewModel.setHybridMinWords(minWords)
                 viewModel.setHybridConfidenceThreshold(confidence)
             },
+            onInstallModel = { launchModelPicker() },
         )
     }
 
