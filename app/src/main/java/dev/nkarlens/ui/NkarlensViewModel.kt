@@ -1057,6 +1057,11 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         update { LensMode.apply(this, active) }
     }
 
+    /** Clears the Lens overlay when entering a fresh freeze or leaving Lens. */
+    fun clearLensOverlay() {
+        lensStateWriter.setCurrent(LensState())
+    }
+
     // Task 8: live Lens path now does OCR only; translation runs on tap (translateLensBlock).
     // No BlockTranslator calls here. Returns false when a previous lens job is still running;
     // the frame is dropped (and recycled) so slow translation is never cancelled mid-flight.

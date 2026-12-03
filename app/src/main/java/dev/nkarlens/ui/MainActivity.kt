@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -24,6 +25,7 @@ import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.widget.ImageViewCompat
 import androidx.core.widget.TextViewCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -59,6 +61,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var ttsController: TtsController
     private var speakingBlockId: Int? = null
     private lateinit var editBackCallback: OnBackPressedCallback
+    private lateinit var lensBackCallback: OnBackPressedCallback
+    private var cameraPermissionRequested = false
+
+    @Volatile
+    private var lensFrozen = false
+    private var frozenBitmap: Bitmap? = null
 
     private val takePicture = registerForActivityResult(
         ActivityResultContracts.TakePicture(),
@@ -90,11 +98,11 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            enterLens()
-        } else {
-            // A permanent ("don't ask again") denial lands here too and gets the
-            // same handling: exit Lens and keep the entry point available.
-            onLensPermissionDenied()
+            if (viewModel.state.value?.lensActive == true) {
+                startCameraOrShowError("permission")
+            }
+        } else if (viewModel.state.value?.lensActive == true) {
+            showLensPermissionError()
         }
     }
 
@@ -108,6 +116,11 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() { showEditBackDialog() }
         }
         onBackPressedDispatcher.addCallback(this, editBackCallback)
+
+        lensBackCallback = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() { exitLens() }
+        }
+        onBackPressedDispatcher.addCallback(this, lensBackCallback)
 
         AppLog.init(
             LogFileStore(File(filesDir, "logs"), "nkarlens.log", 2_000_000, System::currentTimeMillis),
@@ -164,9 +177,10 @@ class MainActivity : AppCompatActivity() {
         binding.copyAll.setOnClickListener { copyText(viewModel.buildShareText()) }
         binding.shareAll.setOnClickListener { shareText(viewModel.buildShareText()) }
 
-        binding.lensExit.setOnClickListener { exitLens() }
         binding.lensTorch.setOnClickListener { toggleTorch() }
+        binding.lensTorchIcon.setOnClickListener { toggleTorch() }
         binding.lensShutter.setOnClickListener { captureNow() }
+        updateLensControls()
 
         val prefs = SharedPreferencesTtsPreferences(getSharedPreferences("tts", MODE_PRIVATE))
         val registry = TtsEngineRegistry(listOf(SystemTtsEngine(applicationContext)), prefs)
@@ -254,6 +268,8 @@ class MainActivity : AppCompatActivity() {
                     // during every OCR cycle, and that must not show «Стоп-кадр»
                     // (battery feedback: «слишком часто пишется стоп-кадр»).
                     when {
+                        binding.lensErrorPanel.visibility == View.VISIBLE ->
+                            binding.lensStatus.visibility = View.GONE
                         state.error != null -> {
                             binding.lensStatus.text = state.error
                             binding.lensStatus.visibility = View.VISIBLE
@@ -264,6 +280,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         else -> binding.lensStatus.visibility = View.GONE
                     }
+                    binding.lensShutter.isEnabled = !(state.busy && state.isCapture)
                 }
             }
         }
@@ -661,21 +678,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (viewModel.state.value?.lensActive == true) {
-            val granted = ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.CAMERA,
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                onLensCameraError("lens-open")
+            if (!hasCameraPermission()) {
+                showLensPermissionError()
                 return
             }
-            binding.lensStatus.text = getString(R.string.lens_starting)
-            binding.lensStatus.visibility = View.VISIBLE
-            try {
-                startCamera()
-            } catch (e: Exception) {
-                onLensCameraError("lens-frame")
-            }
+            startCameraOrShowError("resume")
         }
     }
 
@@ -686,6 +693,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         if (::ttsController.isInitialized) ttsController.release()
+        if (::binding.isInitialized) releaseFrozenFrame()
         stopCamera()
         super.onDestroy()
     }
@@ -699,7 +707,7 @@ class MainActivity : AppCompatActivity() {
         cameraExecutor = null
         torchOn = false
         if (::binding.isInitialized) {
-            binding.lensTorch.text = getString(R.string.lens_torch)
+            updateTorchUi(enabled = false, on = false)
         }
     }
 
@@ -711,26 +719,73 @@ class MainActivity : AppCompatActivity() {
 
     private fun toggleTorch() {
         val cam = camera ?: return
-        if (cam.cameraInfo.hasFlashUnit() != true) return
+        if (cam.cameraInfo.hasFlashUnit() != true) {
+            updateTorchUi(enabled = false, on = false)
+            return
+        }
         torchOn = !torchOn
         cam.cameraControl.enableTorch(torchOn)
-        binding.lensTorch.text = if (torchOn) {
-            getString(R.string.lens_torch_on)
+        updateTorchUi(enabled = true, on = torchOn)
+    }
+
+    private fun updateTorchUi(enabled: Boolean, on: Boolean) {
+        binding.lensTorch.visibility = if (enabled) View.VISIBLE else View.GONE
+        binding.lensTorchIcon.isEnabled = enabled
+        binding.lensTorchIcon.setImageResource(
+            if (on) R.drawable.ic_flash_on else R.drawable.ic_flash_off,
+        )
+        val tint = ContextCompat.getColor(
+            this,
+            if (on) R.color.nkarlens_blue_light else android.R.color.white,
+        )
+        ImageViewCompat.setImageTintList(
+            binding.lensTorchIcon,
+            ColorStateList.valueOf(tint),
+        )
+        binding.lensTorchIcon.contentDescription = getString(
+            if (on) R.string.lens_torch_on else R.string.lens_torch_off,
+        )
+    }
+
+    private fun updateLensControls() {
+        if (lensFrozen) {
+            binding.lensShutterLabel.setText(R.string.lens_shutter_again)
+            binding.lensShutter.setImageResource(R.drawable.ic_refresh)
+            ImageViewCompat.setImageTintList(
+                binding.lensShutter,
+                ColorStateList.valueOf(
+                    ContextCompat.getColor(this, R.color.nkarlens_lens_status),
+                ),
+            )
+            binding.lensShutter.contentDescription = getString(R.string.lens_shutter_again)
         } else {
-            getString(R.string.lens_torch)
+            binding.lensShutterLabel.setText(R.string.lens_shutter)
+            binding.lensShutter.setImageDrawable(null)
+            ImageViewCompat.setImageTintList(binding.lensShutter, null)
+            binding.lensShutter.contentDescription = getString(R.string.lens_shutter)
         }
+        val state = viewModel.lensState.value
+        binding.lensShutter.isEnabled = !(state.busy && state.isCapture)
+        updateTorchUi(
+            enabled = camera?.cameraInfo?.hasFlashUnit() == true,
+            on = torchOn,
+        )
     }
 
     private fun captureNow() {
+        if (lensFrozen) {
+            resumeLivePreview()
+            return
+        }
+        if (!hasCameraPermission()) {
+            showLensPermissionError()
+            return
+        }
         val closed = camera?.cameraInfo?.cameraState?.value?.type ==
             androidx.camera.core.CameraState.Type.CLOSED
-        if (camera == null || cameraProvider == null || closed) {
-            try {
-                startCamera()
-            } catch (e: Exception) {
-                onLensCameraError("analyzer")
-                return
-            }
+        if (camera == null || cameraProvider == null || frameAnalyzer == null || closed) {
+            startCameraOrShowError("capture")
+            if (frameAnalyzer == null) return
         }
         binding.lensStatus.visibility = View.GONE
         frameAnalyzer?.requestCapture()
@@ -764,8 +819,15 @@ class MainActivity : AppCompatActivity() {
                 .setTargetRotation(windowManager.defaultDisplay.rotation)
                 .build()
             val analyzer = dev.nkarlens.lens.FrameAnalyzer(
-                onFrame = { bitmap -> viewModel.processLensFrame(bitmap) },
-                onCapture = { bitmap -> viewModel.processCapturedFrame(bitmap) },
+                onFrame = { bitmap ->
+                    if (lensFrozen) {
+                        bitmap.recycle()
+                        false
+                    } else {
+                        viewModel.processLensFrame(bitmap)
+                    }
+                },
+                onCapture = { bitmap -> onLensCaptured(bitmap) },
             )
             frameAnalyzer = analyzer
             imageAnalysis.setAnalyzer(executor, analyzer)
@@ -773,12 +835,9 @@ class MainActivity : AppCompatActivity() {
             cameraProvider.unbindAll()
             val bound = cameraProvider.bindToLifecycle(this, cameraSelector, preview, imageAnalysis)
             camera = bound
-            val hasFlash = bound.cameraInfo.hasFlashUnit()
-            binding.lensTorch.visibility = if (hasFlash) View.VISIBLE else View.GONE
-            binding.lensTorch.isEnabled = hasFlash
-            binding.lensTorch.text = getString(R.string.lens_torch)
             torchOn = false
             binding.lensStatus.visibility = View.GONE
+            updateLensControls()
         } catch (e: Exception) {
             executor.shutdown()
             cameraExecutor = null
@@ -789,31 +848,86 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun enterLens() {
-        val granted = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.CAMERA,
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!granted) {
-            requestCameraPermission.launch(Manifest.permission.CAMERA)
-            return
-        }
-        viewModel.setLensMode(true)
-        binding.lensStatus.text = getString(R.string.lens_starting)
+    private fun startCameraOrShowError(source: String) {
+        hideLensError()
+        binding.lensStatus.setText(R.string.lens_starting)
         binding.lensStatus.visibility = View.VISIBLE
-        syncViewVisibility()
         try {
             startCamera()
         } catch (e: Exception) {
-            onLensCameraError("torch")
+            AppLog.w("CAM", "lens error: $source ${e.message ?: ""}")
+            updateTorchUi(enabled = false, on = false)
+            showLensError(
+                messageRes = R.string.lens_camera_error,
+                primaryTextRes = R.string.lens_retry,
+                primaryAction = { startCameraOrShowError("retry") },
+                secondaryTextRes = R.string.lens_open_settings,
+                secondaryAction = { openAppSettings() },
+            )
         }
+    }
+
+    private fun onLensCaptured(bitmap: Bitmap) {
+        if (viewModel.state.value?.lensActive != true) {
+            bitmap.recycle()
+            return
+        }
+        lensFrozen = true
+        val frozen = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        viewModel.clearLensOverlay()
+        viewModel.processCapturedFrame(bitmap)
+        runOnUiThread {
+            if (frozen == null) {
+                lensFrozen = false
+                updateLensControls()
+                return@runOnUiThread
+            }
+            if (!lensFrozen || viewModel.state.value?.lensActive != true) {
+                frozen.recycle()
+                return@runOnUiThread
+            }
+            val previous = frozenBitmap
+            frozenBitmap = frozen
+            binding.lensFrozenImage.setImageBitmap(frozen)
+            binding.lensFrozenImage.visibility = View.VISIBLE
+            previous?.recycle()
+            updateLensControls()
+        }
+    }
+
+    private fun resumeLivePreview() {
+        releaseFrozenFrame()
+        viewModel.clearLensOverlay()
+        updateLensControls()
+    }
+
+    private fun releaseFrozenFrame() {
+        lensFrozen = false
+        binding.lensFrozenImage.setImageDrawable(null)
+        binding.lensFrozenImage.visibility = View.GONE
+        frozenBitmap?.recycle()
+        frozenBitmap = null
+    }
+
+    private fun enterLens() {
+        viewModel.setLensMode(true)
+        syncViewVisibility()
+        hideLensError()
+        if (!hasCameraPermission()) {
+            showLensPermissionError()
+            requestCameraAccess()
+            return
+        }
+        startCameraOrShowError("enter")
     }
 
     private fun exitLens() {
         viewModel.setLensMode(false)
+        hideLensError()
+        binding.lensStatus.visibility = View.GONE
+        releaseFrozenFrame()
+        viewModel.clearLensOverlay()
         stopCamera()
-        binding.lensStatus.text = getString(R.string.lens_starting)
-        binding.lensStatus.visibility = View.VISIBLE
         syncViewVisibility()
     }
 
@@ -830,6 +944,7 @@ class MainActivity : AppCompatActivity() {
         val state = viewModel.state.value
         val lensActive = state?.lensActive == true
         val editActive = state?.editActive == true
+        lensBackCallback.isEnabled = lensActive && !editActive
 
         // Lens runs on a dark status bar with light icons; Full/edit on white
         // with dark icons (the theme default).
@@ -863,14 +978,71 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun onLensPermissionDenied() {
-        exitLens()
-        Toast.makeText(this, R.string.lens_permission_denied, Toast.LENGTH_SHORT).show()
+    private fun hasCameraPermission(): Boolean =
+        ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.CAMERA,
+        ) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestCameraAccess() {
+        cameraPermissionRequested = true
+        requestCameraPermission.launch(Manifest.permission.CAMERA)
     }
 
-    private fun onLensCameraError(source: String) {
-        AppLog.w("CAM", "lens error: $source")
-        exitLens()
-        Toast.makeText(this, R.string.lens_camera_error, Toast.LENGTH_SHORT).show()
+    private fun canAskCameraPermission(): Boolean =
+        shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) ||
+            !cameraPermissionRequested
+
+    private fun showLensPermissionError() {
+        if (canAskCameraPermission()) {
+            showLensError(
+                messageRes = R.string.lens_permission_denied,
+                primaryTextRes = R.string.lens_allow,
+                primaryAction = { requestCameraAccess() },
+                secondaryTextRes = R.string.lens_open_settings,
+                secondaryAction = { openAppSettings() },
+            )
+        } else {
+            showLensError(
+                messageRes = R.string.lens_permission_denied,
+                primaryTextRes = R.string.lens_open_settings,
+                primaryAction = { openAppSettings() },
+            )
+        }
+    }
+
+    private fun showLensError(
+        messageRes: Int,
+        primaryTextRes: Int,
+        primaryAction: () -> Unit,
+        secondaryTextRes: Int? = null,
+        secondaryAction: (() -> Unit)? = null,
+    ) {
+        binding.lensErrorText.setText(messageRes)
+        binding.lensErrorPrimary.setText(primaryTextRes)
+        binding.lensErrorPrimary.setOnClickListener { primaryAction() }
+        if (secondaryTextRes != null && secondaryAction != null) {
+            binding.lensErrorSecondary.setText(secondaryTextRes)
+            binding.lensErrorSecondary.setOnClickListener { secondaryAction() }
+            binding.lensErrorSecondary.visibility = View.VISIBLE
+        } else {
+            binding.lensErrorSecondary.visibility = View.GONE
+            binding.lensErrorSecondary.setOnClickListener(null)
+        }
+        binding.lensErrorPanel.visibility = View.VISIBLE
+        binding.lensStatus.visibility = View.GONE
+    }
+
+    private fun hideLensError() {
+        binding.lensErrorPanel.visibility = View.GONE
+    }
+
+    private fun openAppSettings() {
+        startActivity(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", packageName, null),
+            ),
+        )
     }
 }
