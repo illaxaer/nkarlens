@@ -33,4 +33,9 @@ data class UiState(
     val selectivePass: Boolean = false,
     // Manual «Точнее» pass in flight for this block (button shows «переводится…»).
     val accurateBlockId: Int? = null,
-)
+    // A model pack install (copy + translator reload) is running.
+    val installingModel: Boolean = false,
+) {
+    /** The install action must not open a second picker while the first install runs. */
+    val installModelEnabled: Boolean get() = !installingModel
+}

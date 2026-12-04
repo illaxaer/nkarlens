@@ -315,9 +315,21 @@ class MainActivity : AppCompatActivity() {
                             binding.lensStatus.text = getString(R.string.lens_capture_busy)
                             binding.lensStatus.visibility = View.VISIBLE
                         }
+                        state.noText -> {
+                            binding.lensStatus.text = getString(R.string.status_no_text)
+                            binding.lensStatus.visibility = View.VISIBLE
+                        }
                         else -> binding.lensStatus.visibility = View.GONE
                     }
-                    binding.lensShutter.isEnabled = !(state.busy && state.isCapture)
+                    if (binding.lensErrorPanel.visibility != View.VISIBLE) {
+                        binding.lensHint.visibility =
+                            if (state.noText || (state.busy && state.isCapture)) {
+                                View.GONE
+                            } else {
+                                View.VISIBLE
+                            }
+                    }
+                    binding.lensShutter.isEnabled = state.shutterEnabled(lensFrozen)
                 }
             }
         }
@@ -411,6 +423,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchModelPicker() {
+        if (viewModel.state.value?.installingModel == true) {
+            AppLog.i("PACK", "launchModelPicker ignored: install in progress")
+            return
+        }
         AppLog.i("PACK", "launchModelPicker")
         Toast.makeText(this, R.string.install_model_hint, Toast.LENGTH_LONG).show()
         installModelPack.launch(
@@ -611,7 +627,10 @@ class MainActivity : AppCompatActivity() {
 
         binding.modelMissingCard.visibility =
             if (!state.translationAvailable && !state.modelsLoading) View.VISIBLE else View.GONE
-        binding.modelMissingInstall.isEnabled = true
+        binding.modelMissingInstall.isEnabled = state.installModelEnabled
+        binding.modelMissingInstall.alpha = if (state.installModelEnabled) 1f else 0.5f
+        binding.modelMissingCard.isEnabled = state.installModelEnabled
+        binding.modelMissingCard.alpha = if (state.installModelEnabled) 1f else 0.6f
 
         binding.photoBox.setContent(
             image = state.image,
@@ -906,7 +925,7 @@ class MainActivity : AppCompatActivity() {
             binding.lensShutter.contentDescription = getString(R.string.lens_shutter)
         }
         val state = viewModel.lensState.value
-        binding.lensShutter.isEnabled = !(state.busy && state.isCapture)
+        binding.lensShutter.isEnabled = state.shutterEnabled(lensFrozen)
         updateTorchUi(
             enabled = camera?.cameraInfo?.hasFlashUnit() == true,
             on = torchOn,
@@ -1128,8 +1147,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun resumeLivePreview() {
+        viewModel.cancelLensCapture()
         releaseFrozenFrame()
-        viewModel.clearLensOverlay()
         updateLensControls()
     }
 

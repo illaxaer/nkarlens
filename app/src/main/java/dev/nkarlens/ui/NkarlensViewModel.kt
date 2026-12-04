@@ -1109,6 +1109,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         if (!active) {
             // Task 7 attaches the frame-processing job to launchLens; deactivating
             // must tear down whatever is in flight before the UI leaves Lens.
+            cancelLensCapture()
             jobs.cancelLens()
         }
         update { LensMode.apply(this, active) }
@@ -1116,7 +1117,18 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
 
     /** Clears the Lens overlay when entering a fresh freeze or leaving Lens. */
     fun clearLensOverlay() {
-        lensStateWriter.setCurrent(LensState())
+        lensStateWriter.clear()
+    }
+
+    /**
+     * Leaves the frozen capture immediately and invalidates its OCR job.
+     * The shutter uses this while the capture is still recognizing; a late
+     * result must not repaint the live preview.
+     */
+    fun cancelLensCapture() {
+        captureInFlight = false
+        captureJob.getAndSet(null)?.cancel()
+        lensStateWriter.clear()
     }
 
     // Task 8: live Lens path now does OCR only; translation runs on tap (translateLensBlock).
@@ -1323,7 +1335,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         // DF3: busy=true on the caller thread so the indicator appears before
         // launchLens schedules the coroutine. StateFlow.value is thread-safe.
         // isCapture=true gates the banner to real captures only.
-        lensStateWriter.update(token) { it.copy(busy = true, isCapture = true, error = null) }
+        lensStateWriter.update(token) {
+            it.copy(busy = true, isCapture = true, error = null, noText = false)
+        }
         val job = jobs.launchLens(start = CoroutineStart.LAZY) {
             try {
                 val engine = ensureOcrEngine()
@@ -1341,20 +1355,26 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     engine.recognize(bitmap, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE))
                 }
 
+                val rotationHint = LensStateBuilder.isSideways(
+                    result.detBoxes, result.imageWidth, result.imageHeight,
+                )
+
                 if (result.blocks.isEmpty()) {
-                    lensStateWriter.update(token) {
-                        it.copy(
-                            busy = false,
-                            isCapture = false,
-                            rotationHint = LensStateBuilder.isSideways(
-                                result.detBoxes, result.imageWidth, result.imageHeight,
-                            ),
-                        )
-                    }
+                    lensStateWriter.update(token) { it.captureEmpty(rotationHint) }
+                    AppLog.i("JOB", "capture done ocr=${result.engineName} blocks=0 (no text)")
                     return@launchLens
                 }
 
                 val built = buildLensOverlayState(result)
+                if (built.items.isEmpty()) {
+                    lensStateWriter.update(token) { built.captureEmpty(rotationHint) }
+                    AppLog.i(
+                        "JOB",
+                        "capture done ocr=${result.engineName} blocks=${result.blocks.size} " +
+                            "kept=0 (no translatable text)",
+                    )
+                    return@launchLens
+                }
                 lensStateWriter.update(token) { built }
                 AppLog.i(
                     "JOB",
@@ -1362,7 +1382,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         "blocks=${result.blocks.size} (recognition only)",
                 )
             } catch (e: CancellationException) {
-                lensStateWriter.update(token) { it.copy(busy = false, isCapture = false) }
+                lensStateWriter.update(token) { it.captureFinished() }
                 throw e
             } catch (e: OutOfMemoryError) {
                 lensStateWriter.update(token) {
@@ -1462,6 +1482,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             update {
                 copy(
                     busy = true,
+                    installingModel = true,
                     status = StatusText(R.string.status_model_installing),
                     error = null,
                 )
@@ -1478,12 +1499,21 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 resetTranslator()
                 ensureTranslator()
                 val installedTarget = _state.value?.language ?: Language.RU
+                val translationAvailable = isTranslationAvailable(installedTarget)
                 val hasInputs = synchronized(blockInputs) { blockInputs.isNotEmpty() }
                 // Спека требует «успех (какие пары)» безусловно: логируем до
                 // развилки, иначе канонический поток «фото → баннер → установка»
                 // (hasInputs = true, retranslate) оставлял бы лог молчаливым.
                 AppLog.i("PACK", "installed: ${result.installedTargets}")
                 if (hasInputs) {
+                    // The pack is ready; do not leave the install action disabled
+                    // while the wholesale retranslate runs.
+                    update {
+                        copy(
+                            installingModel = false,
+                            translationAvailable = translationAvailable,
+                        )
+                    }
                     retranslate()
                 } else {
                     val installed = result.installedTargets
@@ -1503,18 +1533,21 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     update {
                         copy(
                             busy = false,
+                            installingModel = false,
                             status = status,
-                            translationAvailable = isTranslationAvailable(installedTarget),
+                            translationAvailable = translationAvailable,
                         )
                     }
                 }
             } catch (e: CancellationException) {
+                // A newer install owns the flag; app teardown makes it irrelevant.
                 throw e
             } catch (e: Exception) {
                 AppLog.e("PACK", "install failed", e)
                 update {
                     copy(
                         busy = false,
+                        installingModel = false,
                         status = StatusText(
                             R.string.error_model_install,
                             listOf(e.message ?: ""),

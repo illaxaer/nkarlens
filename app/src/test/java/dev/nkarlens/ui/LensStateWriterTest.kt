@@ -41,4 +41,18 @@ class LensStateWriterTest {
         assertTrue(writer.current().busy)
         assertTrue(writer.update(token) { it.copy(busy = false) })
     }
+
+    @Test
+    fun clearResetsStateAndRejectsLateWrites() {
+        val writer = LensStateWriter()
+        val token = writer.begin()
+        writer.update(token) { it.copy(busy = true, noText = true) }
+
+        writer.clear()
+
+        assertFalse(writer.current().busy)
+        assertFalse(writer.current().noText)
+        assertFalse(writer.update(token) { it.copy(busy = true) })
+        assertFalse(writer.current().busy)
+    }
 }

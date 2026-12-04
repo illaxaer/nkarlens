@@ -28,5 +28,7 @@ data class LensState(
     val isCapture: Boolean = false,
     val error: StatusText? = null,
     val rotationHint: Boolean = false,
+    /** A stop-frame capture produced no translatable blocks; cleared by the next live frame. */
+    val noText: Boolean = false,
     val translatingIds: Set<Int> = emptySet(),
 )

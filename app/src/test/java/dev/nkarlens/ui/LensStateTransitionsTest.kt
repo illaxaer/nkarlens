@@ -33,4 +33,40 @@ class LensStateTransitionsTest {
         assertFalse(finished.busy)
         assertFalse(finished.isCapture)
     }
+
+    @Test
+    fun liveFrameStartClearsNoTextMessage() {
+        val state = LensState(noText = true)
+
+        val started = state.liveFrameStarted()
+
+        assertFalse(started.noText)
+    }
+
+    @Test
+    fun emptyCaptureShowsNoTextAndClearsBusy() {
+        val state = LensState(busy = true, isCapture = true)
+
+        val empty = state.captureEmpty(rotationHint = true)
+
+        assertTrue(empty.noText)
+        assertTrue(empty.rotationHint)
+        assertFalse(empty.busy)
+        assertFalse(empty.isCapture)
+    }
+
+    @Test
+    fun shutterStaysEnabledOnFrozenCaptureEvenWhenBusy() {
+        val state = LensState(busy = true, isCapture = true)
+
+        assertTrue(state.shutterEnabled(frozen = true))
+        assertFalse(state.shutterEnabled(frozen = false))
+    }
+
+    @Test
+    fun shutterIsEnabledDuringLiveRecognition() {
+        val state = LensState(busy = true, isCapture = false)
+
+        assertTrue(state.shutterEnabled(frozen = false))
+    }
 }

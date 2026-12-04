@@ -43,4 +43,10 @@ class LensStateWriter(initial: LensState = LensState()) {
     fun setCurrent(value: LensState) = synchronized(lock) {
         mutableState.value = value
     }
+
+    /** Clears the overlay and invalidates every in-flight writer, including a capture. */
+    fun clear() = synchronized(lock) {
+        generation += 1
+        mutableState.value = LensState()
+    }
 }
