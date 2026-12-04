@@ -354,15 +354,28 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * DEBUG-ONLY: adb shell am start ... --es dev.nkarlens.DEBUG_PIVOT_TEXT "Բարև"
-     * Download an en-ru CT2 pack into models/nmt/en-ru first. Remove with
+     * or --es dev.nkarlens.DEBUG_PIVOT_FILE /sdcard/Download/pivot-lines.txt
+     * Download hy-en and en-ru CT2 packs into models/nmt first. Remove with
      * PivotBenchmark before release.
      */
     private fun maybeRunDebugPivot() {
         if (!BuildConfig.DEBUG) return
-        val text = intent.getStringExtra(DEBUG_PIVOT_TEXT)?.takeIf { it.isNotBlank() } ?: return
-        AppLog.i("PIVOT", "DEBUG-ONLY benchmark text='${text.take(40)}'")
+        val text = intent.getStringExtra(DEBUG_PIVOT_TEXT)?.takeIf { it.isNotBlank() }
+        val file = intent.getStringExtra(DEBUG_PIVOT_FILE)
+            ?.let(::File)
+            ?.takeIf { it.isFile }
+        if (text == null && file == null) return
+        val limit = intent.getIntExtra(DEBUG_PIVOT_LIMIT, 64)
         lifecycleScope.launch(Dispatchers.IO) {
-            PivotBenchmark.run(ModelLocator.nmtRoot(this@MainActivity), text)
+            val root = ModelLocator.nmtRoot(this@MainActivity)
+            if (file != null) {
+                val output = File(getExternalFilesDir(null) ?: filesDir, "pivot-benchmark.tsv")
+                AppLog.i("PIVOT", "DEBUG-ONLY benchmark file=${file.absolutePath} limit=$limit")
+                PivotBenchmark.runFile(root, file, output, limit)
+            } else if (text != null) {
+                AppLog.i("PIVOT", "DEBUG-ONLY benchmark text='${text.take(40)}'")
+                PivotBenchmark.run(root, text)
+            }
         }
     }
 
@@ -1313,5 +1326,7 @@ class MainActivity : AppCompatActivity() {
         // DEBUG-ONLY: remove with maybeInjectDebugLensImage before release.
         const val DEBUG_LENS_IMAGE = "dev.nkarlens.DEBUG_LENS_IMAGE"
         const val DEBUG_PIVOT_TEXT = "dev.nkarlens.DEBUG_PIVOT_TEXT"
+        const val DEBUG_PIVOT_FILE = "dev.nkarlens.DEBUG_PIVOT_FILE"
+        const val DEBUG_PIVOT_LIMIT = "dev.nkarlens.DEBUG_PIVOT_LIMIT"
     }
 }
