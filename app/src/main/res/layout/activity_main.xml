@@ -576,7 +576,7 @@
 
         <LinearLayout
             android:id="@+id/modeSwitch"
-            android:layout_width="148dp"
+            android:layout_width="136dp"
             android:layout_height="48dp"
             android:background="@drawable/bg_segment_track_light"
             android:gravity="center"
@@ -611,7 +611,7 @@
 
         <LinearLayout
             android:id="@+id/languageSwitch"
-            android:layout_width="96dp"
+            android:layout_width="84dp"
             android:layout_height="48dp"
             android:background="@drawable/bg_segment_track_light"
             android:gravity="center"

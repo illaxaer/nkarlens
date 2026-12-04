@@ -153,7 +153,11 @@ object MainStatusRow {
             input.busy && input.selectivePass && input.translatingIds.isNotEmpty() ->
                 MainStatusText.PerCard
             input.busy && input.translatingIds.isNotEmpty() ->
-                MainStatusText.FullPass(input.blockCount - input.translatingIds.size, input.blockCount)
+                MainStatusText.FullPass(
+                    (input.blockCount - input.translatingIds.size + 1)
+                        .coerceIn(1, input.blockCount),
+                    input.blockCount,
+                )
             accurateInFlight -> MainStatusText.PerCard
             settled -> MainStatusText.Done(input.blockCount)
             else -> MainStatusText.FromState

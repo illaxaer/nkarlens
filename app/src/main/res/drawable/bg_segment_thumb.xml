@@ -3,7 +3,7 @@
     android:insetTop="8dp"
     android:insetBottom="8dp">
     <shape android:shape="rectangle">
-        <solid android:color="@android:color/white" />
-        <corners android:radius="14dp" />
+        <solid android:color="@color/nkarlens_blue" />
+        <corners android:radius="16dp" />
     </shape>
 </inset>

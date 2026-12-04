@@ -45,6 +45,8 @@ import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.image.BitmapLoader
 import dev.nkarlens.spell.NormalizerPreferences
+import dev.nkarlens.translate.ModelLocator
+import dev.nkarlens.translate.PivotBenchmark
 import dev.nkarlens.tts.SharedPreferencesTtsPreferences
 import dev.nkarlens.tts.SystemTtsEngine
 import dev.nkarlens.tts.TtsController
@@ -52,6 +54,7 @@ import dev.nkarlens.tts.TtsEngineRegistry
 import dev.nkarlens.tts.TtsState
 import java.io.File
 import java.text.DecimalFormatSymbols
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -189,7 +192,14 @@ class MainActivity : AppCompatActivity() {
         binding.takePhoto.setOnClickListener { openCamera() }
         binding.pickGallery.setOnClickListener { pickGallery.launch("image/*") }
         binding.statusRetry.setOnClickListener { retryLastAction() }
-        binding.modelMissingInstall.setOnClickListener { launchModelPicker() }
+        binding.modelMissingInstall.setOnClickListener {
+            AppLog.i("PACK", "model card install tap enabled=${binding.modelMissingInstall.isEnabled}")
+            launchModelPicker()
+        }
+        binding.modelMissingCard.setOnClickListener {
+            AppLog.i("PACK", "model card tap")
+            launchModelPicker()
+        }
         binding.languageRu.contentDescription =
             getString(R.string.language_content_desc) + ": " + getString(R.string.language_ru)
         binding.languageEn.contentDescription =
@@ -327,6 +337,21 @@ class MainActivity : AppCompatActivity() {
 
         viewModel.state.observe(this) { render(it) }
         maybeInjectDebugLensImage()
+        maybeRunDebugPivot()
+    }
+
+    /**
+     * DEBUG-ONLY: adb shell am start ... --es dev.nkarlens.DEBUG_PIVOT_TEXT "Բարև"
+     * Download an en-ru CT2 pack into models/nmt/en-ru first. Remove with
+     * PivotBenchmark before release.
+     */
+    private fun maybeRunDebugPivot() {
+        if (!BuildConfig.DEBUG) return
+        val text = intent.getStringExtra(DEBUG_PIVOT_TEXT)?.takeIf { it.isNotBlank() } ?: return
+        AppLog.i("PIVOT", "DEBUG-ONLY benchmark text='${text.take(40)}'")
+        lifecycleScope.launch(Dispatchers.IO) {
+            PivotBenchmark.run(ModelLocator.nmtRoot(this@MainActivity), text)
+        }
     }
 
     /**
@@ -386,6 +411,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchModelPicker() {
+        AppLog.i("PACK", "launchModelPicker")
         Toast.makeText(this, R.string.install_model_hint, Toast.LENGTH_LONG).show()
         installModelPack.launch(
             arrayOf(
@@ -574,7 +600,7 @@ class MainActivity : AppCompatActivity() {
         binding.photoFrame.visibility = if (empty) View.GONE else View.VISIBLE
         binding.actionRow.visibility = View.VISIBLE
         binding.statusRow.visibility =
-            if (empty && !state.modelsLoading) View.GONE else View.VISIBLE
+            if (empty && !state.modelsLoading && !state.busy) View.GONE else View.VISIBLE
         binding.footer.visibility = if (state.blocks.isNotEmpty()) View.VISIBLE else View.GONE
 
         val tech = TechLine.format(state.ocrMs, state.translateMs, mainScreenCopy)
@@ -585,7 +611,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.modelMissingCard.visibility =
             if (!state.translationAvailable && !state.modelsLoading) View.VISIBLE else View.GONE
-        binding.modelMissingInstall.isEnabled = !state.busy
+        binding.modelMissingInstall.isEnabled = true
 
         binding.photoBox.setContent(
             image = state.image,
@@ -656,11 +682,14 @@ class MainActivity : AppCompatActivity() {
         binding.modeSwitch.setBackgroundResource(
             if (dark) R.drawable.bg_segment_track_dark else R.drawable.bg_segment_track_light,
         )
+        binding.languageSwitch.setBackgroundResource(
+            if (dark) R.drawable.bg_segment_track_dark else R.drawable.bg_segment_track_light,
+        )
 
-        setSegment(binding.modeFull, p.mode == AppMode.FULL, text, unselected)
-        setSegment(binding.modeLens, p.mode == AppMode.LENS, text, unselected)
-        setSegment(binding.languageRu, state.language == Language.RU, text, unselected)
-        setSegment(binding.languageEn, state.language == Language.EN, text, unselected)
+        setSegment(binding.modeFull, p.mode == AppMode.FULL, white, unselected)
+        setSegment(binding.modeLens, p.mode == AppMode.LENS, white, unselected)
+        setSegment(binding.languageRu, state.language == Language.RU, white, unselected)
+        setSegment(binding.languageEn, state.language == Language.EN, white, unselected)
     }
 
     private fun setSegment(
@@ -825,6 +854,7 @@ class MainActivity : AppCompatActivity() {
     private var frameAnalyzer: dev.nkarlens.lens.FrameAnalyzer? = null
     private var imageCapture: androidx.camera.core.ImageCapture? = null
     private var torchOn = false
+    private var captureRequestedAt = 0L
 
     private fun toggleTorch() {
         val cam = camera ?: return
@@ -896,6 +926,20 @@ class MainActivity : AppCompatActivity() {
             androidx.camera.core.CameraState.Type.CLOSED
         if (camera == null || cameraProvider == null || closed) {
             startCameraOrShowError("capture")
+        }
+        captureRequestedAt = System.currentTimeMillis()
+        // Freeze the preview at the tap, not after ImageCapture's JPEG round-trip.
+        // PreviewView.bitmap is the last rendered frame (≈16–100 ms old) and is
+        // good enough for OCR; ImageCapture remains a fallback for null snapshots.
+        val snapshot = binding.previewView.bitmap
+        if (snapshot != null) {
+            AppLog.i(
+                "CAM",
+                "lens snapshot ${snapshot.width}x${snapshot.height} " +
+                    "at=${System.currentTimeMillis() - captureRequestedAt}ms",
+            )
+            onLensCaptured(snapshot)
+            return
         }
         val capture = imageCapture
         if (capture == null) {
@@ -1051,6 +1095,14 @@ class MainActivity : AppCompatActivity() {
         if (viewModel.state.value?.lensActive != true) {
             bitmap.recycle()
             return
+        }
+        if (captureRequestedAt > 0L) {
+            AppLog.i(
+                "CAM",
+                "lens freeze ${System.currentTimeMillis() - captureRequestedAt}ms " +
+                    "${bitmap.width}x${bitmap.height}",
+            )
+            captureRequestedAt = 0L
         }
         lensFrozen = true
         val frozen = bitmap.copy(Bitmap.Config.ARGB_8888, false)
@@ -1241,5 +1293,6 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         // DEBUG-ONLY: remove with maybeInjectDebugLensImage before release.
         const val DEBUG_LENS_IMAGE = "dev.nkarlens.DEBUG_LENS_IMAGE"
+        const val DEBUG_PIVOT_TEXT = "dev.nkarlens.DEBUG_PIVOT_TEXT"
     }
 }

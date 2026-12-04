@@ -585,7 +585,12 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
 
     fun setLanguage(language: Language) {
         if (_state.value?.language == language) return
-        update { copy(language = language) }
+        update {
+            copy(
+                language = language,
+                translationAvailable = isTranslationAvailable(language),
+            )
+        }
         // A target switch invalidates every Lens translation: never re-attach an
         // old-language plaque after the user leaves and re-enters Lens.
         translationCarry.clear()
@@ -1235,7 +1240,12 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     return@launchLens
                 }
                 val result = withContext(Dispatchers.Default) {
-                    engine.recognize(bitmap, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE))
+                    engine.recognize(
+                        bitmap,
+                        // Live CameraX frames are ~1280×720; 2000px only upscales them.
+                        // Capture/full-photo paths keep PHOTO_DET_LONG_SIDE.
+                        OcrConfig(detLongSide = 1280),
+                    )
                 }
 
                 if (result.blocks.isEmpty()) {
@@ -1466,6 +1476,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
                 resetTranslator()
+                ensureTranslator()
+                val installedTarget = _state.value?.language ?: Language.RU
                 val hasInputs = synchronized(blockInputs) { blockInputs.isNotEmpty() }
                 // Спека требует «успех (какие пары)» безусловно: логируем до
                 // развилки, иначе канонический поток «фото → баннер → установка»
@@ -1492,7 +1504,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         copy(
                             busy = false,
                             status = status,
-                            translationAvailable = false,
+                            translationAvailable = isTranslationAvailable(installedTarget),
                         )
                     }
                 }
@@ -1715,12 +1727,23 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     fun retranslateAccurate(id: Int) {
         val state = _state.value ?: return
         if (state.accurateBlockId != null) return
+        if (state.busy || state.translatingIds.isNotEmpty()) return
         val block = state.blocks.firstOrNull { it.id == id } ?: return
         if (block.beamUsed !in 1..3) return
         val input = synchronized(blockInputs) { blockInputs.firstOrNull { it.id == id } } ?: return
         val target = state.language
         val previousTranslation = block.translation
-        update { copy(accurateBlockId = id) }
+        update {
+            copy(
+                accurateBlockId = id,
+                translatingIds = translatingIds + id,
+                // Match the first-pass behaviour: clear the old text and let the
+                // partial progress callback fill it sentence by sentence.
+                blocks = blocks.map {
+                    if (it.id == id) it.copy(translation = "") else it
+                },
+            )
+        }
         jobs.launchAccurate {
             val progressScope = this
             try {
@@ -1767,7 +1790,12 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 update { AccurateInterruption.restore(this, id, previousTranslation) }
             } finally {
                 // Conditional: a stale pass must not clear the guard of a newer one.
-                update { if (accurateBlockId == id) copy(accurateBlockId = null) else this }
+                update {
+                    copy(
+                        accurateBlockId = if (accurateBlockId == id) null else accurateBlockId,
+                        translatingIds = translatingIds - id,
+                    )
+                }
             }
         }
     }

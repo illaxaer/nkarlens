@@ -35,14 +35,14 @@ class MainStatusRowTest {
 
     @Test fun fullPassShowsDoneOfTotalWhileBlocksFinish() {
         val out = MainStatusRow.of(input(busy = true, translatingIds = setOf(1, 2), blockCount = 10))
-        assertEquals(MainStatusText.FullPass(done = 8, total = 10), out.text)
+        assertEquals(MainStatusText.FullPass(done = 9, total = 10), out.text)
         assertFalse(out.done)
         assertFalse(out.retryVisible)
     }
 
     @Test fun fullPassCountsFromZeroWhenAllBlocksInFlight() {
         val out = MainStatusRow.of(input(busy = true, translatingIds = (1..10).toSet(), blockCount = 10))
-        assertEquals(MainStatusText.FullPass(done = 0, total = 10), out.text)
+        assertEquals(MainStatusText.FullPass(done = 1, total = 10), out.text)
     }
 
     @Test fun singleBlockRetryShowsPerCardInsteadOfFullPassCounts() {
@@ -77,7 +77,7 @@ class MainStatusRowTest {
         val out = MainStatusRow.of(
             input(busy = true, translatingIds = setOf(1, 2), accurateBlockId = 5, blockCount = 10),
         )
-        assertEquals(MainStatusText.FullPass(done = 8, total = 10), out.text)
+        assertEquals(MainStatusText.FullPass(done = 9, total = 10), out.text)
     }
 
     @Test fun settledShowsDoneWithDotAndNoRetry() {
