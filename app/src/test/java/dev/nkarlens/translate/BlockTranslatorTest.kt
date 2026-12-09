@@ -225,17 +225,51 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun restoreFailureShowsBothVersions() = runBlocking {
+    fun restoreFailureFallsBackToOriginal() = runBlocking {
         val block = BlockTranslator(ConstantTranslator("перевод без чисел")).translate(
             0,
-            "Կաթ 3.2%, 1 լ — 850 դրամ",
+            "Կաթ 850 դրամ",
             70,
             bbox,
             Language.RU,
         )
         assertEquals(BlockStrategy.PROTECT_AND_NMT, block.strategy)
         assertEquals(BlockTranslator.NOTE_RESTORE_FAILED, block.note)
-        assertTrue(block.translation.contains("---"))
+        assertEquals("Կաթ 850 դրամ", block.translation)
+        assertFalse(block.translation.contains("---"))
+        assertFalse(block.translation.contains("перевод"))
+    }
+
+    @Test
+    fun numericOnlyChunkIsCopiedWithoutNmt() = runBlocking {
+        val translator = FakeTranslator()
+        val block = BlockTranslator(translator).translate(
+            0,
+            "Բարեւ:\n12345",
+            90,
+            bbox,
+            Language.RU,
+        )
+        assertEquals("RU:Բարեւ:\n12345", block.translation)
+        assertEquals(1, translator.calls)
+    }
+
+    @Test
+    fun numericOnlyChunkInProtectedBlockIsCopiedWithoutNmt() = runBlocking {
+        val translator = FakeTranslator()
+        val block = BlockTranslator(translator).translate(
+            0,
+            "Կաթ 850 դրամ։\n12345",
+            70,
+            bbox,
+            Language.RU,
+            receiptContext = true,
+        )
+        assertEquals(BlockStrategy.PROTECT_AND_NMT, block.strategy)
+        assertEquals(1, translator.calls)
+        assertTrue(block.translation.contains("850"))
+        assertTrue(block.translation.contains("12345"))
+        assertFalse(block.translation.contains("[["))
     }
 
     @Test

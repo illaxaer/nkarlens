@@ -44,6 +44,42 @@ class ProtectedTextTest {
     }
 
     @Test
+    fun restoreAcceptsSingleBracketPlaceholder() {
+        val protected = ProtectedText.protect(
+            "Կաթ 850",
+            listOf(TextSpan(4, 7)),
+        )
+        assertEquals(
+            "Milk 850",
+            ProtectedText.restore("Milk [0]", protected.replacements),
+        )
+    }
+
+    @Test
+    fun restoreAcceptsUnclosedOpeningBracket() {
+        val protected = ProtectedText.protect(
+            "Կաթ 850",
+            listOf(TextSpan(4, 7)),
+        )
+        assertEquals(
+            "Milk 850",
+            ProtectedText.restore("Milk [[0]", protected.replacements),
+        )
+    }
+
+    @Test
+    fun restoreAcceptsExtraClosingBracket() {
+        val protected = ProtectedText.protect(
+            "Կաթ 850",
+            listOf(TextSpan(4, 7)),
+        )
+        assertEquals(
+            "Milk 850",
+            ProtectedText.restore("Milk [0]]", protected.replacements),
+        )
+    }
+
+    @Test
     fun protectMergesOverlappingSpans() {
         val protected = ProtectedText.protect(
             "19/10/2026 16:56:41",

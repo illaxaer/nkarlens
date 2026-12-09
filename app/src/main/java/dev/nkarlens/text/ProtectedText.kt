@@ -30,9 +30,13 @@ data class ProtectedText(
         fun restore(translated: String, replacements: List<Pair<String, String>>): String? {
             if (replacements.isEmpty()) return translated.trim()
 
+            val known = replacements.mapTo(HashSet()) { it.first }
             var result = translated.replace(
-                Regex("\\[\\[\\s*(\\d+)\\s*]]"),
-            ) { "[[${it.groupValues[1]}]]" }
+                Regex("\\[{1,2}\\s*(\\d+)\\s*]{1,2}"),
+            ) {
+                val placeholder = "[[${it.groupValues[1]}]]"
+                if (placeholder in known) placeholder else it.value
+            }
             for ((placeholder, original) in replacements) {
                 if (!result.contains(placeholder)) return null
                 result = result.replace(placeholder, original)

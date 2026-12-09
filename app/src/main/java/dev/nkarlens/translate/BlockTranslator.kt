@@ -1,6 +1,7 @@
 package dev.nkarlens.translate
 
 import dev.nkarlens.common.AppLog
+import dev.nkarlens.domain.ArmenianTextFilter
 import dev.nkarlens.domain.BlockStrategy
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.TranslatedBlock
@@ -165,6 +166,12 @@ class BlockTranslator(
         for (chunk in chunks) {
             currentCoroutineContext().ensureActive()
             val singleLine = TextNormalizer.toSingleLine(chunk)
+            if (!ArmenianTextFilter.hasArmenian(singleLine)) {
+                translated += singleLine
+                originals += chunk
+                onProgress?.invoke(renderChunks(translated, originals, lineBreaks))
+                continue
+            }
             val protected = ProtectedText.protect(singleLine, parser.findProtectedSpans(singleLine))
             val chunkConf = confidenceForChunk(chunk, lineConfidences, confidence)
             val beam = selectBeam(
@@ -194,7 +201,7 @@ class BlockTranslator(
             if (restored != null) {
                 translated += restored
             } else {
-                translated += "$singleLine\n---\n$nmt"
+                translated += singleLine
                 restoreFailed = true
             }
             originals += chunk
@@ -223,6 +230,12 @@ class BlockTranslator(
         for (chunk in chunks) {
             currentCoroutineContext().ensureActive()
             val singleLine = TextNormalizer.toSingleLine(chunk)
+            if (!ArmenianTextFilter.hasArmenian(singleLine)) {
+                translated += singleLine
+                originals += chunk
+                onProgress?.invoke(renderChunks(translated, originals, lineBreaks))
+                continue
+            }
             val chunkConf = confidenceForChunk(chunk, lineConfidences, confidence)
             val beam = selectBeam(
                 chunk,
@@ -375,7 +388,7 @@ class BlockTranslator(
         const val NOTE_RECEIPT_PARTIAL = "Поля чека распознаны частично."
         const val NOTE_TRANSLATION_UNAVAILABLE = "Модель перевода не найдена."
         const val NOTE_TRANSLATION_FAILED = "Не удалось перевести текст."
-        const val NOTE_RESTORE_FAILED = "Не удалось сохранить числа; показан оригинал и перевод."
+        const val NOTE_RESTORE_FAILED = "Не удалось сохранить числа; показан оригинал."
 
         /** Uppercase and lowercase Armenian letters (U+0531..U+0586). */
         private val ARMENIAN_LETTERS = 'Ա'..'ֆ'
