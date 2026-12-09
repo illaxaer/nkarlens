@@ -203,6 +203,41 @@ class BlockTranslatorTest {
     }
 
     @Test
+    fun sameBeamChunksUseOneBatchCall() = runBlocking {
+        val translator = BatchRecordingTranslator()
+        val block = BlockTranslator(translator).translate(
+            0,
+            "Ա. Բ. Գ.",
+            90,
+            bbox,
+            Language.RU,
+        )
+        assertEquals("RU:Ա. RU:Բ. RU:Գ.", block.translation)
+        assertEquals(1, translator.batches.size)
+        assertEquals(3, translator.batches[0].size)
+    }
+
+    @Test
+    fun differentBeamsUseSeparateBatchCalls() = runBlocking {
+        val translator = BatchRecordingTranslator()
+        val lines = listOf(
+            BlockTranslator.LineConfidence("Նա գնեց հինգ կիլոգրամ խնձոր:", 95),
+            BlockTranslator.LineConfidence("ԱՊԱՐԱՆՔ", 60),
+        )
+        BlockTranslator(translator, hybridEnabledProvider = { true })
+            .translate(
+                0,
+                "Նա գնեց հինգ կիլոգրամ խնձոր:\nԱՊԱՐԱՆՔ",
+                95,
+                bbox,
+                Language.RU,
+                lineConfidences = lines,
+            )
+        assertEquals(listOf(1, 4), translator.beams)
+        assertEquals(2, translator.batches.size)
+    }
+
+    @Test
     fun bulletListItemsJoinWithNewline() = runBlocking {
         val translator = FakeTranslator()
         val block = BlockTranslator(translator).translate(
@@ -623,6 +658,30 @@ class BlockTranslatorTest {
         assertEquals(8, BlockTranslator.selectBeam("x", 90, override = 8, hybridEnabled = false)) // override wins
     }
 
+    private class BatchRecordingTranslator : Translator {
+        val batches = mutableListOf<List<String>>()
+        val beams = mutableListOf<Int>()
+        override val name = "batch-recording"
+        override fun preload(source: String, target: String) = true
+        override fun translate(text: String, source: String, target: String): String =
+            throw AssertionError("single translate must not be used")
+        override fun translate(text: String, source: String, target: String, beamSize: Int): String =
+            throw AssertionError("single translate must not be used")
+        override fun translateLines(lines: List<String>, source: String, target: String): List<String> =
+            throw AssertionError("batch without beam must not be used")
+        override fun translateLines(
+            lines: List<String>,
+            source: String,
+            target: String,
+            beamSize: Int,
+        ): List<String> {
+            batches += lines
+            beams += beamSize
+            return lines.map { "RU:$it" }
+        }
+        override fun close() {}
+    }
+
     private class RecordingTranslator(private val output: String = "перевод") : Translator {
         val beams = mutableListOf<Int>()
         override val name = "recording"
@@ -633,6 +692,15 @@ class BlockTranslatorTest {
             return output
         }
         override fun translateLines(lines: List<String>, source: String, target: String) = lines.map { output }
+        override fun translateLines(
+            lines: List<String>,
+            source: String,
+            target: String,
+            beamSize: Int,
+        ): List<String> {
+            beams += beamSize
+            return lines.map { output }
+        }
         override fun close() {}
     }
 
@@ -659,35 +727,55 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun cancelBetweenChunksStopsBeforeNextEngineCall() = runBlocking {
+    fun cancelBetweenBatchesStopsBeforeNextEngineCall() = runBlocking {
         val firstStarted = CompletableDeferred<Unit>()
         val gate = CompletableDeferred<Unit>()
-        val calls = mutableListOf<String>()
+        val batches = mutableListOf<List<String>>()
+        val beams = mutableListOf<Int>()
         val translator = object : Translator {
             override val name = "gated"
             override fun preload(source: String, target: String) = true
-            override fun translate(text: String, source: String, target: String) = translate(text, source, target, 0)
-            override fun translate(text: String, source: String, target: String, beamSize: Int): String {
-                calls += text
-                if (calls.size == 1) {
+            override fun translate(text: String, source: String, target: String): String =
+                throw AssertionError("single translate must not be used")
+            override fun translate(text: String, source: String, target: String, beamSize: Int): String =
+                throw AssertionError("single translate must not be used")
+            override fun translateLines(lines: List<String>, source: String, target: String): List<String> =
+                throw AssertionError("batch without beam must not be used")
+            override fun translateLines(
+                lines: List<String>,
+                source: String,
+                target: String,
+                beamSize: Int,
+            ): List<String> {
+                batches += lines
+                beams += beamSize
+                if (batches.size == 1) {
                     firstStarted.complete(Unit)
                     runBlocking { gate.await() }
                 }
-                return "перевод"
+                return lines.map { "перевод" }
             }
-            override fun translateLines(lines: List<String>, source: String, target: String) = lines.map { "перевод" }
             override fun close() {}
         }
         val job = launch(Dispatchers.Default) {
-            BlockTranslator(translator).translate(
-                0, "Առաջին նախադասություն է: Երկրորդ նախադասություն է:", 95, bbox, Language.RU,
+            BlockTranslator(translator, hybridEnabledProvider = { true }).translate(
+                0,
+                "Առաջին նախադասություն է:\nԵրկրորդ նախադասություն է:",
+                95,
+                bbox,
+                Language.RU,
+                lineConfidences = listOf(
+                    BlockTranslator.LineConfidence("Առաջին նախադասություն է:", 95),
+                    BlockTranslator.LineConfidence("Երկրորդ նախադասություն է:", 60),
+                ),
             )
         }
         firstStarted.await()
         job.cancel()
         gate.complete(Unit)
         job.join()
-        assertEquals(1, calls.size)
+        assertEquals(1, batches.size)
+        assertEquals(listOf(2), beams)
     }
 
     @Test

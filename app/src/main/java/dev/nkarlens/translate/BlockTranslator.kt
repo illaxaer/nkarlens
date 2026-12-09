@@ -243,70 +243,15 @@ class BlockTranslator(
         receiptContext: Boolean,
         onProgress: ((String) -> Unit)?,
     ): Outcome {
-        val translated = mutableListOf<String>()
-        val originals = mutableListOf<String>()
-        var restoreFailed = false
-        var minBeam = 0
-        val hybridEnabled = hybridEnabledProvider() && target == Language.RU
-        for (chunk in chunks) {
-            currentCoroutineContext().ensureActive()
-            val singleLine = TextNormalizer.toSingleLine(chunk)
-            if (!ArmenianTextFilter.hasArmenian(singleLine)) {
-                translated += singleLine
-                originals += chunk
-                onProgress?.invoke(renderChunks(translated, originals, lineBreaks))
-                continue
-            }
-            if (receiptContext) {
-                val term = Glossary.translateTerm(singleLine, target)
-                if (term != null) {
-                    translated += term
-                    originals += chunk
-                    onProgress?.invoke(renderChunks(translated, originals, lineBreaks))
-                    continue
-                }
-            }
-            val protected = ProtectedText.protect(singleLine, parser.findProtectedSpans(singleLine))
-            val chunkConf = confidenceForChunk(chunk, lineConfidences, confidence)
-            val beam = selectBeam(
-                chunk,
-                chunkConf,
-                beamOverrideProvider(),
-                hybridMinWordsProvider(),
-                hybridConfidenceThresholdProvider(),
-                hybridEnabled,
-            )
-            minBeam = if (minBeam == 0) beam else minOf(minBeam, beam)
-            val nmt = when (val result = translateCached(protected.text, target, beam)) {
-                is TranslationResult.Success -> result.text
-                TranslationResult.Unavailable -> return Outcome(
-                    singleLine,
-                    BlockStrategy.NO_TRANSLATION,
-                    NOTE_TRANSLATION_UNAVAILABLE,
-                )
-                TranslationResult.Failed -> return Outcome(
-                    singleLine,
-                    BlockStrategy.NO_TRANSLATION,
-                    NOTE_TRANSLATION_FAILED,
-                )
-            }
-
-            val restored = ProtectedText.restore(nmt, protected.replacements)
-            if (restored != null) {
-                translated += restored
-            } else {
-                translated += singleLine
-                restoreFailed = true
-            }
-            originals += chunk
-            onProgress?.invoke(renderChunks(translated, originals, lineBreaks))
-        }
-        return Outcome(
-            text = renderChunks(translated, originals, lineBreaks),
-            strategy = BlockStrategy.PROTECT_AND_NMT,
-            note = if (restoreFailed) NOTE_RESTORE_FAILED else null,
-            beamUsed = minBeam,
+        val plans = planChunks(
+            chunks,
+            target,
+            confidence,
+            lineConfidences,
+            receiptContext,
+            protect = true,
         )
+        return executePlans(plans, target, lineBreaks, BlockStrategy.PROTECT_AND_NMT, onProgress)
     }
 
     private suspend fun translatePlain(
@@ -318,25 +263,52 @@ class BlockTranslator(
         receiptContext: Boolean,
         onProgress: ((String) -> Unit)?,
     ): Outcome {
-        val translated = mutableListOf<String>()
-        val originals = mutableListOf<String>()
-        var minBeam = 0
+        val plans = planChunks(
+            chunks,
+            target,
+            confidence,
+            lineConfidences,
+            receiptContext,
+            protect = false,
+        )
+        return executePlans(plans, target, lineBreaks, BlockStrategy.NMT_ONLY, onProgress)
+    }
+
+    private data class ChunkPlan(
+        val chunk: String,
+        val singleLine: String,
+        val beam: Int,
+        val cacheKey: String?,
+        val ready: String? = null,
+        val protected: ProtectedText? = null,
+    )
+
+    /**
+     * First phase of translation: no NMT calls, only decisions. Pass-through and glossary
+     * chunks are resolved here; everything else is grouped later by beam so one batch call
+     * covers all chunks that share the same beam size.
+     */
+    private suspend fun planChunks(
+        chunks: List<String>,
+        target: Language,
+        confidence: Int,
+        lineConfidences: List<LineConfidence>,
+        receiptContext: Boolean,
+        protect: Boolean,
+    ): List<ChunkPlan> {
         val hybridEnabled = hybridEnabledProvider() && target == Language.RU
+        val plans = mutableListOf<ChunkPlan>()
         for (chunk in chunks) {
             currentCoroutineContext().ensureActive()
             val singleLine = TextNormalizer.toSingleLine(chunk)
             if (!ArmenianTextFilter.hasArmenian(singleLine)) {
-                translated += singleLine
-                originals += chunk
-                onProgress?.invoke(renderChunks(translated, originals, lineBreaks))
+                plans += ChunkPlan(chunk, singleLine, 0, null, ready = singleLine)
                 continue
             }
             if (receiptContext) {
                 val term = Glossary.translateTerm(singleLine, target)
                 if (term != null) {
-                    translated += term
-                    originals += chunk
-                    onProgress?.invoke(renderChunks(translated, originals, lineBreaks))
+                    plans += ChunkPlan(chunk, singleLine, 0, null, ready = term)
                     continue
                 }
             }
@@ -349,24 +321,98 @@ class BlockTranslator(
                 hybridConfidenceThresholdProvider(),
                 hybridEnabled,
             )
-            minBeam = if (minBeam == 0) beam else minOf(minBeam, beam)
-            when (val result = translateCached(singleLine, target, beam)) {
-                is TranslationResult.Success -> translated += result.text
-                TranslationResult.Unavailable -> return Outcome(
-                    singleLine,
-                    BlockStrategy.NO_TRANSLATION,
-                    NOTE_TRANSLATION_UNAVAILABLE,
-                )
-                TranslationResult.Failed -> return Outcome(
-                    singleLine,
+            val protected = if (protect) {
+                ProtectedText.protect(singleLine, parser.findProtectedSpans(singleLine))
+            } else {
+                null
+            }
+            val cacheKey = protected?.text ?: singleLine
+            plans += ChunkPlan(
+                chunk = chunk,
+                singleLine = singleLine,
+                beam = beam,
+                cacheKey = cacheKey,
+                ready = cache.get(cacheKey, target, beam),
+                protected = protected,
+            )
+        }
+        return plans
+    }
+
+    /**
+     * Second phase: one [Translator.translateLines] call per beam group, then restore
+     * placeholders and render chunks in their original order. A batch is a throughput
+     * optimization only; each line stays an independent sequence.
+     */
+    private suspend fun executePlans(
+        plans: List<ChunkPlan>,
+        target: Language,
+        lineBreaks: List<Boolean>,
+        strategy: BlockStrategy,
+        onProgress: ((String) -> Unit)?,
+    ): Outcome {
+        val outcomes = arrayOfNulls<String>(plans.size)
+        plans.forEachIndexed { index, plan ->
+            if (plan.ready != null) outcomes[index] = plan.ready
+        }
+        val pending = plans.indices
+            .filter { plans[it].cacheKey != null && outcomes[it] == null }
+            .groupBy { plans[it].beam }
+        var restoreFailed = false
+        for ((beam, indices) in pending) {
+            currentCoroutineContext().ensureActive()
+            val active = translator ?: return Outcome(
+                plans[indices.first()].singleLine,
+                BlockStrategy.NO_TRANSLATION,
+                NOTE_TRANSLATION_UNAVAILABLE,
+            )
+            val inputs = indices.map { sentenceCaseForNmt(plans[it].cacheKey!!) }
+            val outputs = try {
+                active.translateLines(inputs, "hy", target.code, beam)
+            } catch (e: Exception) {
+                return Outcome(
+                    plans[indices.first()].singleLine,
                     BlockStrategy.NO_TRANSLATION,
                     NOTE_TRANSLATION_FAILED,
                 )
             }
-            originals += chunk
-            onProgress?.invoke(renderChunks(translated, originals, lineBreaks))
+            if (outputs.size != indices.size) {
+                return Outcome(
+                    plans[indices.first()].singleLine,
+                    BlockStrategy.NO_TRANSLATION,
+                    NOTE_TRANSLATION_FAILED,
+                )
+            }
+            indices.forEachIndexed { position, index ->
+                val plan = plans[index]
+                val output = outputs[position]
+                cache.put(plan.cacheKey!!, target, output, beam)
+                val protected = plan.protected
+                if (protected == null) {
+                    outcomes[index] = output
+                } else {
+                    val restored = ProtectedText.restore(output, protected.replacements)
+                    if (restored != null) {
+                        outcomes[index] = restored
+                    } else {
+                        outcomes[index] = plan.singleLine
+                        restoreFailed = true
+                    }
+                }
+            }
         }
-        return Outcome(renderChunks(translated, originals, lineBreaks), BlockStrategy.NMT_ONLY, beamUsed = minBeam)
+        val rendered = mutableListOf<String>()
+        val originals = plans.map { it.chunk }
+        for (index in plans.indices) {
+            rendered += outcomes[index] ?: plans[index].singleLine
+            onProgress?.invoke(renderChunks(rendered, originals, lineBreaks))
+        }
+        return Outcome(
+            text = renderChunks(rendered, originals, lineBreaks),
+            strategy = strategy,
+            note = if (restoreFailed) NOTE_RESTORE_FAILED else null,
+            beamUsed = plans.filter { it.cacheKey != null }.minOfOrNull { it.beam } ?: 0,
+        )
     }
 
     /**
