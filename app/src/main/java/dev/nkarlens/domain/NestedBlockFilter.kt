@@ -22,8 +22,20 @@ import dev.nkarlens.ocr.OcrLine
  * Цепочки A⊂B⊂C сливаются в самый внешний. Равные прямоугольники —
  * детерминированно поздний в ранний. Частичное пересечение и одиночные
  * блоки не трогаются.
+ *
+ * Допуск 2026-12-09 (DSC_0036): колонка названий [157,763,645,1624] почти
+ * целиком лежит в числовом блоке [177,729,1251,3382], но левый край на
+ * 20 px левее — строгая вложенность не срабатывала, и названия дублировались.
+ * Почти-вложенность считаем с допуском max(8 px, 2% меньшей стороны
+ * контейнера), чтобы правило не зависело от масштаба фото (2000/960).
+ * Допуск применяется только к заметно меньшему блоку (площадь < 90%
+ * контейнера), иначе соседние колонки схожего размера могли бы слипнуться.
  */
 object NestedBlockFilter {
+
+    private const val TOLERANCE_RATIO = 0.02
+    private const val MIN_TOLERANCE_PX = 8
+    private const val CONTAINED_AREA_RATIO = 0.9
 
     fun filter(blocks: List<OcrBlock>): List<OcrBlock> {
         var current = blocks.toList()
@@ -43,8 +55,8 @@ object NestedBlockFilter {
                 if (i == j) continue
                 val a = blocks[i]
                 val b = blocks[j]
-                val bInA = contains(a.bbox, b.bbox)
-                val aInB = contains(b.bbox, a.bbox)
+                val bInA = contains(a.bbox, b.bbox) || nearContains(a.bbox, b.bbox)
+                val aInB = contains(b.bbox, a.bbox) || nearContains(b.bbox, a.bbox)
                 if (bInA && !aInB) return mergeInto(blocks, containedIndex = j, containerIndex = i)
                 if (aInB && !bInA) return mergeInto(blocks, containedIndex = i, containerIndex = j)
                 if (bInA && aInB) {
@@ -79,4 +91,23 @@ object NestedBlockFilter {
     private fun contains(outer: BoundingBox, inner: BoundingBox): Boolean =
         outer.left <= inner.left && inner.right <= outer.right &&
             outer.top <= inner.top && inner.bottom <= outer.bottom
+
+    /**
+     * Почти-вложенность: меньший блок может выступать за контейнер на
+     * [tolerancePx]. Только для заметно меньшего блока, чтобы не склеить
+     * соседние колонки сопоставимого размера.
+     */
+    private fun nearContains(outer: BoundingBox, inner: BoundingBox): Boolean {
+        if (area(inner) * 100L > area(outer) * (CONTAINED_AREA_RATIO * 100).toLong()) return false
+        val tolerance = tolerancePx(outer)
+        return inner.left >= outer.left - tolerance &&
+            inner.right <= outer.right + tolerance &&
+            inner.top >= outer.top - tolerance &&
+            inner.bottom <= outer.bottom + tolerance
+    }
+
+    private fun tolerancePx(outer: BoundingBox): Int =
+        maxOf(MIN_TOLERANCE_PX, (TOLERANCE_RATIO * minOf(outer.width, outer.height)).toInt())
+
+    private fun area(box: BoundingBox): Long = box.width.toLong() * box.height.toLong()
 }

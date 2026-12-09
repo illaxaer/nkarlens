@@ -273,6 +273,140 @@ class BlockTranslatorTest {
     }
 
     @Test
+    fun receiptExactTermUsesGlossaryWithoutNmt() = runBlocking {
+        val translator = FakeTranslator()
+        val block = BlockTranslator(translator).translate(
+            0,
+            "Թեյ",
+            90,
+            bbox,
+            Language.EN,
+            receiptContext = true,
+        )
+        assertEquals("tea", block.translation)
+        assertEquals(0, translator.calls)
+    }
+
+    @Test
+    fun exactTermGlossaryIsNotUsedOutsideReceiptContext() = runBlocking {
+        val translator = FakeTranslator()
+        val block = BlockTranslator(translator).translate(
+            0,
+            "Թեյ",
+            90,
+            bbox,
+            Language.RU,
+        )
+        assertEquals("RU:Թեյ", block.translation)
+        assertEquals(1, translator.calls)
+    }
+
+    private fun ocrLine(text: String, left: Int, top: Int, right: Int, bottom: Int) =
+        OcrLine(text, 90, BoundingBox(left, top, right, bottom))
+
+    @Test
+    fun receiptTableTranslatesTextCellsAndCopiesNumbers() = runBlocking {
+        val translator = FakeTranslator()
+        val lines = listOf(
+            ocrLine("Քանակ Գին Գումար", 300, 100, 900, 140),
+            ocrLine("Սպասարկում 10%", 100, 200, 500, 240),
+            ocrLine("100 3235 3235", 600, 200, 1000, 240),
+            ocrLine("Տավարի քյաբաբ", 100, 300, 500, 340),
+            ocrLine("1,00 2500 2500", 600, 300, 1000, 340),
+            ocrLine("Թեյ", 100, 400, 500, 440),
+            ocrLine("1,00 1500 1500", 600, 400, 1000, 440),
+        )
+        val block = BlockTranslator(translator).translate(
+            0,
+            lines.joinToString("\n") { it.text },
+            90,
+            bbox,
+            Language.EN,
+            receiptContext = true,
+            lines = lines,
+        )
+        assertEquals(BlockStrategy.PROTECT_AND_NMT, block.strategy)
+        assertTrue(block.translation.contains("Service 10%"))
+        assertTrue(block.translation.contains("Beef kebab"))
+        assertTrue(block.translation.contains("tea"))
+        assertTrue(block.translation.contains("100 3235 3235"))
+        assertTrue(block.translation.contains("1,00 2500 2500"))
+        assertTrue(block.translation.contains("1,00 1500 1500"))
+        assertEquals(0, translator.calls)
+        assertFalse(block.translation.contains("[["))
+    }
+
+    @Test
+    fun tableCellWithoutGlossaryFallsBackToNmt() = runBlocking {
+        val translator = FakeTranslator()
+        val lines = listOf(
+            ocrLine("Սթեյք զարմանալի", 100, 100, 500, 140),
+            ocrLine("1 1000 1000", 600, 100, 1000, 140),
+            ocrLine("Տավարի քյաբաբ", 100, 200, 500, 240),
+            ocrLine("1 2000 2000", 600, 200, 1000, 240),
+            ocrLine("Թեյ", 100, 300, 500, 340),
+            ocrLine("1 1500 1500", 600, 300, 1000, 340),
+        )
+        val block = BlockTranslator(translator).translate(
+            0,
+            lines.joinToString("\n") { it.text },
+            90,
+            bbox,
+            Language.RU,
+            receiptContext = true,
+            lines = lines,
+        )
+        assertEquals(1, translator.calls)
+        assertTrue(block.translation.contains("RU:Սթեյք զարմանալի"))
+        assertTrue(block.translation.contains("1 1000 1000"))
+    }
+
+    @Test
+    fun paragraphWithoutNumericCellsUsesSentenceNmt() = runBlocking {
+        val translator = FakeTranslator()
+        val lines = listOf(
+            ocrLine("Առաջին նախադասություն.", 100, 100, 500, 140),
+            ocrLine("Երկրորդ նախադասություն.", 100, 200, 500, 240),
+            ocrLine("Երրորդ նախադասություն.", 100, 300, 500, 340),
+        )
+        val block = BlockTranslator(translator).translate(
+            0,
+            lines.joinToString("\n") { it.text },
+            90,
+            bbox,
+            Language.RU,
+            receiptContext = true,
+            lines = lines,
+        )
+        assertTrue(translator.calls > 0)
+        assertTrue(block.translation.contains("RU:"))
+    }
+
+    @Test
+    fun wrappedTableItemJoinsCellsAndKeepsNumbers() = runBlocking {
+        val translator = FakeTranslator()
+        val lines = listOf(
+            ocrLine("Հալապենյոյով և", 166, 968, 556, 1061),
+            ocrLine("պանրով կրոկետներ", 161, 1012, 633, 1115),
+            ocrLine("1,00 3 235 3 235", 709, 990, 1236, 1084),
+            ocrLine("Տավարի քյաբաբ", 161, 1200, 500, 1290),
+            ocrLine("1,00 2 500 2 500", 709, 1210, 1236, 1300),
+        )
+        val block = BlockTranslator(translator).translate(
+            0,
+            lines.joinToString("\n") { it.text },
+            90,
+            bbox,
+            Language.EN,
+            receiptContext = true,
+            lines = lines,
+        )
+        assertTrue(block.translation, block.translation.contains("Jalapeno and cheese croquettes"))
+        assertTrue(block.translation, block.translation.contains("1,00 3 235 3 235"))
+        assertEquals(0, translator.calls)
+    }
+
+    @Test
     fun englishTargetIsLocalized() = runBlocking {
         val block = BlockTranslator(FakeTranslator()).translate(
             0,

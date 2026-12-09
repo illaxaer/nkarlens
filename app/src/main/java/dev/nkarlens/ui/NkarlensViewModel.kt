@@ -494,6 +494,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                                         lineConfidences = blockMembership[input.id]?.map {
                                             BlockTranslator.LineConfidence(TextNormalizer.normalize(it.text).trim(), it.confidence)
                                         } ?: emptyList(),
+                                        lines = blockMembership[input.id].orEmpty(),
                                         onProgress = { partial ->
                                             progressScope.launch(Dispatchers.Main) {
                                                 update {
@@ -1059,6 +1060,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         lineConfidences = blockMembership[input.id]?.map {
                             BlockTranslator.LineConfidence(TextNormalizer.normalize(it.text).trim(), it.confidence)
                         } ?: emptyList(),
+                        lines = blockMembership[input.id].orEmpty(),
                         onProgress = { partial ->
                             progressScope.launch(Dispatchers.Main) {
                                 update {
@@ -1798,6 +1800,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                             target = target,
                             receiptContext = currentReceiptContext,
                             lineConfidences = lines,
+                            lines = blockMembership[input.id].orEmpty(),
                             onProgress = { partial ->
                                 progressScope.launch(Dispatchers.Main) {
                                     update {
@@ -1880,6 +1883,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     lineConfidences = blockMembership[input.id]?.map {
                         BlockTranslator.LineConfidence(TextNormalizer.normalize(it.text).trim(), it.confidence)
                     } ?: emptyList(),
+                    lines = blockMembership[input.id].orEmpty(),
                 )
             }
             lastTranslateMs = System.currentTimeMillis() - started

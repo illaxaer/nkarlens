@@ -1,5 +1,6 @@
 package dev.nkarlens.text
 
+import dev.nkarlens.domain.ArmenianTextFilter
 import dev.nkarlens.domain.Language
 
 /**
@@ -138,6 +139,31 @@ object Glossary {
         Entry("տոմս", "билет", "ticket"),
         Entry("թանկ", "дорого", "expensive"),
         Entry("էժան", "дешево", "cheap"),
+
+        // Menu items and table headers from real restaurant receipts (DSC_0036)
+        Entry("Հալապենյոյով և պանրով կրոկետներ", "Крокеты с халапеньо и сыром", "Jalapeno and cheese croquettes"),
+        Entry("Տավարի միս թայերեն ձևով", "Говядина по-тайски", "Thai-style beef"),
+        Entry("Տավարի քյաբաբ", "Кябаб из говядины", "Beef kebab"),
+        Entry("Բիֆսթեյք 4 պանիր", "Бифштекс 4 сыра", "Beefsteak with 4 cheeses"),
+        Entry("Հատապտղային մորս", "Ягодный морс", "Berry mors"),
+        Entry("Աղցան Կապրեզե", "Салат Капрезе", "Caprese salad"),
+        Entry("Թոմ Յամ", "Том Ям", "Tom Yam"),
+        Entry("Սպասարկում", "Обслуживание", "Service"),
+        Entry("Անվանումը", "Наименование", "Name"),
+        Entry("Վերջնահաշիվ", "Итого", "Total"),
+        Entry("Բիֆսթեյք", "Бифштекс", "Beefsteak"),
+        Entry("Եգերմեյստեր", "Егермейстер", "Jagermeister"),
+        Entry("Մոխիտո", "Мохито", "Mojito"),
+        Entry("Սթեյք", "Стейк", "Steak"),
+        Entry("բուսական", "растительный", "vegetable"),
+        Entry("Աղցան", "Салат", "Salad"),
+        Entry("Կապրեզե", "Капрезе", "Caprese"),
+        Entry("Հատապտղային", "ягодный", "berry"),
+        Entry("մորս", "морс", "mors"),
+        Entry("քյաբաբ", "кябаб", "kebab"),
+        Entry("կրոկետներ", "крокеты", "croquettes"),
+        Entry("Հալապենյո", "Халапеньо", "Jalapeno"),
+        Entry("մլ", "мл", "ml"),
     ).distinctBy { it.hy.lowercase() }
         .sortedByDescending { it.hy.length }
 
@@ -161,8 +187,23 @@ object Glossary {
     }
 
     fun translateTerm(term: String, language: Language): String? {
-        val entry = entries.firstOrNull { it.hy.equals(term.trim(), ignoreCase = true) } ?: return null
+        val canonical = canonicalSpelling(term)
+        val entry = entries.firstOrNull { canonicalSpelling(it.hy) == canonical } ?: return null
         return if (language == Language.RU) entry.ru else entry.en
+    }
+
+    /**
+     * Translates one line only if the glossary covers all Armenian words in it;
+     * digits, Latin brands and punctuation are left as-is. Returns null when the
+     * line has no Armenian or still contains Armenian after replacement, so the
+     * caller can fall back to NMT instead of producing a half-translated line.
+     */
+    fun translateLine(line: String, language: Language): String? {
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || !ArmenianTextFilter.hasArmenian(trimmed)) return null
+        translateTerm(trimmed, language)?.let { return it }
+        val translated = translatePhrase(trimmed, language)
+        return translated.takeIf { !ArmenianTextFilter.hasArmenian(it) }
     }
 
     /**
@@ -173,7 +214,7 @@ object Glossary {
         var result = phrase
         for (entry in entries) {
             val pattern = Regex(
-                "(?<![\\p{L}])${Regex.escape(entry.hy)}(?![\\p{L}])",
+                "(?<![\\p{L}])${spellingPattern(entry.hy)}(?![\\p{L}])",
                 RegexOption.IGNORE_CASE,
             )
             val replacement = if (language == Language.RU) entry.ru else entry.en
@@ -181,6 +222,40 @@ object Glossary {
         }
         return result
     }
+
+    /**
+     * Unicode NFKC decomposes the Armenian ligature `և` (U+0587) into `եւ`
+     * (U+0565 U+0582), so OCR text reaches the glossary in a different spelling
+     * than the entries. Both spellings must match each other.
+     */
+    private fun canonicalSpelling(text: String): String =
+        text.trim().replace(LIGATURE_EV, LETTERS_EV).lowercase()
+
+    private fun spellingPattern(text: String): String {
+        val builder = StringBuilder(text.length + 8)
+        var index = 0
+        while (index < text.length) {
+            when {
+                text.startsWith(LETTERS_EV, index) -> {
+                    builder.append(EV_PATTERN)
+                    index += 2
+                }
+                text[index] == '\u0587' -> {
+                    builder.append(EV_PATTERN)
+                    index += 1
+                }
+                else -> {
+                    builder.append(Regex.escape(text[index].toString()))
+                    index += 1
+                }
+            }
+        }
+        return builder.toString()
+    }
+
+    private const val LIGATURE_EV = "\u0587"
+    private const val LETTERS_EV = "\u0565\u0582"
+    private const val EV_PATTERN = "(?:\u0587|\u0565\u0582)"
 
     fun localizeCurrency(currency: String, language: Language): String = when (currency.trim()) {
         "դրամ", "֏" -> if (language == Language.RU) "драм" else "drams"

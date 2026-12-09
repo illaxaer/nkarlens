@@ -2,6 +2,7 @@ package dev.nkarlens.text
 
 import dev.nkarlens.domain.Language
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class GlossaryTest {
@@ -79,5 +80,61 @@ class GlossaryTest {
             "Адрес: Վաղարշյան",
             Glossary.translatePhrase("Հասցե: Վաղարշյան", Language.RU),
         )
+    }
+
+    @Test
+    fun menuLineTranslatesAsWholeEntity() {
+        assertEquals("Berry mors", Glossary.translateLine("Հատապտղային մորս", Language.EN))
+        assertEquals("Ягодный морс", Glossary.translateLine("Հատապտղային մորս", Language.RU))
+        assertEquals("Beef kebab", Glossary.translateLine("Տավարի քյաբաբ", Language.EN))
+    }
+
+    @Test
+    fun menuLineComposesKnownWordsAndKeepsNumbers() {
+        assertEquals("Mojito 35 ml", Glossary.translateLine("Մոխիտո 35 մլ", Language.EN))
+        assertEquals("Мохито 35 мл", Glossary.translateLine("Մոխիտո 35 мл", Language.RU))
+        assertEquals("Steak NX vegetable", Glossary.translateLine("Սթեյք NX բուսական", Language.EN))
+        assertEquals("Service 10%", Glossary.translateLine("Սպասարկում 10%", Language.EN))
+    }
+
+    @Test
+    fun matchesLigatureAndTwoLetterConjunction() {
+        assertEquals(
+            "Jalapeno and cheese croquettes",
+            Glossary.translateLine("Հալապենյոյով եւ պանրով կրոկետներ", Language.EN),
+        )
+        assertEquals(
+            "Крокеты с халапеньо и сыром",
+            Glossary.translateLine("Հալապենյոյով և պանրով կրոկետներ", Language.RU),
+        )
+    }
+
+    @Test
+    fun exactMenuPhraseWinsOverComposition() {
+        assertEquals(
+            "Beefsteak with 4 cheeses",
+            Glossary.translateLine("Բիֆսթեյք 4 պանիր", Language.EN),
+        )
+        assertEquals(
+            "Бифштекс 4 сыра",
+            Glossary.translateLine("Բիֆսթեյք 4 պանիր", Language.RU),
+        )
+    }
+
+    @Test
+    fun lineWithUnknownArmenianWordIsNotTranslated() {
+        assertNull(Glossary.translateLine("Սթեյք զարմանալի", Language.EN))
+    }
+
+    @Test
+    fun lineWithoutArmenianIsNotTranslated() {
+        assertNull(Glossary.translateLine("12345 Heets Amber", Language.EN))
+        assertNull(Glossary.translateLine("", Language.EN))
+    }
+
+    @Test
+    fun tableLabelsAreTranslatedFromMenuGlossary() {
+        assertEquals("Name", Glossary.translateLine("Անվանումը", Language.EN))
+        assertEquals("Total", Glossary.translateLine("Վերջնահաշիվ", Language.EN))
     }
 }

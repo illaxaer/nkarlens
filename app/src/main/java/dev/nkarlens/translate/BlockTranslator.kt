@@ -6,9 +6,11 @@ import dev.nkarlens.domain.BlockStrategy
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.ocr.BoundingBox
+import dev.nkarlens.ocr.OcrLine
 import dev.nkarlens.spell.SafeNormalizer
 import dev.nkarlens.text.ArmenianCase
 import dev.nkarlens.text.ArmenianTransliterator
+import dev.nkarlens.text.Glossary
 import dev.nkarlens.text.ParseStrategy
 import dev.nkarlens.text.ProtectedText
 import dev.nkarlens.text.ReceiptParser
@@ -59,6 +61,7 @@ class BlockTranslator(
         receiptContext: Boolean = false,
         isProperNoun: Boolean = false,
         lineConfidences: List<LineConfidence> = emptyList(),
+        lines: List<OcrLine> = emptyList(),
         onProgress: ((String) -> Unit)? = null,
     ): TranslatedBlock {
         val normalized = TextNormalizer.normalize(text)
@@ -114,17 +117,26 @@ class BlockTranslator(
         }
 
         val parse = parser.parse(input, receiptContext)
+        val tableOutcome = if (receiptContext && lines.isNotEmpty()) {
+            translateTable(lines, target, confidence, lineConfidences, onProgress)
+        } else {
+            null
+        }
         val detailed = SentenceSplitter.splitDetailed(input)
         val chunks = detailed.map { it.text }.ifEmpty { listOf(input) }
         val lineBreaks = if (detailed.isEmpty()) listOf(false) else detailed.map { it.lineBreak }
-        val outcome = when (parse.strategy) {
+        val outcome = tableOutcome ?: when (parse.strategy) {
             ParseStrategy.PARSER_ONLY -> Outcome(
                 text = ReceiptRenderer.render(parse, target),
                 strategy = BlockStrategy.PARSER_ONLY,
             )
 
-            ParseStrategy.PROTECT_AND_NMT -> translateProtected(chunks, target, confidence, lineBreaks, lineConfidences, onProgress)
-            ParseStrategy.NMT_ONLY -> translatePlain(chunks, target, confidence, lineBreaks, lineConfidences, onProgress)
+            ParseStrategy.PROTECT_AND_NMT -> translateProtected(
+                chunks, target, confidence, lineBreaks, lineConfidences, receiptContext, onProgress,
+            )
+            ParseStrategy.NMT_ONLY -> translatePlain(
+                chunks, target, confidence, lineBreaks, lineConfidences, receiptContext, onProgress,
+            )
         }
 
         val note = outcome.note ?: if (
@@ -150,12 +162,85 @@ class BlockTranslator(
         )
     }
 
+    private suspend fun translateTable(
+        lines: List<OcrLine>,
+        target: Language,
+        confidence: Int,
+        lineConfidences: List<LineConfidence>,
+        onProgress: ((String) -> Unit)?,
+    ): Outcome? {
+        val rows = ReceiptTableLayout.detect(lines) ?: return null
+        val translatedRows = mutableListOf<String>()
+        var restoreFailed = false
+        var minBeam = 0
+        val hybridEnabled = hybridEnabledProvider() && target == Language.RU
+        for (row in rows) {
+            currentCoroutineContext().ensureActive()
+            val rendered = mutableListOf<String>()
+            for (cell in ReceiptTableLayout.cells(row)) {
+                val singleLine = TextNormalizer.toSingleLine(cell.text)
+                if (!cell.translatable || !ArmenianTextFilter.hasArmenian(singleLine)) {
+                    rendered += singleLine
+                    continue
+                }
+                val glossary = Glossary.translateLine(singleLine, target)
+                if (glossary != null) {
+                    rendered += glossary
+                    continue
+                }
+                val chunkConf = confidenceForChunk(singleLine, lineConfidences, confidence)
+                val beam = selectBeam(
+                    singleLine,
+                    chunkConf,
+                    beamOverrideProvider(),
+                    hybridMinWordsProvider(),
+                    hybridConfidenceThresholdProvider(),
+                    hybridEnabled,
+                )
+                minBeam = if (minBeam == 0) beam else minOf(minBeam, beam)
+                val protected = ProtectedText.protect(
+                    singleLine,
+                    parser.findProtectedSpans(singleLine),
+                )
+                val nmt = when (val result = translateCached(protected.text, target, beam)) {
+                    is TranslationResult.Success -> result.text
+                    TranslationResult.Unavailable -> return Outcome(
+                        lines.joinToString("\n") { it.text },
+                        BlockStrategy.NO_TRANSLATION,
+                        NOTE_TRANSLATION_UNAVAILABLE,
+                    )
+                    TranslationResult.Failed -> return Outcome(
+                        lines.joinToString("\n") { it.text },
+                        BlockStrategy.NO_TRANSLATION,
+                        NOTE_TRANSLATION_FAILED,
+                    )
+                }
+                val restored = ProtectedText.restore(nmt, protected.replacements)
+                if (restored != null) {
+                    rendered += restored
+                } else {
+                    rendered += singleLine
+                    restoreFailed = true
+                }
+            }
+            translatedRows += rendered.joinToString("  ")
+            onProgress?.invoke(translatedRows.joinToString("\n"))
+        }
+        return Outcome(
+            text = translatedRows.joinToString("\n"),
+            strategy = BlockStrategy.PROTECT_AND_NMT,
+            note = if (restoreFailed) NOTE_RESTORE_FAILED else null,
+            beamUsed = minBeam,
+        )
+    }
+
     private suspend fun translateProtected(
         chunks: List<String>,
         target: Language,
         confidence: Int,
         lineBreaks: List<Boolean>,
         lineConfidences: List<LineConfidence>,
+        receiptContext: Boolean,
         onProgress: ((String) -> Unit)?,
     ): Outcome {
         val translated = mutableListOf<String>()
@@ -171,6 +256,15 @@ class BlockTranslator(
                 originals += chunk
                 onProgress?.invoke(renderChunks(translated, originals, lineBreaks))
                 continue
+            }
+            if (receiptContext) {
+                val term = Glossary.translateTerm(singleLine, target)
+                if (term != null) {
+                    translated += term
+                    originals += chunk
+                    onProgress?.invoke(renderChunks(translated, originals, lineBreaks))
+                    continue
+                }
             }
             val protected = ProtectedText.protect(singleLine, parser.findProtectedSpans(singleLine))
             val chunkConf = confidenceForChunk(chunk, lineConfidences, confidence)
@@ -221,6 +315,7 @@ class BlockTranslator(
         confidence: Int,
         lineBreaks: List<Boolean>,
         lineConfidences: List<LineConfidence>,
+        receiptContext: Boolean,
         onProgress: ((String) -> Unit)?,
     ): Outcome {
         val translated = mutableListOf<String>()
@@ -235,6 +330,15 @@ class BlockTranslator(
                 originals += chunk
                 onProgress?.invoke(renderChunks(translated, originals, lineBreaks))
                 continue
+            }
+            if (receiptContext) {
+                val term = Glossary.translateTerm(singleLine, target)
+                if (term != null) {
+                    translated += term
+                    originals += chunk
+                    onProgress?.invoke(renderChunks(translated, originals, lineBreaks))
+                    continue
+                }
             }
             val chunkConf = confidenceForChunk(chunk, lineConfidences, confidence)
             val beam = selectBeam(

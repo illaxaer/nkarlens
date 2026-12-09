@@ -103,6 +103,60 @@ class NestedBlockFilterTest {
     }
 
     @Test
+    fun `near-contained item column merges into numeric table at receipt scale`() {
+        // DSC_0036, photo long side 2000: numeric columns form block
+        // [177,729,1251,3382], item names [157,763,645,1624]. Left edge is
+        // 20 px outside — almost contained, must merge instead of duplicating.
+        val numeric = OcrBlock.fromLines(
+            listOf(line("Քանակ Գին Գումար", 177, 729, 1251, 3382))
+        )
+        val items = OcrBlock.fromLines(
+            listOf(line("Անվանումը", 157, 763, 645, 1624))
+        )
+
+        val result = NestedBlockFilter.filter(listOf(numeric, items))
+
+        assertEquals(1, result.size)
+        assertEquals(
+            setOf("Քանակ Գին Գումար", "Անվանումը"),
+            result[0].lines.map { it.text }.toSet()
+        )
+    }
+
+    @Test
+    fun `near-containment tolerance scales with photo size`() {
+        // Same block pair at long side 960 (половина координат): left offset
+        // 10 px must still merge, иначе на телефоне с другим масштабом
+        // колонка снова дублируется.
+        val numeric = OcrBlock.fromLines(
+            listOf(line("Քանակ Գին Գումար", 88, 364, 625, 1691))
+        )
+        val items = OcrBlock.fromLines(
+            listOf(line("Անվանումը", 78, 381, 322, 812))
+        )
+
+        val result = NestedBlockFilter.filter(listOf(numeric, items))
+
+        assertEquals(1, result.size)
+    }
+
+    @Test
+    fun `block outside tolerance is not merged`() {
+        // Сдвиг 40 px при масштабе 2000 — уже заметно больше допуска
+        // (~21 px): это отдельная колонка, а не почти-вложенный обрезок.
+        val numeric = OcrBlock.fromLines(
+            listOf(line("Քանակ Գին Գումար", 177, 729, 1251, 3382))
+        )
+        val shifted = OcrBlock.fromLines(
+            listOf(line("Անվանումը", 137, 763, 645, 1624))
+        )
+
+        val result = NestedBlockFilter.filter(listOf(numeric, shifted))
+
+        assertEquals(2, result.size)
+    }
+
+    @Test
     fun `chain containment merges into outermost block`() {
         val outer = OcrBlock.fromLines(listOf(line("արտաքին", 0, 0, 1000, 1000)))
         val middle = OcrBlock.fromLines(listOf(line("միջին", 100, 100, 900, 900)))
