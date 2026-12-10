@@ -67,13 +67,18 @@ jstring toJString(JNIEnv* env, const std::string& value) {
     return env->NewStringUTF(value.c_str());
 }
 
-std::string translateText(Handle& handle, const std::string& text, int beam_size_override = 0) {
+struct PreparedInput {
     std::vector<std::string> tokens;
-    auto status = handle.source.Encode(text, &tokens);
+    size_t rawTokenCount = 0;
+};
+
+PreparedInput prepareInput(Handle& handle, const std::string& text) {
+    PreparedInput input;
+    auto status = handle.source.Encode(text, &input.tokens);
     if (!status.ok()) {
         throw std::runtime_error("SentencePiece source encode failed: " + status.ToString());
     }
-    const size_t sourceTokenCount = tokens.size();
+    input.rawTokenCount = input.tokens.size();
 
     // Per-pack source-token cap (decode.txt max_source_tokens). When set, truncate
     // the RAW encoded tokens BEFORE appending the source tag and </s>, so the
@@ -81,17 +86,23 @@ std::string translateText(Handle& handle, const std::string& text, int beam_size
     // nllb_corpus.py:60-61: spm.encode(text)[:400] then [SRC_TAG] + toks + ["</s>"]).
     // Budget = exactly max_source_tokens raw source tokens; tag+eos are additional.
     if (handle.max_source_tokens > 0 &&
-        static_cast<int>(tokens.size()) > handle.max_source_tokens) {
-        tokens.resize(static_cast<size_t>(handle.max_source_tokens));
+        static_cast<int>(input.tokens.size()) > handle.max_source_tokens) {
+        input.tokens.resize(static_cast<size_t>(handle.max_source_tokens));
     }
 
     if (handle.nllb_mode) {
-        tokens.insert(tokens.begin(), handle.source_tag);
+        input.tokens.insert(input.tokens.begin(), handle.source_tag);
     }
     if (handle.append_source_eos) {
-        tokens.emplace_back("</s>");
+        input.tokens.emplace_back("</s>");
     }
+    return input;
+}
 
+ctranslate2::TranslationOptions makeOptions(
+    Handle& handle,
+    int beam_size_override,
+    size_t source_token_count) {
     ctranslate2::TranslationOptions options;
     int effective_beam = handle.beam_size;
     if (beam_size_override > 0) {
@@ -108,36 +119,68 @@ std::string translateText(Handle& handle, const std::string& text, int beam_size
         options.max_decoding_length = static_cast<int>(
             std::min<size_t>(
                 static_cast<size_t>(handle.max_decoding_length),
-                sourceTokenCount + 64));
+                source_token_count + 64));
     }
     // Repetition caps: garbage OCR lines otherwise produce long runaway tails
     // (device 2026-11-21: "CHRISTOPHER:" x6). Verified content-neutral on the
     // golden corpus (docs/research/2026-11-21-en-translation-spike.md).
     options.repetition_penalty = handle.repetition_penalty;
     options.no_repeat_ngram_size = handle.no_repeat_ngram_size;
+    return options;
+}
 
-    std::vector<std::vector<std::string>> batch;
-    batch.emplace_back(std::move(tokens));
-    std::vector<std::vector<std::string>> targetPrefix;
-    if (handle.nllb_mode) {
-        targetPrefix.emplace_back(1, handle.target_tag);
-    }
-
-    auto results = handle.translator->translate_batch(batch, targetPrefix, options);
-    if (results.empty()) {
-        throw std::runtime_error("CTranslate2 returned no translation result");
-    }
-
-    std::vector<std::string> outputTokens = results.front().output();
+std::string decodeOutput(Handle& handle, std::vector<std::string> outputTokens) {
     if (handle.nllb_mode && !outputTokens.empty() && outputTokens.front() == handle.target_tag) {
         outputTokens.erase(outputTokens.begin());
     }
     std::string output;
-    status = handle.target.Decode(outputTokens, &output);
+    auto status = handle.target.Decode(outputTokens, &output);
     if (!status.ok()) {
         throw std::runtime_error("SentencePiece target decode failed: " + status.ToString());
     }
     return output;
+}
+
+std::vector<std::string> translateTexts(
+    Handle& handle,
+    const std::vector<std::string>& texts,
+    int beam_size_override = 0) {
+    std::vector<std::vector<std::string>> batch;
+    batch.reserve(texts.size());
+    size_t maxSourceTokenCount = 0;
+    for (const auto& text : texts) {
+        PreparedInput input = prepareInput(handle, text);
+        maxSourceTokenCount = std::max(maxSourceTokenCount, input.rawTokenCount);
+        batch.emplace_back(std::move(input.tokens));
+    }
+    if (batch.empty()) {
+        return {};
+    }
+
+    auto options = makeOptions(handle, beam_size_override, maxSourceTokenCount);
+    std::vector<std::vector<std::string>> targetPrefix;
+    if (handle.nllb_mode) {
+        targetPrefix.resize(batch.size(), std::vector<std::string>{handle.target_tag});
+    }
+
+    auto results = handle.translator->translate_batch(batch, targetPrefix, options);
+    if (results.size() != batch.size()) {
+        throw std::runtime_error("CTranslate2 returned an unexpected number of results");
+    }
+    std::vector<std::string> outputs;
+    outputs.reserve(results.size());
+    for (auto& result : results) {
+        outputs.emplace_back(decodeOutput(handle, result.output()));
+    }
+    return outputs;
+}
+
+std::string translateText(Handle& handle, const std::string& text, int beam_size_override = 0) {
+    std::vector<std::string> outputs = translateTexts(handle, {text}, beam_size_override);
+    if (outputs.empty()) {
+        throw std::runtime_error("CTranslate2 returned no translation result");
+    }
+    return outputs.front();
 }
 
 Handle* asHandle(jlong value) {
@@ -316,13 +359,22 @@ Java_dev_nkarlens_translate_JniNativeBridge_nativeTranslateBatch(
     }
 
     try {
-        std::lock_guard<std::mutex> lock(handle->mutex);
+        std::vector<std::string> inputs;
+        inputs.reserve(static_cast<size_t>(count));
         for (jsize i = 0; i < count; ++i) {
             auto line = reinterpret_cast<jstring>(env->GetObjectArrayElement(lines, i));
-            std::string translated = translateText(*handle, toString(env, line), beam_size);
+            inputs.emplace_back(toString(env, line));
             env->DeleteLocalRef(line);
+        }
 
-            jstring value = toJString(env, translated);
+        std::vector<std::string> translated;
+        {
+            std::lock_guard<std::mutex> lock(handle->mutex);
+            translated = translateTexts(*handle, inputs, beam_size);
+        }
+
+        for (jsize i = 0; i < count; ++i) {
+            jstring value = toJString(env, translated[static_cast<size_t>(i)]);
             if (value == nullptr) {
                 return output;
             }
