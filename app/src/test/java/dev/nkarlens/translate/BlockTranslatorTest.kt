@@ -470,6 +470,36 @@ class BlockTranslatorTest {
     }
 
     @Test
+    fun lowOverlapWrappedTableItemStillJoins() = runBlocking {
+        // DSC_0036: вторая строка переноса «ձևով» перекрывает первую всего
+        // на 34% высоты (24 px из 71), поэтому порог 0.45 её не склеивал
+        // и она уходила отдельной ячейкой «In a way».
+        val translator = FakeTranslator()
+        val lines = listOf(
+            ocrLine("Տավարի միս թայերեն", 178, 1783, 691, 1882),
+            ocrLine("ձևով", 184, 1858, 316, 1929),
+            ocrLine("1,00 2 000 200", 709, 1816, 1250, 1885),
+            ocrLine("Մոխիտո 35 մլ", 200, 2900, 500, 2980),
+            ocrLine("2 850 2 850", 709, 2900, 1236, 2980),
+            ocrLine("Թեյ", 200, 3438, 313, 3519),
+            ocrLine("1 500 1 500", 709, 3450, 1236, 3520),
+        )
+        val block = BlockTranslator(translator).translate(
+            0,
+            lines.joinToString("\n") { it.text },
+            90,
+            bbox,
+            Language.EN,
+            receiptContext = true,
+            lines = lines,
+        )
+        assertTrue(block.translation, block.translation.contains("Thai-style beef"))
+        assertTrue(block.translation, block.translation.contains("1,00 2 000 200"))
+        assertFalse(block.translation, block.translation.contains("In a way"))
+        assertEquals(0, translator.calls)
+    }
+
+    @Test
     fun englishTargetIsLocalized() = runBlocking {
         val block = BlockTranslator(FakeTranslator()).translate(
             0,

@@ -27,7 +27,10 @@ internal data class TableCell(
  */
 internal object ReceiptTableLayout {
 
-    private const val MIN_VERTICAL_OVERLAP_RATIO = 0.45
+    // DSC_0036: вторая строка переноса «ձևով» перекрывает первую на 34%
+    // (24 px из 71). Порог 0.45 разрывал одну позицию меню на две ячейки.
+    // Соседние строки таблицы не перекрываются вовсе, поэтому 0.30 безопасен.
+    private const val MIN_VERTICAL_OVERLAP_RATIO = 0.30
     private const val MIN_ITEM_OVERLAP_RATIO = 0.4
     private const val MAX_LINES_PER_ROW = 8
     private const val MIN_LINES = 4
