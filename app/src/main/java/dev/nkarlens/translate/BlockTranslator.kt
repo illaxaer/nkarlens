@@ -236,7 +236,7 @@ class BlockTranslator(
                     restoreFailed = true
                 }
             }
-            translatedRows += rendered.joinToString("  ")
+            translatedRows += rendered.joinToString(" ")
             onProgress?.invoke(translatedRows.joinToString("\n"))
         }
         return Outcome(

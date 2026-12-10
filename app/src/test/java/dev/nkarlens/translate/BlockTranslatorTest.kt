@@ -400,6 +400,61 @@ class BlockTranslatorTest {
     }
 
     @Test
+    fun mergedRowLineKeepsNumbersOutOfNmt() = runBlocking {
+        val translator = FakeTranslator()
+        val lines = listOf(
+            ocrLine("Քանակ Գին Գումար", 300, 60, 900, 100),
+            ocrLine("Սպասարկում 10% 1,00 3235 3235", 100, 140, 1000, 180),
+            ocrLine("Տավարի քյաբաբ", 100, 220, 500, 260),
+            ocrLine("1,00 2500 2500", 600, 220, 1000, 260),
+            ocrLine("Թեյ", 100, 300, 500, 340),
+            ocrLine("1,00 1500 1500", 600, 300, 1000, 340),
+        )
+        val block = BlockTranslator(translator).translate(
+            0,
+            lines.joinToString("\n") { it.text },
+            90,
+            bbox,
+            Language.EN,
+            receiptContext = true,
+            lines = lines,
+        )
+        assertEquals(BlockStrategy.PROTECT_AND_NMT, block.strategy)
+        assertTrue(block.translation.contains("Service 10% 1,00 3235 3235"))
+        assertTrue(block.translation.contains("Beef kebab 1,00 2500 2500"))
+        assertEquals(0, translator.calls)
+    }
+
+    @Test
+    fun wrappedWordsJoinBeforeNumericSuffix() = runBlocking {
+        val translator = FakeTranslator()
+        val lines = listOf(
+            ocrLine("Քանակ Գին Գումար", 300, 60, 900, 100),
+            ocrLine("Տավարի միս թայերեն 1,00 200 2000", 100, 220, 1000, 260),
+            ocrLine("ձևով", 110, 250, 220, 280),
+            ocrLine("Տավարի քյաբաբ", 100, 300, 500, 340),
+            ocrLine("1,00 2500 2500", 600, 300, 1000, 340),
+            ocrLine("Թեյ", 100, 380, 500, 420),
+            ocrLine("1,00 1500 1500", 600, 380, 1000, 420),
+        )
+        val block = BlockTranslator(translator).translate(
+            0,
+            lines.joinToString("\n") { it.text },
+            90,
+            bbox,
+            Language.EN,
+            receiptContext = true,
+            lines = lines,
+        )
+        assertEquals(BlockStrategy.PROTECT_AND_NMT, block.strategy)
+        assertTrue(
+            "wrapped item stays one phrase: ${block.translation}",
+            block.translation.contains("Thai-style beef 1,00 200 2000"),
+        )
+        assertEquals(0, translator.calls)
+    }
+
+    @Test
     fun tableCellWithoutGlossaryFallsBackToNmt() = runBlocking {
         val translator = FakeTranslator()
         val lines = listOf(

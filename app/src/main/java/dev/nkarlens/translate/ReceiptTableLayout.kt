@@ -89,31 +89,68 @@ internal object ReceiptTableLayout {
             .filter { !ArmenianTextFilter.isArmenianDominant(it.text) }
             .map { TableCell(it.text.trim(), it.bbox.left, translatable = false) }
 
-        val textLines = row
+        val prepared = row
             .filter { ArmenianTextFilter.isArmenianDominant(it.text) }
             .sortedWith(compareBy({ it.bbox.top }, { it.bbox.left }))
+            .map { line ->
+                val (text, suffix) = splitNumericSuffix(line.text)
+                PreparedLine(line, text, suffix)
+            }
 
-        val groups = mutableListOf<MutableList<OcrLine>>()
-        for (line in textLines) {
+        val groups = mutableListOf<MutableList<PreparedLine>>()
+        for (item in prepared) {
             val group = groups.lastOrNull()
             if (group != null &&
-                horizontalOverlapRatio(group.last().bbox, line.bbox) >= MIN_ITEM_OVERLAP_RATIO
+                horizontalOverlapRatio(group.last().line.bbox, item.line.bbox) >=
+                MIN_ITEM_OVERLAP_RATIO
             ) {
-                group += line
+                group += item
             } else {
-                groups += mutableListOf(line)
+                groups += mutableListOf(item)
             }
         }
 
-        val textCells = groups.map { group ->
-            TableCell(
-                text = group.joinToString(" ") { it.text.trim() },
-                left = group.minOf { it.bbox.left },
-                translatable = true,
-            )
+        val textCells = groups.mapNotNull { group ->
+            val text = group.map { it.text }.filter { it.isNotEmpty() }.joinToString(" ")
+            if (text.isEmpty()) {
+                null
+            } else {
+                TableCell(text, group.minOf { it.line.bbox.left }, translatable = true)
+            }
         }
 
-        return (textCells + immutable).sortedBy { it.left }
+        val suffixCells = prepared.mapNotNull { item ->
+            if (item.suffix.isEmpty()) {
+                null
+            } else {
+                TableCell(item.suffix, item.line.bbox.right, translatable = false)
+            }
+        }
+
+        return (textCells + immutable + suffixCells).sortedBy { it.left }
+    }
+
+    private data class PreparedLine(
+        val line: OcrLine,
+        val text: String,
+        val suffix: String,
+    )
+
+    /**
+     * A table row merged by [dev.nkarlens.ocr.paddle.BoxMerger] arrives as one
+     * OCR line: `Սպասարկում 10% 1,00 3235 3235`. The trailing numeric columns
+     * must be copied, not translated, so split them off before NMT. Tokens such
+     * as `250/40g` or `350702Օգր` also contain digits and belong to the
+     * immutable side, while a number inside an item name (`Բիֆսթեյք 4 պանիր`)
+     * is followed by a word and stays in the translatable cell.
+     */
+    private fun splitNumericSuffix(text: String): Pair<String, String> {
+        val tokens = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        var index = tokens.size
+        while (index > 0 && tokens[index - 1].any(Char::isDigit)) index--
+        if (index == tokens.size) return text.trim() to ""
+        return tokens.subList(0, index).joinToString(" ") to
+            tokens.subList(index, tokens.size).joinToString(" ")
     }
 
     private fun verticalOverlapRatio(first: BoundingBox, second: BoundingBox): Double {
