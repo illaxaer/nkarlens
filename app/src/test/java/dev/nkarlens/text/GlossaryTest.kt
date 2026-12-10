@@ -66,6 +66,14 @@ class GlossaryTest {
     }
 
     @Test
+    fun officialHeadingsAreTranslated() {
+        assertEquals("ОБРАЗЕЦ ФОРМЫ", Glossary.translateTerm("ՕՐԻՆԱԿԵԼԻ ՁԵՎ", Language.RU))
+        assertEquals("SAMPLE FORM", Glossary.translateTerm("ՕՐԻՆԱԿԵԼԻ ՁԵՎ", Language.EN))
+        assertEquals("ИНН", Glossary.translateTerm("ՀՎԱՀ", Language.RU))
+        assertEquals("TIN", Glossary.translateTerm("ՀՎԱՀ", Language.EN))
+    }
+
+    @Test
     fun receiptFoodItemsAreTranslated() {
         assertEquals("Предоплата", Glossary.translateTerm("Կանխվճ", Language.RU))
         assertEquals("Пельмени", Glossary.translateTerm("Պելմենի", Language.RU))

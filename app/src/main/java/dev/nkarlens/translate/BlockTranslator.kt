@@ -88,6 +88,19 @@ class BlockTranslator(
             )
         }
 
+        if (normalized.lines().size > 1 &&
+            normalized.lines().none { ArmenianTextFilter.hasArmenianWord(it) }
+        ) {
+            return TranslatedBlock(
+                id = id,
+                originalText = normalized,
+                translation = TextNormalizer.toSingleLine(normalized),
+                confidence = confidence,
+                bbox = bbox,
+                strategy = BlockStrategy.PASS_THROUGH,
+            )
+        }
+
         if (isProperNoun) {
             return TranslatedBlock(
                 id = id,
@@ -179,7 +192,7 @@ class BlockTranslator(
             val rendered = mutableListOf<String>()
             for (cell in ReceiptTableLayout.cells(row)) {
                 val singleLine = TextNormalizer.toSingleLine(cell.text)
-                if (!cell.translatable || !ArmenianTextFilter.hasArmenian(singleLine)) {
+                if (!cell.translatable || !ArmenianTextFilter.isArmenianDominant(singleLine)) {
                     rendered += singleLine
                     continue
                 }
@@ -305,7 +318,7 @@ class BlockTranslator(
                 plans += ChunkPlan(chunk, singleLine, 0, null, ready = singleLine)
                 continue
             }
-            if (receiptContext) {
+            if (receiptContext || isTerminologyLike(singleLine)) {
                 val term = Glossary.translateTerm(singleLine, target)
                 if (term != null) {
                     plans += ChunkPlan(chunk, singleLine, 0, null, ready = term)
@@ -432,6 +445,18 @@ class BlockTranslator(
 
     private fun Char.isLatinLetter(): Boolean =
         isLetter() && code in LATIN_LETTER_START..LATIN_LETTER_END
+
+    /**
+     * Officialese is usually uppercase or multi-word (`ՀՎԱՀ`, `ՕՐԻՆԱԿԵԼԻ ՁԵՎ`).
+     * Receipt context already opts into the glossary; outside receipts we only
+     * trust such terminology-shaped chunks, so conversational words like
+     * `Բարեւ` still go through NMT.
+     */
+    private fun isTerminologyLike(text: String): Boolean {
+        if (text.any(Char::isWhitespace)) return true
+        val letters = text.filter(Char::isLetter)
+        return letters.isNotEmpty() && letters.all(Char::isUpperCase)
+    }
 
     private fun translateCached(text: String, target: Language, beam: Int = 0): TranslationResult {
         cache.get(text, target, beam)?.let { return TranslationResult.Success(it) }

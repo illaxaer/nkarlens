@@ -190,6 +190,45 @@ class LinePostprocessorTest {
     }
 
     @Test
+    fun normalizesDigitHomoglyphsInsideNumericTokens() {
+        val result = process(
+            line("100 2о00 2000"),
+            line("100 2o0 2o0"),
+            line("100 2500 250"),
+        )
+        assertEquals(
+            listOf("100 2000 2000", "100 200 200", "100 2500 250"),
+            result.map { it.text },
+        )
+    }
+
+    @Test
+    fun stripsUnmatchedBracketInsideNumericToken() {
+        val result = process(
+            line("100 2000) 2000"),
+            line("(250) 100"),
+            line("1,00 2500 2500)"),
+        )
+        assertEquals(
+            listOf("100 2000 2000", "(250) 100", "1,00 2500 2500"),
+            result.map { it.text },
+        )
+    }
+
+    @Test
+    fun keepsItemTokensWithLettersUntouched() {
+        val result = process(
+            line("350702Огр 1,00"),
+            line("Mojito 35 мл"),
+            line("2 x Mojito"),
+        )
+        assertEquals(
+            listOf("350702Огр 1,00", "Mojito 35 мл", "2 x Mojito"),
+            result.map { it.text },
+        )
+    }
+
+    @Test
     fun emptyInputStaysEmpty() {
         assertTrue(process().isEmpty())
     }

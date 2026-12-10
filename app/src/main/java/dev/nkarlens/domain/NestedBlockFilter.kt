@@ -76,7 +76,7 @@ object NestedBlockFilter {
     ): List<OcrBlock> {
         val container = blocks[containerIndex]
         val contained = blocks[containedIndex]
-        val lines = (container.lines + contained.lines).sortedWith(
+        val lines = dedupeLines(container.lines + contained.lines).sortedWith(
             compareBy({ band(it) }, { it.bbox.left })
         )
         val merged = OcrBlock.fromLines(lines, container.type)
@@ -87,6 +87,48 @@ object NestedBlockFilter {
 
     /** Полоса чтения детектора: round(centerY / 40) = (centerY + 20) / 40. */
     private fun band(line: OcrLine): Int = (line.bbox.centerY + 20) / 40
+
+    /**
+     * Убирает строки, которые детектор выдал дважды: точный дубль или
+     * обрезок-слово внутри уже существующей строки (DSC_0036: «ձևով»
+     * отдельным блоком внутри «Տավարի միս թայերեն ձևով» давал лишнюю
+     * ячейку «Формально»/«In a way»). Дополнительные слова реальных строк
+     * («ու», «և») не являются подстроками и сохраняются.
+     */
+    private fun dedupeLines(lines: List<OcrLine>): List<OcrLine> {
+        val kept = mutableListOf<OcrLine>()
+        for (line in lines) {
+            val duplicateIndex = kept.indexOfFirst { isDuplicate(line, it) }
+            if (duplicateIndex < 0) {
+                kept += line
+            } else if (line.text.trim().length > kept[duplicateIndex].text.trim().length) {
+                kept[duplicateIndex] = line
+            }
+        }
+        return kept
+    }
+
+    private fun isDuplicate(a: OcrLine, b: OcrLine): Boolean {
+        val first = normalizeLineText(a.text)
+        val second = normalizeLineText(b.text)
+        if (first.isEmpty() || second.isEmpty()) return false
+        if (!overlaps(a.bbox, b.bbox)) return false
+        if (first == second) return true
+        val (shorter, longer) =
+            if (first.length <= second.length) first to second else second to first
+        if (shorter.length < 2) return false
+        return Regex(
+            "(?<![\\p{L}\\p{N}])${Regex.escape(shorter)}(?![\\p{L}\\p{N}])",
+            RegexOption.IGNORE_CASE,
+        ).containsMatchIn(longer)
+    }
+
+    private fun normalizeLineText(text: String): String =
+        text.trim().replace(Regex("\\s+"), " ").lowercase()
+
+    private fun overlaps(a: BoundingBox, b: BoundingBox): Boolean =
+        minOf(a.bottom, b.bottom) > maxOf(a.top, b.top) &&
+            minOf(a.right, b.right) > maxOf(a.left, b.left)
 
     /** Вложенность с включёнными границами. */
     private fun contains(outer: BoundingBox, inner: BoundingBox): Boolean =

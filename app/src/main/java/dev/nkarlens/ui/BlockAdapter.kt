@@ -171,10 +171,10 @@ class BlockAdapter(
             binding.cardRoot.setOnClickListener { callbacks.onSelect(block.id) }
             binding.toggleOriginal.setOnClickListener { callbacks.onToggle(block.id) }
 
-            binding.accurateBlock.visibility = View.VISIBLE
-            binding.accurateBlock.isEnabled =
-                accurateButtonState(block, translatingIds, accurateBlockId) ==
-                AccurateButtonState.ENABLED
+            val accurateState = accurateButtonState(block, translatingIds, accurateBlockId)
+            binding.accurateBlock.visibility =
+                if (accurateState == AccurateButtonState.HIDDEN) View.GONE else View.VISIBLE
+            binding.accurateBlock.isEnabled = accurateState == AccurateButtonState.ENABLED
             binding.accurateBlock.text = context.getString(
                 if (translating) R.string.block_translating else R.string.accurate_translate,
             )

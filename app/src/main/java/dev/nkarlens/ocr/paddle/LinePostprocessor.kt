@@ -68,6 +68,7 @@ object LinePostprocessor {
         text = r3JoinAmount.replace(text) { m ->
             m.groupValues[1] + m.groupValues[2]
         }
+        text = normalizeNumericTokens(text)
         if (text == line.text) return line
         return OcrLine(
             text = text,
@@ -76,6 +77,33 @@ object LinePostprocessor {
             words = PaddleOcrEngine.synthesizeWords(text, line.bbox, line.confidence),
         )
     }
+
+    /**
+     * Numeric-only tokens are the most common OCR homoglyph victims: `2о00`
+     * (Cyrillic о), `2o0` (Latin o) and stray closing brackets. Only tokens
+     * that already contain a digit and whose letters are exclusively o/O are
+     * repaired, so product names like `350702Огр` stay untouched.
+     */
+    private val OH_LETTERS = setOf('o', 'O', 'о', 'О')
+
+    private fun normalizeNumericTokens(text: String): String =
+        Regex("\\S+").replace(text) { match ->
+            val token = match.value
+            if (token.none(Char::isDigit)) return@replace token
+            var normalized = token
+            val letters = token.filter(Char::isLetter)
+            if (letters.isNotEmpty() && letters.all { it in OH_LETTERS }) {
+                normalized = buildString(normalized.length) {
+                    for (ch in normalized) append(if (ch in OH_LETTERS) '0' else ch)
+                }
+            }
+            val open = normalized.count { it == '(' }
+            val close = normalized.count { it == ')' }
+            if (open != close) {
+                normalized = normalized.replace("(", "").replace(")", "")
+            }
+            normalized
+        }
 
     /** R1: text looks like OCR garbage and sits at the edge or in isolation. */
     private fun isGarbageLine(

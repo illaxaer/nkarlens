@@ -164,6 +164,9 @@ object Glossary {
         Entry("կրոկետներ", "крокеты", "croquettes"),
         Entry("Հալապենյո", "Халапеньо", "Jalapeno"),
         Entry("մլ", "мл", "ml"),
+        // Official form headings from Armenian tax documents
+        Entry("ՕՐԻՆԱԿԵԼԻ ՁԵՎ", "ОБРАЗЕЦ ФОРМЫ", "SAMPLE FORM"),
+        Entry("ՀՎԱՀ", "ИНН", "TIN"),
     ).distinctBy { it.hy.lowercase() }
         .sortedByDescending { it.hy.length }
 

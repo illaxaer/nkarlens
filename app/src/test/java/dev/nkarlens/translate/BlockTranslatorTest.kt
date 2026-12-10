@@ -336,6 +336,34 @@ class BlockTranslatorTest {
         assertEquals(1, translator.calls)
     }
 
+    @Test
+    fun officialHeadingOutsideReceiptContextUsesGlossary() = runBlocking {
+        val translator = FakeTranslator()
+        val block = BlockTranslator(translator).translate(
+            0,
+            "ՕՐԻՆԱԿԵԼԻ ՁԵՎ",
+            90,
+            bbox,
+            Language.RU,
+        )
+        assertEquals("ОБРАЗЕЦ ФОРМЫ", block.translation)
+        assertEquals(0, translator.calls)
+    }
+
+    @Test
+    fun uppercaseTermOutsideReceiptContextUsesGlossary() = runBlocking {
+        val translator = FakeTranslator()
+        val block = BlockTranslator(translator).translate(
+            0,
+            "ՀՎԱՀ",
+            90,
+            bbox,
+            Language.RU,
+        )
+        assertEquals("ИНН", block.translation)
+        assertEquals(0, translator.calls)
+    }
+
     private fun ocrLine(text: String, left: Int, top: Int, right: Int, bottom: Int) =
         OcrLine(text, 90, BoundingBox(left, top, right, bottom))
 
@@ -538,6 +566,44 @@ class BlockTranslatorTest {
         val blockTranslator = BlockTranslator(translator)
         val block = blockTranslator.translate(0, "Գինը 1250 AMD է", 80, bbox, Language.RU)
         assertTrue(block.strategy != BlockStrategy.PASS_THROUGH)
+        assertEquals(1, translator.calls)
+    }
+
+    @Test
+    fun logoWithSingleStrayArmenianLetterIsShownAsIs() = runBlocking {
+        val translator = FakeTranslator()
+        val blockTranslator = BlockTranslator(translator)
+        val block = blockTranslator.translate(
+            0,
+            "MrеноN2 еevоран\nը\n07 12 2026 181",
+            81,
+            bbox,
+            Language.RU,
+        )
+        assertEquals(BlockStrategy.PASS_THROUGH, block.strategy)
+        assertEquals("MrеноN2 еevоран ը 07 12 2026 181", block.translation)
+        assertEquals(0, translator.calls)
+    }
+
+    @Test
+    fun strayArmenianLineInsideMixedBlockIsCopiedWithoutNmt() = runBlocking {
+        val translator = FakeTranslator()
+        val block = BlockTranslator(translator).translate(
+            0,
+            "Գինը 1250 AMD.\nMrеноN2 еevоран",
+            85,
+            bbox,
+            Language.RU,
+        )
+        assertEquals("RU:Գինը 1250 AMD.\nMrеноN2 еevоран", block.translation)
+        assertEquals(1, translator.calls)
+    }
+
+    @Test
+    fun shortArmenianWordIsStillTranslated() = runBlocking {
+        val translator = FakeTranslator()
+        val block = BlockTranslator(translator).translate(0, "Ես", 90, bbox, Language.RU)
+        assertEquals("RU:Ես", block.translation)
         assertEquals(1, translator.calls)
     }
 

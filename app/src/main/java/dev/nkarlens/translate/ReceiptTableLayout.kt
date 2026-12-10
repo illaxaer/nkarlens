@@ -72,9 +72,9 @@ internal object ReceiptTableLayout {
         if (rows.any { it.size > MAX_LINES_PER_ROW }) return null
 
         val rowsWithBoth = rows.count { row ->
-            row.any { ArmenianTextFilter.hasArmenian(it.text) } &&
+            row.any { ArmenianTextFilter.isArmenianDominant(it.text) } &&
                 row.any { line ->
-                    !ArmenianTextFilter.hasArmenian(line.text) && line.text.any(Char::isDigit)
+                    !ArmenianTextFilter.isArmenianDominant(line.text) && line.text.any(Char::isDigit)
                 }
         }
 
@@ -83,11 +83,11 @@ internal object ReceiptTableLayout {
 
     fun cells(row: List<OcrLine>): List<TableCell> {
         val immutable = row
-            .filter { !ArmenianTextFilter.hasArmenian(it.text) }
+            .filter { !ArmenianTextFilter.isArmenianDominant(it.text) }
             .map { TableCell(it.text.trim(), it.bbox.left, translatable = false) }
 
         val textLines = row
-            .filter { ArmenianTextFilter.hasArmenian(it.text) }
+            .filter { ArmenianTextFilter.isArmenianDominant(it.text) }
             .sortedWith(compareBy({ it.bbox.top }, { it.bbox.left }))
 
         val groups = mutableListOf<MutableList<OcrLine>>()

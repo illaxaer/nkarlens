@@ -178,6 +178,42 @@ class NestedBlockFilterTest {
     }
 
     @Test
+    fun `duplicate word fragment is dropped when blocks merge`() {
+        // DSC_0036: детектор выдал «ձևով» отдельным блоком внутри строки
+        // «Տավարի միս թայերեն ձևով». После слияния это давало лишнюю
+        // ячейку «Формально»/«In a way» в таблице.
+        val container = OcrBlock.fromLines(
+            listOf(line("Տավարի միս թայերեն ձևով", 100, 1800, 900, 1935))
+        )
+        val fragment = OcrBlock.fromLines(
+            listOf(line("ձևով", 184, 1858, 316, 1929))
+        )
+
+        val result = NestedBlockFilter.filter(listOf(container, fragment))
+
+        assertEquals(1, result.size)
+        assertEquals(
+            listOf("Տավարի միս թայերեն ձևով"),
+            result[0].lines.map { it.text }
+        )
+    }
+
+    @Test
+    fun `exact duplicate line is dropped when blocks merge`() {
+        val container = OcrBlock.fromLines(
+            listOf(line("Թեյ", 200, 300, 313, 381))
+        )
+        val duplicate = OcrBlock.fromLines(
+            listOf(line("Թեյ", 205, 310, 310, 380))
+        )
+
+        val result = NestedBlockFilter.filter(listOf(container, duplicate))
+
+        assertEquals(1, result.size)
+        assertEquals(listOf("Թեյ"), result[0].lines.map { it.text })
+    }
+
+    @Test
     fun `chain containment merges into outermost block`() {
         val outer = OcrBlock.fromLines(listOf(line("արտաքին", 0, 0, 1000, 1000)))
         val middle = OcrBlock.fromLines(listOf(line("միջին", 100, 100, 900, 900)))
