@@ -214,6 +214,27 @@ class NestedBlockFilterTest {
     }
 
     @Test
+    fun `duplicate word inside single block is dropped`() {
+        // Тот же дубль «ձևով», но сегментатор уже положил обрезок в один
+        // блок с полной строкой — слияния блоков не происходит, дедуп
+        // должен работать на уровне любого блока.
+        val block = OcrBlock.fromLines(
+            listOf(
+                line("Տավարի միս թայերեն ձևով", 100, 1800, 900, 1935),
+                line("ձևով", 184, 1858, 316, 1929)
+            )
+        )
+
+        val result = NestedBlockFilter.filter(listOf(block))
+
+        assertEquals(1, result.size)
+        assertEquals(
+            listOf("Տավարի միս թայերեն ձևով"),
+            result[0].lines.map { it.text }
+        )
+    }
+
+    @Test
     fun `chain containment merges into outermost block`() {
         val outer = OcrBlock.fromLines(listOf(line("արտաքին", 0, 0, 1000, 1000)))
         val middle = OcrBlock.fromLines(listOf(line("միջին", 100, 100, 900, 900)))

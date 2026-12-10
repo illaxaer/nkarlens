@@ -41,10 +41,20 @@ object NestedBlockFilter {
     fun filter(blocks: List<OcrBlock>): List<OcrBlock> {
         var current = blocks.toList()
         while (true) {
-            val merged = mergeOneStep(current) ?: return current
+            val merged = mergeOneStep(current) ?: return dedupeBlocks(current)
             current = merged
         }
     }
+
+    /**
+     * Дедуп нужен и без слияния: сегментатор может сразу положить
+     * обрезок-дубль в тот же блок, что и полную строку (DSC_0036, «ձևով»).
+     */
+    private fun dedupeBlocks(blocks: List<OcrBlock>): List<OcrBlock> =
+        blocks.map { block ->
+            val lines = dedupeLines(block.lines)
+            if (lines.size == block.lines.size) block else OcrBlock.fromLines(lines, block.type)
+        }
 
     /**
      * Сливает одну пару «вложенный → контейнер»; null, когда пар больше нет.
