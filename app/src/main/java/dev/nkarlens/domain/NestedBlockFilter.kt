@@ -34,6 +34,7 @@ import dev.nkarlens.ocr.OcrLine
 object NestedBlockFilter {
 
     private const val TOLERANCE_RATIO = 0.02
+    private const val NUMERIC_TOLERANCE_RATIO = 0.05
     private const val MIN_TOLERANCE_PX = 8
     private const val CONTAINED_AREA_RATIO = 0.9
 
@@ -55,8 +56,8 @@ object NestedBlockFilter {
                 if (i == j) continue
                 val a = blocks[i]
                 val b = blocks[j]
-                val bInA = contains(a.bbox, b.bbox) || nearContains(a.bbox, b.bbox)
-                val aInB = contains(b.bbox, a.bbox) || nearContains(b.bbox, a.bbox)
+                val bInA = contains(a.bbox, b.bbox) || nearContains(a, b)
+                val aInB = contains(b.bbox, a.bbox) || nearContains(b, a)
                 if (bInA && !aInB) return mergeInto(blocks, containedIndex = j, containerIndex = i)
                 if (aInB && !bInA) return mergeInto(blocks, containedIndex = i, containerIndex = j)
                 if (bInA && aInB) {
@@ -95,19 +96,30 @@ object NestedBlockFilter {
     /**
      * Почти-вложенность: меньший блок может выступать за контейнер на
      * [tolerancePx]. Только для заметно меньшего блока, чтобы не склеить
-     * соседние колонки сопоставимого размера.
+     * соседние колонки сопоставимого размера. Числовые/латинские обрезки
+     * (без армянских букв) — ячейки таблицы, им разрешён более широкий
+     * допуск: на DSC_0036 нижние ценовые ряды выходят за край таблицы
+     * на 23–45 px при масштабе 2000.
      */
-    private fun nearContains(outer: BoundingBox, inner: BoundingBox): Boolean {
-        if (area(inner) * 100L > area(outer) * (CONTAINED_AREA_RATIO * 100).toLong()) return false
-        val tolerance = tolerancePx(outer)
-        return inner.left >= outer.left - tolerance &&
-            inner.right <= outer.right + tolerance &&
-            inner.top >= outer.top - tolerance &&
-            inner.bottom <= outer.bottom + tolerance
+    private fun nearContains(outer: OcrBlock, inner: OcrBlock): Boolean {
+        val outerBox = outer.bbox
+        val innerBox = inner.bbox
+        if (area(innerBox) * 100L > area(outerBox) * (CONTAINED_AREA_RATIO * 100).toLong()) return false
+        val tolerance = tolerancePx(outerBox, inner)
+        return innerBox.left >= outerBox.left - tolerance &&
+            innerBox.right <= outerBox.right + tolerance &&
+            innerBox.top >= outerBox.top - tolerance &&
+            innerBox.bottom <= outerBox.bottom + tolerance
     }
 
-    private fun tolerancePx(outer: BoundingBox): Int =
-        maxOf(MIN_TOLERANCE_PX, (TOLERANCE_RATIO * minOf(outer.width, outer.height)).toInt())
+    private fun tolerancePx(outer: BoundingBox, inner: OcrBlock): Int {
+        val ratio = if (ArmenianTextFilter.hasArmenian(inner.text)) {
+            TOLERANCE_RATIO
+        } else {
+            NUMERIC_TOLERANCE_RATIO
+        }
+        return maxOf(MIN_TOLERANCE_PX, (ratio * minOf(outer.width, outer.height)).toInt())
+    }
 
     private fun area(box: BoundingBox): Long = box.width.toLong() * box.height.toLong()
 }

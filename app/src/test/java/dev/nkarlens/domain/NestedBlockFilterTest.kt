@@ -157,6 +157,27 @@ class NestedBlockFilterTest {
     }
 
     @Test
+    fun `numeric-only row block merges into table with wider tolerance`() {
+        // DSC_0036: нижние числовые ряды выходят за правый край таблицы на
+        // 23–45 px. Армянского текста в них нет, это ячейки той же таблицы,
+        // поэтому для них допуск шире — иначе числа пропадают из перевода.
+        val table = OcrBlock.fromLines(
+            listOf(line("Քանակ Գին Գումար", 177, 729, 1258, 3382))
+        )
+        val row = OcrBlock.fromLines(
+            listOf(line("100 2850 2850", 758, 2603, 1303, 2688))
+        )
+
+        val result = NestedBlockFilter.filter(listOf(table, row))
+
+        assertEquals(1, result.size)
+        assertEquals(
+            setOf("Քանակ Գին Գումար", "100 2850 2850"),
+            result[0].lines.map { it.text }.toSet()
+        )
+    }
+
+    @Test
     fun `chain containment merges into outermost block`() {
         val outer = OcrBlock.fromLines(listOf(line("արտաքին", 0, 0, 1000, 1000)))
         val middle = OcrBlock.fromLines(listOf(line("միջին", 100, 100, 900, 900)))

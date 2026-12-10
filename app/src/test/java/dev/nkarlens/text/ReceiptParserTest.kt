@@ -190,4 +190,20 @@ class ReceiptParserTest {
                 "Ամսաթիվ 19/10/2026 16:56:41".substring(span.start, span.end)
         })
     }
+
+    @Test
+    fun multiLineTableBlockLooksLikeReceipt() {
+        val block = """
+            Քանակ Գին Գումար
+            1,00 3235 3235
+            Սպասարկում 10% 1,00 3 235 3 235
+        """.trimIndent()
+        assertTrue(parser.looksLikeReceipt(block))
+    }
+
+    @Test
+    fun plainProseBlockIsNotReceipt() {
+        val block = "Երեկ գնացինք շուկա և գնեցինք միրգ ու բանջարեղեն։\nԵղանակը շատ լավ էր։"
+        assertFalse(parser.looksLikeReceipt(block))
+    }
 }

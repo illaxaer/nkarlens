@@ -35,7 +35,10 @@ class ReceiptParser {
 
     fun looksLikeReceipt(text: String): Boolean {
         val normalized = TextNormalizer.normalize(text)
-        return labelSpecs.any { it.regex.containsMatchIn(normalized) } ||
+        val hasLabel = normalized.lines().any { line ->
+            line.isNotBlank() && labelSpecs.any { it.regex.containsMatchIn(line) }
+        }
+        return hasLabel ||
             (CURRENCY_REGEX.containsMatchIn(normalized) && NUMBER_REGEX.containsMatchIn(normalized)) ||
             PHONE_LABEL_REGEX.containsMatchIn(normalized)
     }
