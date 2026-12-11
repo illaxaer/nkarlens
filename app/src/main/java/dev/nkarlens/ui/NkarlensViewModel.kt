@@ -517,6 +517,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                                     )
                                 }
                             }
+                            currentCoroutineContext().ensureActive()
                             val done = translated!!
                             // Per-block substitution, same as an edit commit.
                             update {
@@ -1083,6 +1084,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
             }
+            currentCoroutineContext().ensureActive()
             val done = translated!!
             // Per-block substitution: the card flips from «переводится…»
             // to its translation the moment that block is done.
@@ -1817,6 +1819,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         )
                     }
                 }
+                currentCoroutineContext().ensureActive()
                 update { copy(blocks = blocks.map { if (it.id == id) done else it }) }
             } catch (e: CancellationException) {
                 update { AccurateInterruption.restore(this, id, previousTranslation) }
@@ -1873,7 +1876,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             val active = snapshotBlockTranslator(if (isTranslationAvailable(target)) translator else null, target)
             val translated = inputs.map { input ->
                 currentCoroutineContext().ensureActive()
-                active.translate(
+                val result = active.translate(
                     id = input.id,
                     text = input.text,
                     confidence = input.confidence,
@@ -1885,6 +1888,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     } ?: emptyList(),
                     lines = blockMembership[input.id].orEmpty(),
                 )
+                currentCoroutineContext().ensureActive()
+                result
             }
             lastTranslateMs = System.currentTimeMillis() - started
             translated
