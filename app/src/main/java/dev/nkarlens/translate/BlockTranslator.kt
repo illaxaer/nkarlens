@@ -17,6 +17,7 @@ import dev.nkarlens.text.ReceiptParser
 import dev.nkarlens.text.ReceiptRenderer
 import dev.nkarlens.text.SentenceSplitter
 import dev.nkarlens.text.TextNormalizer
+import dev.nkarlens.text.TextSpan
 import dev.nkarlens.text.TransliterationTarget
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -294,6 +295,7 @@ class BlockTranslator(
         val cacheKey: String?,
         val ready: String? = null,
         val protected: ProtectedText? = null,
+        val spans: List<TextSpan> = emptyList(),
     )
 
     /**
@@ -334,8 +336,9 @@ class BlockTranslator(
                 hybridConfidenceThresholdProvider(),
                 hybridEnabled,
             )
+            val spans = if (protect) parser.findProtectedSpans(singleLine) else emptyList()
             val protected = if (protect) {
-                ProtectedText.protect(singleLine, parser.findProtectedSpans(singleLine))
+                ProtectedText.protect(singleLine, spans)
             } else {
                 null
             }
@@ -347,6 +350,7 @@ class BlockTranslator(
                 cacheKey = cacheKey,
                 ready = cache.get(cacheKey, target, beam),
                 protected = protected,
+                spans = spans,
             )
         }
         return plans
@@ -408,8 +412,13 @@ class BlockTranslator(
                     if (restored != null) {
                         outcomes[index] = restored
                     } else {
-                        outcomes[index] = plan.singleLine
-                        restoreFailed = true
+                        val positional = restoreBySegments(plan, target)
+                        if (positional != null) {
+                            outcomes[index] = positional
+                        } else {
+                            outcomes[index] = plan.singleLine
+                            restoreFailed = true
+                        }
                     }
                 }
             }
@@ -426,6 +435,36 @@ class BlockTranslator(
             note = if (restoreFailed) NOTE_RESTORE_FAILED else null,
             beamUsed = plans.filter { it.cacheKey != null }.minOfOrNull { it.beam } ?: 0,
         )
+    }
+
+    /**
+     * Positional fallback for a dropped placeholder: translate only the text between
+     * protected spans and copy numbers verbatim. Returns null if any segment cannot be
+     * translated, so the caller can show the original block instead of a partial mix.
+     */
+    private suspend fun restoreBySegments(plan: ChunkPlan, target: Language): String? {
+        val segments = ProtectedText.segments(plan.singleLine, plan.spans)
+        val builder = StringBuilder()
+        for (segment in segments) {
+            currentCoroutineContext().ensureActive()
+            val text = segment.text
+            if (segment.isProtected || !ArmenianTextFilter.hasArmenian(text)) {
+                builder.append(text)
+                continue
+            }
+            val core = text.trim()
+            if (core.isEmpty()) {
+                builder.append(text)
+                continue
+            }
+            val leading = text.takeWhile { it.isWhitespace() }
+            val trailing = text.takeLastWhile { it.isWhitespace() }
+            when (val result = translateCached(core, target, plan.beam)) {
+                is TranslationResult.Success -> builder.append(leading).append(result.text).append(trailing)
+                TranslationResult.Unavailable, TranslationResult.Failed -> return null
+            }
+        }
+        return builder.toString().replace(Regex("[ \\t]+"), " ").trim()
     }
 
     /**

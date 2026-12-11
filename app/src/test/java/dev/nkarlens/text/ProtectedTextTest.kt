@@ -80,6 +80,22 @@ class ProtectedTextTest {
     }
 
     @Test
+    fun segmentsKeepProtectedSpansInPlace() {
+        val segments = ProtectedText.segments(
+            "Կաթ 850 դրամ",
+            listOf(TextSpan(4, 7)),
+        )
+        assertEquals(
+            listOf(
+                ProtectedText.Segment("Կաթ ", isProtected = false),
+                ProtectedText.Segment("850", isProtected = true),
+                ProtectedText.Segment(" դրամ", isProtected = false),
+            ),
+            segments,
+        )
+    }
+
+    @Test
     fun protectMergesOverlappingSpans() {
         val protected = ProtectedText.protect(
             "19/10/2026 16:56:41",

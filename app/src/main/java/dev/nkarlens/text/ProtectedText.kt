@@ -10,6 +10,9 @@ data class ProtectedText(
     val text: String,
     val replacements: List<Pair<String, String>>,
 ) {
+    /** A piece of the source either translated by NMT or copied from the original. */
+    data class Segment(val text: String, val isProtected: Boolean)
+
     companion object {
 
         fun protect(source: String, spans: List<TextSpan>): ProtectedText {
@@ -25,6 +28,30 @@ data class ProtectedText(
                 builder.replace(span.start, span.end, placeholder)
             }
             return ProtectedText(builder.toString(), replacements)
+        }
+
+        /**
+         * Splits the source into alternating text and protected spans. Used as a positional
+         * fallback when NMT drops `[[n]]` placeholders: translate only the text segments and
+         * reinsert numbers verbatim, instead of showing the whole block untranslated.
+         */
+        fun segments(source: String, spans: List<TextSpan>): List<Segment> {
+            val merged = mergeSpans(spans)
+            if (merged.isEmpty()) return listOf(Segment(source, false))
+
+            val result = mutableListOf<Segment>()
+            var cursor = 0
+            for (span in merged) {
+                if (span.start > cursor) {
+                    result += Segment(source.substring(cursor, span.start), false)
+                }
+                result += Segment(source.substring(span.start, span.end), true)
+                cursor = span.end
+            }
+            if (cursor < source.length) {
+                result += Segment(source.substring(cursor), false)
+            }
+            return result
         }
 
         fun restore(translated: String, replacements: List<Pair<String, String>>): String? {

@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -56,13 +57,40 @@ class BlockTranslatorTest {
 
     private class ConstantTranslator(private val output: String) : Translator {
         override val name: String = "constant"
+        var calls: Int = 0
+            private set
+
         override fun preload(source: String, target: String): Boolean = true
-        override fun translate(text: String, source: String, target: String): String = output
+        override fun translate(text: String, source: String, target: String): String {
+            calls++
+            return output
+        }
+
         override fun translateLines(
             lines: List<String>,
             source: String,
             target: String,
-        ): List<String> = lines.map { output }
+        ): List<String> = lines.map { translate(it, source, target) }
+
+        override fun close() = Unit
+    }
+
+    private class FirstCallDroppingThenThrowingTranslator : Translator {
+        override val name: String = "dropping-then-throwing"
+        private var calls: Int = 0
+
+        override fun preload(source: String, target: String): Boolean = true
+
+        override fun translate(text: String, source: String, target: String): String {
+            if (calls++ == 0) return "Milk"
+            throw IllegalStateException("engine unavailable")
+        }
+
+        override fun translateLines(
+            lines: List<String>,
+            source: String,
+            target: String,
+        ): List<String> = lines.map { translate(it, source, target) }
 
         override fun close() = Unit
     }
@@ -260,8 +288,27 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun restoreFailureFallsBackToOriginal() = runBlocking {
-        val block = BlockTranslator(ConstantTranslator("перевод без чисел")).translate(
+    fun restoreFailureTranslatesTextAroundNumbers() = runBlocking {
+        val translator = ConstantTranslator("перевод")
+        val block = BlockTranslator(translator).translate(
+            0,
+            "Կաթ 850000 թարմ",
+            70,
+            bbox,
+            Language.RU,
+            receiptContext = true,
+        )
+        assertEquals(BlockStrategy.PROTECT_AND_NMT, block.strategy)
+        assertNotEquals(BlockTranslator.NOTE_RESTORE_FAILED, block.note)
+        assertEquals("перевод 850000 перевод", block.translation)
+        assertFalse(block.translation.contains("[["))
+        assertEquals(3, translator.calls)
+    }
+
+    @Test
+    fun positionalFallbackFailureKeepsOriginalAndNotes() = runBlocking {
+        val translator = FirstCallDroppingThenThrowingTranslator()
+        val block = BlockTranslator(translator).translate(
             0,
             "Կաթ 850 դրամ",
             70,
@@ -271,8 +318,6 @@ class BlockTranslatorTest {
         assertEquals(BlockStrategy.PROTECT_AND_NMT, block.strategy)
         assertEquals(BlockTranslator.NOTE_RESTORE_FAILED, block.note)
         assertEquals("Կաթ 850 դրամ", block.translation)
-        assertFalse(block.translation.contains("---"))
-        assertFalse(block.translation.contains("перевод"))
     }
 
     @Test
