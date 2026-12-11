@@ -348,6 +348,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         viewModel.state.observe(this) { render(it) }
+        maybeInjectDebugPhotoImage()
         maybeInjectDebugLensImage()
         maybeRunDebugPivot()
     }
@@ -377,6 +378,27 @@ class MainActivity : AppCompatActivity() {
                 PivotBenchmark.run(root, text)
             }
         }
+    }
+
+    /**
+     * DEBUG-ONLY: feed a fixed image through the real photo analysis path.
+     * Usage: adb shell am start -n dev.nkarlens/.ui.MainActivity \
+     *   --es dev.nkarlens.DEBUG_PHOTO_IMAGE /sdcard/Download/sample.jpg
+     * The image goes through the same OCR/translate pipeline as a gallery
+     * pick, without the gallery picker. Remove before release.
+     */
+    private fun maybeInjectDebugPhotoImage() {
+        if (!BuildConfig.DEBUG) return
+        val path = intent.getStringExtra(DEBUG_PHOTO_IMAGE) ?: return
+        val file = File(path)
+        if (!file.isFile) {
+            AppLog.w("JOB", "debug photo not found: $path")
+            return
+        }
+        val uri = Uri.fromFile(file)
+        lastImageUri = uri
+        AppLog.i("JOB", "DEBUG-ONLY injected photo: $path")
+        viewModel.analyze(uri)
     }
 
     /**
@@ -1325,6 +1347,7 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         // DEBUG-ONLY: remove with maybeInjectDebugLensImage before release.
         const val DEBUG_LENS_IMAGE = "dev.nkarlens.DEBUG_LENS_IMAGE"
+        const val DEBUG_PHOTO_IMAGE = "dev.nkarlens.DEBUG_PHOTO_IMAGE"
         const val DEBUG_PIVOT_TEXT = "dev.nkarlens.DEBUG_PIVOT_TEXT"
         const val DEBUG_PIVOT_FILE = "dev.nkarlens.DEBUG_PIVOT_FILE"
         const val DEBUG_PIVOT_LIMIT = "dev.nkarlens.DEBUG_PIVOT_LIMIT"
