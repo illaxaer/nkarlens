@@ -21,7 +21,7 @@
     <string name="note_receipt_partial">Receipt fields partially recognized.</string>
     <string name="note_translation_unavailable">Translation model not found.</string>
     <string name="note_translation_failed">Could not translate the text.</string>
-    <string name="note_restore_failed">Could not preserve numbers; original and translation shown.</string>
+    <string name="note_restore_failed">Could not preserve numbers; original shown.</string>
     <string name="low_confidence_badge_desc">Low OCR confidence: %1$d%%</string>
     <string name="speak_block_desc">Speak original</string>
     <string name="stop_speaking_desc">Stop speaking</string>
