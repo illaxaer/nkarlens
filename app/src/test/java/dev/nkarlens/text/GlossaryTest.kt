@@ -74,6 +74,41 @@ class GlossaryTest {
     }
 
     @Test
+    fun currencyExchangeReceiptTermsAreTranslated() {
+        assertEquals(
+            "Квитанция о покупке и продаже валюты",
+            Glossary.translateTerm(
+                "ԱՐՏԱՐԺՈՒՅԹԻ ԱՌՔ ՈՒ ՎԱՃԱՌՔԻ ՎԵՐԱԲԵՐՅԱԼ ԱՆԴՈՐՐԱԳԻՐ",
+                Language.RU,
+            ),
+        )
+        assertEquals(
+            "Currency exchange receipt",
+            Glossary.translateTerm(
+                "ԱՐՏԱՐԺՈՒՅԹԻ ԱՌՔ ՈՒ ՎԱՃԱՌՔԻ ՎԵՐԱԲԵՐՅԱԼ ԱՆԴՈՐՐԱԳԻՐ",
+                Language.EN,
+            ),
+        )
+        assertEquals("Обменный пункт", Glossary.translateTerm("Փոխանակման կետ", Language.RU))
+        assertEquals("Exchange office", Glossary.translateTerm("Փոխանակման կետ", Language.EN))
+        assertEquals("Лицензия", Glossary.translateTerm("Արտոնագիր", Language.RU))
+        assertEquals("Клиент", Glossary.translateTerm("Հաճախորդ", Language.RU))
+        assertEquals("Документ", Glossary.translateTerm("Փաստաթուղթ", Language.RU))
+        assertEquals(
+            "Детали сделки",
+            Glossary.translateTerm("Գործարքի մանրամասնություններ", Language.RU),
+        )
+        assertEquals("Тип сделки", Glossary.translateTerm("Գործարքի տեսակը", Language.RU))
+        assertEquals("Обменный курс", Glossary.translateTerm("Փոխանակման փոխարժեք", Language.RU))
+        assertEquals("Приход", Glossary.translateTerm("Մուտք", Language.RU))
+        assertEquals("Расход", Glossary.translateTerm("Ելք", Language.RU))
+        assertEquals("доллар США", Glossary.translateTerm("ԱՄՆ դոլար", Language.RU))
+        assertEquals("тысяча", Glossary.translateTerm("հազար", Language.RU))
+        assertEquals("Номер", Glossary.translateTerm("Համար#", Language.RU))
+        assertEquals("Number", Glossary.translateTerm("Համար#", Language.EN))
+    }
+
+    @Test
     fun receiptFoodItemsAreTranslated() {
         assertEquals("Предоплата", Glossary.translateTerm("Կանխվճ", Language.RU))
         assertEquals("Пельмени", Glossary.translateTerm("Պելմենի", Language.RU))

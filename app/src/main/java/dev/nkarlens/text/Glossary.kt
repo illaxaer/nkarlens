@@ -120,8 +120,8 @@ object Glossary {
         Entry("աջ", "направо", "right"),
         Entry("ձախ", "налево", "left"),
         Entry("ուղիղ", "прямо", "straight"),
-        Entry("մուտք", "вход", "entrance"),
-        Entry("ելք", "выход", "exit"),
+        Entry("մուտք", "Приход", "Incoming"),
+        Entry("ելք", "Расход", "Outgoing"),
         Entry("բաց", "открыто", "open"),
         Entry("փակ", "закрыто", "closed"),
         Entry("զուգարան", "туалет", "toilet"),
@@ -167,6 +167,22 @@ object Glossary {
         // Official form headings from Armenian tax documents
         Entry("ՕՐԻՆԱԿԵԼԻ ՁԵՎ", "ОБРАЗЕЦ ФОРМЫ", "SAMPLE FORM"),
         Entry("ՀՎԱՀ", "ИНН", "TIN"),
+        // Currency exchange receipts (DSC_0034)
+        Entry(
+            "ԱՐՏԱՐԺՈՒՅԹԻ ԱՌՔ ՈՒ ՎԱՃԱՌՔԻ ՎԵՐԱԲԵՐՅԱԼ ԱՆԴՈՐՐԱԳԻՐ",
+            "Квитанция о покупке и продаже валюты",
+            "Currency exchange receipt",
+        ),
+        Entry("Փոխանակման կետ", "Обменный пункт", "Exchange office"),
+        Entry("Փոխանակման փոխարժեք", "Обменный курс", "Exchange rate"),
+        Entry("Գործարքի մանրամասնություններ", "Детали сделки", "Transaction details"),
+        Entry("Գործարքի տեսակը", "Тип сделки", "Transaction type"),
+        Entry("Արտոնագիր", "Лицензия", "License"),
+        Entry("Հաճախորդ", "Клиент", "Customer"),
+        Entry("Փաստաթուղթ", "Документ", "Document"),
+        Entry("ԱՄՆ դոլար", "доллар США", "US dollar"),
+        Entry("հազար", "тысяча", "thousand"),
+        Entry("Համար#", "Номер", "Number"),
     ).distinctBy { it.hy.lowercase() }
         .sortedByDescending { it.hy.length }
 
