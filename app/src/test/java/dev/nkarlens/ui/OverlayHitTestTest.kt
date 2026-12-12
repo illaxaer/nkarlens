@@ -101,4 +101,15 @@ class OverlayHitTestTest {
         val target = OverlayView.findTapped(88f, 12f, 100, 100, listOf(it), transform)
         assertTrue(target is OverlayView.TapTarget.Transcribe)
     }
+
+    @Test
+    fun tinyBlockButtonsStayInsideAndBodyTapStillWorks() {
+        val it = item(BoundingBox(0, 0, 60, 10))
+        val transform = Transform(1f, 0f, 0f)
+        val transcribe = OverlayView.findTapped(56.5f, 3.5f, 100, 100, listOf(it), transform)
+        assertTrue(transcribe is OverlayView.TapTarget.Transcribe)
+        val body = OverlayView.findTapped(20f, 5f, 100, 100, listOf(it), transform)
+        assertTrue(body is OverlayView.TapTarget.Block)
+        assertNull(OverlayView.findTapped(84f, 16f, 100, 100, listOf(it), transform))
+    }
 }

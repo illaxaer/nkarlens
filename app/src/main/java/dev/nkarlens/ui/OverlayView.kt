@@ -36,8 +36,6 @@ class OverlayView @JvmOverloads constructor(
 
     private val density = resources.displayMetrics.density
     private val cornerRadius = 8f * density
-    private val buttonSize = BUTTON_DP * density
-    private val buttonGap = BUTTON_GAP_DP * density
     private val minLabelWidth = MIN_LABEL_WIDTH_DP * density
     private val textPadding = 4f * density
 
@@ -161,20 +159,30 @@ class OverlayView @JvmOverloads constructor(
 
             // Two independent actions: T toggles transliteration; the speaker
             // speaks the Armenian original. The speaker sits left of T.
-            val buttonRadius = buttonSize / 2f
-            val transcribeCx = mapped.right - buttonRadius
-            val transcribeCy = mapped.top + buttonRadius
-            val speakCx = transcribeCx - buttonSize - buttonGap
-            val speakCy = transcribeCy
-            canvas.drawCircle(speakCx, speakCy, buttonRadius, buttonPaint)
-            drawSpeakerIcon(canvas, speakCx, speakCy)
-            canvas.drawCircle(transcribeCx, transcribeCy, buttonRadius, buttonPaint)
-            canvas.drawText("T", transcribeCx, buttonBaseline(transcribeCy), buttonTextPaint)
+            // The buttons shrink with a small block so they never cover its text.
+            val layout = overlayButtonLayout(mapped, density)
+            if (layout.radius > 0f) {
+                speakerPaint.strokeWidth = minOf(1.7f * density, layout.speakerScale * 0.2f)
+                canvas.drawCircle(layout.speakCx, layout.speakCy, layout.radius, buttonPaint)
+                drawSpeakerIcon(canvas, layout.speakCx, layout.speakCy, layout.speakerScale)
+                canvas.drawCircle(
+                    layout.transcribeCx,
+                    layout.transcribeCy,
+                    layout.radius,
+                    buttonPaint,
+                )
+                buttonTextPaint.textSize = layout.textSize
+                canvas.drawText(
+                    "T",
+                    layout.transcribeCx,
+                    buttonBaseline(layout.transcribeCy),
+                    buttonTextPaint,
+                )
+            }
         }
     }
 
-    private fun drawSpeakerIcon(canvas: Canvas, cx: Float, cy: Float) {
-        val s = 8.5f * density
+    private fun drawSpeakerIcon(canvas: Canvas, cx: Float, cy: Float, s: Float) {
         val path = android.graphics.Path().apply {
             moveTo(cx - s * 0.75f, cy - s * 0.3f)
             lineTo(cx - s * 0.3f, cy - s * 0.3f)
@@ -315,27 +323,24 @@ class OverlayView @JvmOverloads constructor(
         ): TapTarget? {
             if (viewW <= 0 || viewH <= 0) return null
 
-            val buttonSize = BUTTON_DP * density
-            val buttonGap = BUTTON_GAP_DP * density
-            val buttonRadius = buttonSize / 2f
             // 1. speaker then transcribe button area (both on the block top edge)
             for (item in items.asReversed()) {
                 val mapped = transform.mapBox(item.bbox)
-                val speakCx = mapped.right - buttonSize - buttonGap - buttonRadius
-                val speakCy = mapped.top + buttonRadius
-                val sdx = x - speakCx
-                val sdy = y - speakCy
-                if (sdx * sdx + sdy * sdy <= buttonRadius * buttonRadius) {
+                val layout = overlayButtonLayout(mapped, density)
+                if (layout.radius <= 0f) continue
+                val sdx = x - layout.speakCx
+                val sdy = y - layout.speakCy
+                if (sdx * sdx + sdy * sdy <= layout.radius * layout.radius) {
                     return TapTarget.Button(item)
                 }
             }
             for (item in items.asReversed()) {
                 val mapped = transform.mapBox(item.bbox)
-                val transcribeCx = mapped.right - buttonRadius
-                val transcribeCy = mapped.top + buttonRadius
-                val tdx = x - transcribeCx
-                val tdy = y - transcribeCy
-                if (tdx * tdx + tdy * tdy <= buttonRadius * buttonRadius) {
+                val layout = overlayButtonLayout(mapped, density)
+                if (layout.radius <= 0f) continue
+                val tdx = x - layout.transcribeCx
+                val tdy = y - layout.transcribeCy
+                if (tdx * tdx + tdy * tdy <= layout.radius * layout.radius) {
                     return TapTarget.Transcribe(item)
                 }
             }
@@ -352,8 +357,6 @@ class OverlayView @JvmOverloads constructor(
             return null
         }
 
-        private const val BUTTON_DP = 24f
-        private const val BUTTON_GAP_DP = 4f
         private const val MIN_LABEL_WIDTH_DP = 120f
         private const val MAX_LABEL_LINES = 4
     }
