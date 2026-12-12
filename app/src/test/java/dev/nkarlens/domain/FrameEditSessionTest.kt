@@ -146,9 +146,34 @@ class FrameEditSessionTest {
         )
         // кламп в границы изображения (не -500)
         assertEquals(BoundingBox(0, 0, 60, 60), frame(moved, 1).rect)
-        // в покое — прилипание к union членов
+        // в покое рамка остаётся там, куда её поставил пользователь
         val up = FrameEditSession.reduce(moved, EditEvent.Up(-500f, -500f))
-        assertEquals(BoundingBox(40, 40, 60, 60), frame(up, 1).rect)
+        assertEquals(BoundingBox(0, 0, 60, 60), frame(up, 1).rect)
+    }
+
+    @Test
+    fun `resize keeps user rect instead of member union`() {
+        val a = line("alpha", 40, 40, 60, 60)
+        val state = start(1 to listOf(a))
+            .let { FrameEditSession.reduce(it, EditEvent.Down(50f, 50f)) }
+            .let { FrameEditSession.reduce(it, EditEvent.Up(50f, 50f)) }
+            .let { FrameEditSession.reduce(it, EditEvent.Down(60f, 60f)) }
+            .let { FrameEditSession.reduce(it, EditEvent.Move(80f, 80f)) }
+            .let { FrameEditSession.reduce(it, EditEvent.Up(80f, 80f)) }
+        assertEquals(BoundingBox(40, 40, 80, 80), frame(state, 1).rect)
+        assertEquals(listOf(a), FrameEditSession.memberLines(state, 1))
+    }
+
+    @Test
+    fun `move keeps user rect instead of member union`() {
+        val a = line("alpha", 100, 100, 200, 200)
+        val state = start(1 to listOf(a))
+            .let { FrameEditSession.reduce(it, EditEvent.Down(150f, 150f)) }
+            .let { FrameEditSession.reduce(it, EditEvent.Up(150f, 150f)) }
+            .let { FrameEditSession.reduce(it, EditEvent.Down(150f, 150f)) }
+            .let { FrameEditSession.reduce(it, EditEvent.Move(160f, 160f)) }
+            .let { FrameEditSession.reduce(it, EditEvent.Up(160f, 160f)) }
+        assertEquals(BoundingBox(110, 110, 210, 210), frame(state, 1).rect)
     }
 
     // 6
@@ -268,9 +293,9 @@ class FrameEditSessionTest {
         val up = FrameEditSession.reduce(
             FrameEditSession.reduce(
                 FrameEditSession.reduce(state, EditEvent.Down(750f, 150f)),
-                EditEvent.Move(360f, 150f),
+                EditEvent.Move(300f, 150f),
             ),
-            EditEvent.Up(360f, 150f),
+            EditEvent.Up(300f, 150f),
         )
         assertTrue(up.frames.none { it.id == 2 }) // поглощена рамкой 1
         val plan = FrameEditSession.plan(up, membership)
@@ -365,10 +390,9 @@ class FrameEditSessionTest {
         assertEquals(listOf(f2), FrameEditSession.memberLines(twice, 1))
     }
 
-    // 17 (final review I3): в покое селекторный rect снапится к union
-    // выживших членов — видимые ручки и hit-test совпадают.
+    // 17: в покое рамка остаётся там, куда её передвинул пользователь.
     @Test
-    fun `move snap returns rect to union of surviving members`() {
+    fun `move keeps raw rect instead of member union`() {
         val state = start(1 to listOf(line("alpha", 140, 140, 160, 160)))
         val up = FrameEditSession.reduce(
             FrameEditSession.reduce(
@@ -377,13 +401,13 @@ class FrameEditSessionTest {
             ),
             EditEvent.Up(155f, 155f),
         )
-        assertEquals(BoundingBox(140, 140, 160, 160), frame(up, 1).rect)
+        assertEquals(BoundingBox(145, 145, 165, 165), frame(up, 1).rect)
     }
 
-    // 18 (final review I3): растяжка-слияние — после Up рамка прилипает
-    // к union обеих строк.
+    // 18: растяжка-слияние сохраняет прямоугольник пользователя,
+    // а обе строки остаются членами по центрам.
     @Test
-    fun `resize merge snaps to union of both members`() {
+    fun `resize merge keeps raw rect and captures both members`() {
         val l1 = line("alpha", 140, 140, 160, 160)
         val l2 = line("beta", 340, 140, 360, 160)
         val state = start(1 to listOf(l1), 2 to listOf(l2))
@@ -398,7 +422,7 @@ class FrameEditSessionTest {
             ),
             EditEvent.Up(400f, 200f),
         )
-        assertEquals(BoundingBox(140, 140, 360, 160), frame(up, 1).rect)
+        assertEquals(BoundingBox(140, 140, 400, 200), frame(up, 1).rect)
         assertEquals(listOf(l1, l2), FrameEditSession.memberLines(up, 1))
     }
 
@@ -505,10 +529,10 @@ class FrameEditSessionTest {
         state = FrameEditSession.reduce(state, EditEvent.Down(200f, 120f)) // BR-ручка рамки 1
         state = FrameEditSession.reduce(state, EditEvent.Move(750f, 130f))
         state = FrameEditSession.reduce(state, EditEvent.Up(750f, 130f))
-        // рамка 2 поглощена; снап к union членов a+b = (100,100,700,120)
+        // рамка 2 поглощена; остаётся прямоугольник пользователя (100,100,750,130)
         val fr = state.frames.single()
         assertEquals(1, fr.id)
-        assertEquals(BoundingBox(100, 100, 700, 120), fr.rect)
+        assertEquals(BoundingBox(100, 100, 750, 130), fr.rect)
         assertEquals(1, state.selectedFrameId)
         assertEquals(listOf(a, b), FrameEditSession.memberLines(state, 1))
     }

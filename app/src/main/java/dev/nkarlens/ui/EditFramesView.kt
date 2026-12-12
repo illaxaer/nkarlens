@@ -131,16 +131,11 @@ class EditFramesView @JvmOverloads constructor(
 
         for (frame in session.frames) {
             val members = FrameEditSession.memberLines(session, frame.id)
-            val display: BoundingBox = if (frame.forcedLines != null || dragging(frame.id) || members.isEmpty()) {
-                // Raw selector rect while a gesture owns the frame (Ruling 4);
-                // an empty frame has no union to snap to (dashed); a forced
-                // (re-recognized) frame keeps the user-drawn rect — it is the
-                // truth for that region, not the union of fresh lines
-                // (device finding 3).
-                frame.rect
-            } else {
-                members.fold(members[0].bbox) { acc, line -> acc.union(line.bbox) }
-            }
+            // The selector rect is the user's truth for the region. Drawing
+            // the union of already-recognized lines made the frame jump back
+            // and grip old blocks instead of letting the user capture missed
+            // letters immediately.
+            val display = frame.rect
             setRect(display, scale)
             canvas.drawRect(rect, when {
                 members.isEmpty() -> dashedPaint

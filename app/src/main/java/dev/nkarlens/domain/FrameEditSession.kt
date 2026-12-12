@@ -274,7 +274,7 @@ object FrameEditSession {
     private fun onUp(state: FrameEditState, e: EditEvent.Up): FrameEditState {
         val drag = state.drag ?: return state
         return when (drag) {
-            is Drag.Move -> absorbContained(snapToMembers(state.copy(drag = null), drag.startFrameId))
+            is Drag.Move -> absorbContained(state.copy(drag = null))
             is Drag.Resize -> {
                 val frame = state.frames.firstOrNull { it.id == drag.startFrameId }
                 if (frame != null &&
@@ -286,7 +286,7 @@ object FrameEditSession {
                         drag = null,
                     )
                 } else {
-                    absorbContained(snapToMembers(state.copy(drag = null), drag.startFrameId))
+                    absorbContained(state.copy(drag = null))
                 }
             }
             is Drag.Create -> {
@@ -324,23 +324,6 @@ object FrameEditSession {
     }
 
     // --- helpers ----------------------------------------------------------
-
-    /**
-     * Final review I3: в покое селекторный rect снапится к union членов —
-     * видимые ручки, hit-test и отрисовка совпадают. Forced-рамки не
-     * снапим (их состав фиксирован, rect — выбор пользователя); пустые
-     * рамки не снапим (нечему прилипать).
-     */
-    private fun snapToMembers(state: FrameEditState, frameId: Int): FrameEditState {
-        val frame = state.frames.firstOrNull { it.id == frameId } ?: return state
-        if (frame.forcedLines != null) return state
-        val members = state.lines.filter {
-            frame.rect.left <= it.bbox.centerX && it.bbox.centerX < frame.rect.right &&
-                frame.rect.top <= it.bbox.centerY && it.bbox.centerY < frame.rect.bottom
-        }
-        if (members.isEmpty()) return state
-        return state.copy(frames = state.frames.withRect(frameId, unionOf(members)))
-    }
 
     /**
      * Решение пользователя 2026-11-25 (device round 3): рамок внутри рамок
