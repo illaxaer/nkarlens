@@ -33,6 +33,9 @@ data class UiState(
     val selectivePass: Boolean = false,
     // Manual «Точнее» pass in flight for this block (button shows «переводится…»).
     val accurateBlockId: Int? = null,
+    // Blocks whose card currently shows the readable transliteration instead of
+    // the translation (menu action «Транслитерация»).
+    val transliteratedIds: Set<Int> = emptySet(),
     // A model pack install (copy + translator reload) is running.
     val installingModel: Boolean = false,
 ) {

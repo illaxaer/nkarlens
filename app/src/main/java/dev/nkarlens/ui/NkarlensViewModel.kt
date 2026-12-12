@@ -1493,6 +1493,30 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         retranslate()
     }
 
+    /** Toggles the readable transliteration of one card without retranslating. */
+    fun toggleBlockTransliteration(id: Int) {
+        if (_state.value?.blocks?.any { it.id == id } != true) return
+        update { withTransliterationToggled(id) }
+    }
+
+    /**
+     * Removes one block from the result and from every OCR input the next
+     * retranslation uses. An in-flight accurate pass for this block is
+     * cancelled first so it cannot publish the deleted card back.
+     */
+    fun deleteBlock(id: Int) {
+        val state = _state.value ?: return
+        if (state.busy) return
+        if (state.blocks.none { it.id == id }) return
+        if (state.accurateBlockId == id) jobs.cancelAccurate()
+        synchronized(blockInputs) {
+            blockInputs.removeAll { it.id == id }
+            blockMembership.remove(id)
+            blockForced.remove(id)
+        }
+        update { withBlockDeleted(id) }
+    }
+
     fun installModelPack(uri: Uri) {
         jobs.launchInstall {
             update {

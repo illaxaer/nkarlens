@@ -449,11 +449,25 @@ class MainActivity : AppCompatActivity() {
     private fun showBlockMenu(block: TranslatedBlock, anchor: View) {
         val popup = PopupMenu(this, anchor)
         popup.menuInflater.inflate(R.menu.menu_block, popup.menu)
+        val hasTranslation = BlockMenuAction.TRANSLITERATE in blockMenuActions(block)
+        val transliterateItem = popup.menu.findItem(R.id.action_transliterate_block)
+        transliterateItem.isVisible = hasTranslation
+        transliterateItem.title = getString(
+            if (viewModel.state.value?.transliteratedIds?.contains(block.id) == true) {
+                R.string.show_translation
+            } else {
+                R.string.transliterate_block
+            },
+        )
+        popup.menu.findItem(R.id.action_delete_block).isVisible = hasTranslation
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.action_edit_block -> showEditDialog(block)
                 R.id.action_copy_block ->
                     copyText(block.translation.ifBlank { block.originalText })
+                R.id.action_transliterate_block ->
+                    viewModel.toggleBlockTransliteration(block.id)
+                R.id.action_delete_block -> viewModel.deleteBlock(block.id)
                 else -> return@setOnMenuItemClickListener false
             }
             true
@@ -679,6 +693,8 @@ class MainActivity : AppCompatActivity() {
         binding.overlayView.setTransliterationTarget(state.language.transliterationTarget())
         adapter.translatingIds = state.translatingIds
         adapter.accurateBlockId = state.accurateBlockId
+        adapter.transliteratedIds = state.transliteratedIds
+        adapter.translationTarget = state.language.transliterationTarget()
         // Final review I2: номер едет в элементе — DiffUtil перерисовывает
         // карточки, у которых сдвинулась позиция.
         adapter.submitList(

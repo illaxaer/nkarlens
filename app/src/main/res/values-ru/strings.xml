@@ -62,6 +62,9 @@
     <string name="rotation_format">поворот: %1$d°</string>
     <string name="copy">Копировать</string>
     <string name="accurate_translate">Точнее</string>
+    <string name="transliterate_block">Транслитерация</string>
+    <string name="show_translation">Показать перевод</string>
+    <string name="delete_block">Удалить блок</string>
     <string name="copy_all">Копировать всё</string>
     <string name="share_all">Поделиться</string>
     <string name="share_header_format">Nkarlens — армянский → %1$s</string>

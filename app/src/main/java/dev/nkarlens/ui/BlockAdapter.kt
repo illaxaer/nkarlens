@@ -12,6 +12,7 @@ import dev.nkarlens.R
 import dev.nkarlens.databinding.ItemBlockBinding
 import dev.nkarlens.domain.BlockStrategy
 import dev.nkarlens.domain.TranslatedBlock
+import dev.nkarlens.text.TransliterationTarget
 
 /**
  * Final review I2: позиционный номер едет В элементе списка — DiffUtil
@@ -58,6 +59,25 @@ class BlockAdapter(
     // The speaking state depends on this id, not on block contents, so only the
     // two affected cards need a rebind when speech moves between blocks.
     private var speakingBlockId: Int? = null
+
+    // Cards toggled to show the readable transliteration instead of translation.
+    var transliteratedIds: Set<Int> = emptySet()
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyDataSetChanged()
+            }
+        }
+
+    // Target script chosen by the RU/EN selector: RU uses Cyrillic, EN uses
+    // readable Latin without diacritics.
+    var translationTarget: TransliterationTarget = TransliterationTarget.LATIN_READABLE
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyDataSetChanged()
+            }
+        }
 
     fun setSpeakingBlock(id: Int?) {
         if (speakingBlockId == id) return
@@ -109,12 +129,16 @@ class BlockAdapter(
             }
 
             val translating = block.id in translatingIds
-            binding.translation.text = if (translating && block.translation.isBlank()) {
-                context.getString(R.string.block_translating)
-            } else {
-                block.translation.ifBlank {
+            binding.translation.text = when {
+                translating && block.translation.isBlank() ->
+                    context.getString(R.string.block_translating)
+                block.translation.isBlank() ->
                     context.getString(R.string.empty_translation)
-                }
+                else -> blockDisplayText(
+                    block,
+                    transliterated = block.id in transliteratedIds,
+                    target = translationTarget,
+                )
             }
             // v1.4 device battery: статус в курсиве и приглушённом цвете,
             // чтобы он не читался как готовый перевод.
