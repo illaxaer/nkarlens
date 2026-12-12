@@ -1885,6 +1885,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             val active = snapshotBlockTranslator(if (isTranslationAvailable(target)) translator else null, target)
             val translated = inputs.map { input ->
                 currentCoroutineContext().ensureActive()
+                val sentenceCount =
+                    SentenceSplitter.split(TextNormalizer.normalize(input.text)).size
+                        .coerceAtLeast(1)
                 val result = active.translate(
                     id = input.id,
                     text = input.text,
@@ -1898,6 +1901,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     lines = blockMembership[input.id].orEmpty(),
                 )
                 currentCoroutineContext().ensureActive()
+                AppLog.i("JOB", BlockLogFormatter.format(result, sentenceCount))
                 result
             }
             lastTranslateMs = System.currentTimeMillis() - started
