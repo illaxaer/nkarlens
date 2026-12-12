@@ -3,6 +3,7 @@ package dev.nkarlens.ui
 import dev.nkarlens.domain.BlockStrategy
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.ocr.BoundingBox
+import dev.nkarlens.translate.BlockTranslator
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -23,13 +24,26 @@ class AccurateButtonTest {
     }
 
     @Test
-    fun accurateBlockIsHidden() {
-        assertEquals(AccurateButtonState.HIDDEN, accurateButtonState(block(4), emptySet(), null))
+    fun blockWithDefaultBeamIsRefinable() {
+        assertEquals(AccurateButtonState.ENABLED, accurateButtonState(block(0), emptySet(), null))
+    }
+
+    @Test
+    fun accuratePassIsHidden() {
+        val ready = block(1).copy(accuratePass = true)
+        assertEquals(AccurateButtonState.HIDDEN, accurateButtonState(ready, emptySet(), null))
+    }
+
+    @Test
+    fun transliteratedBlockIsNotRefinable() {
+        val t = block(1).copy(strategy = BlockStrategy.TRANSLITERATED)
+        assertEquals(AccurateButtonState.DISABLED, accurateButtonState(t, emptySet(), null))
     }
 
     @Test
     fun nonNmtDisabled() {
-        assertEquals(AccurateButtonState.DISABLED, accurateButtonState(block(0), emptySet(), null))
+        val t = block(0).copy(strategy = BlockStrategy.TRANSLITERATED)
+        assertEquals(AccurateButtonState.DISABLED, accurateButtonState(t, emptySet(), null))
     }
 
     @Test
@@ -43,14 +57,21 @@ class AccurateButtonTest {
     }
 
     @Test
-    fun onlyAccurateBlocksAreHidden() {
-        val fastStates = (0..3).map {
-            accurateButtonState(block(it), emptySet(), null)
-        }.toSet()
-        assertEquals(
-            setOf(AccurateButtonState.DISABLED, AccurateButtonState.ENABLED),
-            fastStates,
-        )
-        assertEquals(AccurateButtonState.HIDDEN, accurateButtonState(block(4), emptySet(), null))
+    fun allNmtBeamsAreRefinable() {
+        for (beam in 0..4) {
+            assertEquals(
+                "beam $beam",
+                AccurateButtonState.ENABLED,
+                accurateButtonState(block(beam), emptySet(), null),
+            )
+        }
+    }
+
+    @Test
+    fun accurateBeamUsesFourForHybridAndEightOtherwise() {
+        assertEquals(4, BlockTranslator.accurateBeamFor(1, hybrid = true))
+        assertEquals(4, BlockTranslator.accurateBeamFor(4, hybrid = true))
+        assertEquals(8, BlockTranslator.accurateBeamFor(4, hybrid = false))
+        assertEquals(8, BlockTranslator.accurateBeamFor(0, hybrid = false))
     }
 }

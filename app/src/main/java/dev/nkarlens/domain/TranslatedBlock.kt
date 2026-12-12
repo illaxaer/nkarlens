@@ -39,6 +39,8 @@ data class TranslatedBlock(
     val correctionCount: Int = 0,
     /** Text after safe normalization; null when nothing was corrected. */
     val correctedText: String? = null,
+    /** This block already went through the manual «Точнее» pass. */
+    val accuratePass: Boolean = false,
 ) {
     val lowConfidence: Boolean get() = confidence < LOW_CONFIDENCE
 

@@ -574,6 +574,17 @@ class BlockTranslator(
          */
         const val ACCURATE_BEAM = 4
 
+        /** Manual pass for blocks whose fast path already used the engine default beam. */
+        const val ACCURATE_BEAM_FALLBACK = 8
+
+        /**
+         * Beam for the manual «Точнее» pass. Hybrid RU blocks normally used beam 1–4, so
+         * beam4 is a meaningful refinement; blocks without hybrid beam (EN/default) already
+         * ran at the engine default beam4, so they need beam8 to speed up.
+         */
+        fun accurateBeamFor(beamUsed: Int, hybrid: Boolean): Int =
+            if (hybrid && beamUsed in 1..ACCURATE_BEAM) ACCURATE_BEAM else ACCURATE_BEAM_FALLBACK
+
         /**
          * True for chunks that visually start a new line in the OCR block (bullet, digit- or
          * parenthesis-led table/receipt row). Such chunks are joined with a newline rather than

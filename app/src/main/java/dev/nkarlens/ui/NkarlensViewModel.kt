@@ -1771,9 +1771,16 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         if (state.accurateBlockId != null) return
         if (state.busy || state.translatingIds.isNotEmpty()) return
         val block = state.blocks.firstOrNull { it.id == id } ?: return
-        if (block.beamUsed !in 1..3) return
+        if (block.accuratePass) return
+        if (block.strategy != BlockStrategy.NMT_ONLY &&
+            block.strategy != BlockStrategy.PROTECT_AND_NMT
+        ) {
+            return
+        }
         val input = synchronized(blockInputs) { blockInputs.firstOrNull { it.id == id } } ?: return
         val target = state.language
+        val hybrid = target == Language.RU && translator?.supportsHybridBeam == true
+        val beam = BlockTranslator.accurateBeamFor(block.beamUsed, hybrid)
         val previousTranslation = block.translation
         update {
             copy(
@@ -1801,7 +1808,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         snapshotBlockTranslator(
                             if (isTranslationAvailable(target)) translator else null,
                             target,
-                            forceBeam = BlockTranslator.ACCURATE_BEAM,
+                            forceBeam = beam,
                         ).translate(
                             id = input.id,
                             text = input.text,
@@ -1828,7 +1835,11 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
                 currentCoroutineContext().ensureActive()
-                update { copy(blocks = blocks.map { if (it.id == id) done else it }) }
+                update {
+                    copy(blocks = blocks.map {
+                        if (it.id == id) done.copy(accuratePass = true) else it
+                    })
+                }
                 AppLog.i("JOB", BlockLogFormatter.format(done, sentenceCount))
             } catch (e: CancellationException) {
                 update { AccurateInterruption.restore(this, id, previousTranslation) }
