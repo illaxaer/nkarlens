@@ -279,6 +279,24 @@ class BlockTranslatorTest {
     }
 
     @Test
+    fun multiLineGlossaryLineSkipsNmt() = runBlocking {
+        val translator = ConstantTranslator("перевод")
+        val block = BlockTranslator(translator).translate(
+            0,
+            "ԱՐՏԱՐԺՈՒՅԹԻ ԱՌՔ ՈՒ ՎԱՃԱՌՔԻ ՎԵՐԱԲԵՐՅԱԼ ԱՆԴՈՐՐԱԳԻՐ\nժամ:18:38:09",
+            90,
+            bbox,
+            Language.RU,
+            receiptContext = true,
+        )
+        assertEquals(0, translator.calls)
+        assertEquals(
+            "Квитанция о покупке и продаже валюты Время:18:38:09",
+            block.translation,
+        )
+    }
+
+    @Test
     fun cacheAvoidsSecondTranslation() = runBlocking {
         val translator = FakeTranslator()
         val blockTranslator = BlockTranslator(translator)

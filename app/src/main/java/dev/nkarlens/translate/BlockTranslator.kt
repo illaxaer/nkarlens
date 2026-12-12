@@ -321,7 +321,15 @@ class BlockTranslator(
                 continue
             }
             if (receiptContext || isTerminologyLike(singleLine)) {
-                val term = Glossary.translateTerm(singleLine, target)
+                // A block that merged several lines (title + timestamp, label +
+                // value) is not an exact term, but may still be fully covered
+                // by glossary phrases. Single-word chunks keep exact matching
+                // so ordinary sentences always reach NMT.
+                val term = if (singleLine.any { it.isWhitespace() }) {
+                    Glossary.translateLine(singleLine, target)
+                } else {
+                    Glossary.translateTerm(singleLine, target)
+                }
                 if (term != null) {
                     plans += ChunkPlan(chunk, singleLine, 0, null, ready = term)
                     continue

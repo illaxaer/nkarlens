@@ -165,6 +165,23 @@ class GlossaryTest {
     }
 
     @Test
+    fun armenianCaseIsIgnoredWhenMatchingTerms() {
+        assertEquals("Время", Glossary.translateLine("ժամ", Language.RU))
+        assertEquals("Time", Glossary.translateLine("ԺԱՄ", Language.EN))
+    }
+
+    @Test
+    fun receiptTitleWithTimeIsTranslatedAsOneLine() {
+        assertEquals(
+            "Квитанция о покупке и продаже валюты Время:18:38:09",
+            Glossary.translateLine(
+                "ԱՐՏԱՐԺՈՒՅԹԻ ԱՌՔ ՈՒ ՎԱՃԱՌՔԻ ՎԵՐԱԲԵՐՅԱԼ ԱՆԴՈՐՐԱԳԻՐ ժամ:18:38:09",
+                Language.RU,
+            ),
+        )
+    }
+
+    @Test
     fun lineWithUnknownArmenianWordIsNotTranslated() {
         assertNull(Glossary.translateLine("Սթեյք զարմանալի", Language.EN))
     }
