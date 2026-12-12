@@ -1123,6 +1123,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
         update { LensMode.apply(this, active) }
         if (active) {
+            // Plaques from the previous Lens session must not make the startup
+            // gate think text is already on screen: that would commit the first
+            // frame and wait for the 8-second throttle before OCR.
+            lensStateWriter.resetForFreshLens()
             // Warm the Paddle sessions while CameraX starts so the first live
             // frame does not pay the whole model init cost.
             viewModelScope.launch(Dispatchers.Default) {

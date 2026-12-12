@@ -1,6 +1,11 @@
 package dev.nkarlens.ui
 
+import dev.nkarlens.domain.BlockStrategy
+import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.LensState
+import dev.nkarlens.lens.LensStartupGate
+import dev.nkarlens.lens.StartupDecision
+import dev.nkarlens.ocr.BoundingBox
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -40,6 +45,37 @@ class LensStateWriterTest {
         writer.setCurrent(LensState(busy = true))
         assertTrue(writer.current().busy)
         assertTrue(writer.update(token) { it.copy(busy = false) })
+    }
+
+    @Test
+    fun freshLensSessionDropsStaleOverlayBeforeStartupGate() {
+        val writer = LensStateWriter()
+        val staleItem = LensOverlayItem(
+            id = 1,
+            bbox = BoundingBox(0, 0, 10, 10),
+            words = emptyList(),
+            originalText = "Բարև",
+            translatedText = "Привет",
+            strategy = BlockStrategy.NMT_ONLY,
+            isProperNoun = false,
+        )
+        val token = writer.begin()
+        writer.update(token) { it.copy(items = listOf(staleItem)) }
+
+        val staleGate = LensStartupGate(nowMs = { 0L })
+        assertEquals(
+            StartupDecision.ENTER_NORMAL,
+            staleGate.decide(writer.current().items.isNotEmpty()),
+        )
+
+        writer.resetForFreshLens()
+
+        assertTrue(writer.current().items.isEmpty())
+        val freshGate = LensStartupGate(nowMs = { 0L })
+        assertEquals(
+            StartupDecision.OCR_STARTUP,
+            freshGate.decide(writer.current().items.isNotEmpty()),
+        )
     }
 
     @Test

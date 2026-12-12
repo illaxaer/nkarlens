@@ -44,6 +44,13 @@ class LensStateWriter(initial: LensState = LensState()) {
         mutableState.value = value
     }
 
+    /**
+     * Starts a fresh Lens session. Drops plaques left from a previous session so
+     * [dev.nkarlens.lens.LensStartupGate] sees no text and runs the first OCR
+     * immediately instead of waiting for the 8-second normal throttle.
+     */
+    fun resetForFreshLens() = clear()
+
     /** Clears the overlay and invalidates every in-flight writer, including a capture. */
     fun clear() = synchronized(lock) {
         generation += 1
