@@ -11,6 +11,7 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import dev.nkarlens.R
 import dev.nkarlens.common.AppLog
+import dev.nkarlens.common.BlockLogFormatter
 import dev.nkarlens.domain.BlockChange
 import dev.nkarlens.domain.BlockInput
 import dev.nkarlens.domain.BlockStrategy
@@ -530,7 +531,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                             }
                             AppLog.i(
                                 "JOB",
-                                "block ${done.id} translated sentences=$sentenceCount",
+                                BlockLogFormatter.format(done, sentenceCount),
                             )
                         }
                         lastTranslateMs = System.currentTimeMillis() - started
@@ -1047,6 +1048,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         val started = System.currentTimeMillis()
         for (input in inputsToTranslate) {
             currentCoroutineContext().ensureActive()
+            val sentenceCount =
+                SentenceSplitter.split(TextNormalizer.normalize(input.text)).size
+                    .coerceAtLeast(1)
             var translated: TranslatedBlock? = null
             withContext(Dispatchers.Default) {
                 engineMutex.withLock {
@@ -1096,6 +1100,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     translatingIds = translatingIds - done.id,
                 )
             }
+            AppLog.i("JOB", BlockLogFormatter.format(done, sentenceCount))
         }
         lastTranslateMs = System.currentTimeMillis() - started
         update {
@@ -1785,6 +1790,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             val progressScope = this
             try {
                 ensureTranslator()
+                val sentenceCount =
+                    SentenceSplitter.split(TextNormalizer.normalize(input.text)).size
+                        .coerceAtLeast(1)
                 val lines = blockMembership[id]?.map {
                     BlockTranslator.LineConfidence(TextNormalizer.normalize(it.text).trim(), it.confidence)
                 } ?: emptyList()
@@ -1821,6 +1829,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 }
                 currentCoroutineContext().ensureActive()
                 update { copy(blocks = blocks.map { if (it.id == id) done else it }) }
+                AppLog.i("JOB", BlockLogFormatter.format(done, sentenceCount))
             } catch (e: CancellationException) {
                 update { AccurateInterruption.restore(this, id, previousTranslation) }
                 throw e
