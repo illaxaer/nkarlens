@@ -41,6 +41,7 @@ class OverlayView @JvmOverloads constructor(
 
     private val transliteratedIds = mutableSetOf<Int>()
     private var transliterationTarget = TransliterationTarget.LATIN_READABLE
+    private var transliterationEnabled = true
 
     private val rectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -121,6 +122,13 @@ class OverlayView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setTransliterationEnabled(enabled: Boolean) {
+        if (transliterationEnabled == enabled) return
+        transliterationEnabled = enabled
+        if (!enabled) transliteratedIds.clear()
+        invalidate()
+    }
+
     interface Callbacks {
         fun onBlockTap(item: LensOverlayItem)
         fun onSpeakBlock(item: LensOverlayItem)
@@ -165,19 +173,21 @@ class OverlayView @JvmOverloads constructor(
                 speakerPaint.strokeWidth = minOf(1.7f * density, layout.speakerScale * 0.2f)
                 canvas.drawCircle(layout.speakCx, layout.speakCy, layout.radius, buttonPaint)
                 drawSpeakerIcon(canvas, layout.speakCx, layout.speakCy, layout.speakerScale)
-                canvas.drawCircle(
-                    layout.transcribeCx,
-                    layout.transcribeCy,
-                    layout.radius,
-                    buttonPaint,
-                )
-                buttonTextPaint.textSize = layout.textSize
-                canvas.drawText(
-                    "T",
-                    layout.transcribeCx,
-                    buttonBaseline(layout.transcribeCy),
-                    buttonTextPaint,
-                )
+                if (transliterationEnabled) {
+                    canvas.drawCircle(
+                        layout.transcribeCx,
+                        layout.transcribeCy,
+                        layout.radius,
+                        buttonPaint,
+                    )
+                    buttonTextPaint.textSize = layout.textSize
+                    canvas.drawText(
+                        "T",
+                        layout.transcribeCx,
+                        buttonBaseline(layout.transcribeCy),
+                        buttonTextPaint,
+                    )
+                }
             }
         }
     }
@@ -286,7 +296,16 @@ class OverlayView @JvmOverloads constructor(
         if (event.action != MotionEvent.ACTION_DOWN) return super.onTouchEvent(event)
         if (width <= 0 || height <= 0 || frameWidth <= 0 || frameHeight <= 0) return false
         val transform = CoordinateMapper.fillTransform(frameWidth, frameHeight, width, height)
-        val target = findTapped(event.x, event.y, width, height, items, transform, density)
+        val target = findTapped(
+            event.x,
+            event.y,
+            width,
+            height,
+            items,
+            transform,
+            density,
+            transliterationEnabled,
+        )
         when (target) {
             is TapTarget.Block -> callbacks?.onBlockTap(target.item)
             is TapTarget.Button -> callbacks?.onSpeakBlock(target.item)
@@ -320,6 +339,7 @@ class OverlayView @JvmOverloads constructor(
             items: List<LensOverlayItem>,
             transform: Transform,
             density: Float = 1f,
+            transliterationEnabled: Boolean = true,
         ): TapTarget? {
             if (viewW <= 0 || viewH <= 0) return null
 
@@ -334,14 +354,16 @@ class OverlayView @JvmOverloads constructor(
                     return TapTarget.Button(item)
                 }
             }
-            for (item in items.asReversed()) {
-                val mapped = transform.mapBox(item.bbox)
-                val layout = overlayButtonLayout(mapped, density)
-                if (layout.radius <= 0f) continue
-                val tdx = x - layout.transcribeCx
-                val tdy = y - layout.transcribeCy
-                if (tdx * tdx + tdy * tdy <= layout.radius * layout.radius) {
-                    return TapTarget.Transcribe(item)
+            if (transliterationEnabled) {
+                for (item in items.asReversed()) {
+                    val mapped = transform.mapBox(item.bbox)
+                    val layout = overlayButtonLayout(mapped, density)
+                    if (layout.radius <= 0f) continue
+                    val tdx = x - layout.transcribeCx
+                    val tdy = y - layout.transcribeCy
+                    if (tdx * tdx + tdy * tdy <= layout.radius * layout.radius) {
+                        return TapTarget.Transcribe(item)
+                    }
                 }
             }
 

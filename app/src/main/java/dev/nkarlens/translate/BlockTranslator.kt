@@ -18,6 +18,7 @@ import dev.nkarlens.text.ReceiptRenderer
 import dev.nkarlens.text.SentenceSplitter
 import dev.nkarlens.text.TextNormalizer
 import dev.nkarlens.text.TextSpan
+import dev.nkarlens.text.supportsTransliteration
 import dev.nkarlens.text.transliterationTarget
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -102,7 +103,7 @@ class BlockTranslator(
             )
         }
 
-        if (isProperNoun) {
+        if (isProperNoun && target.supportsTransliteration) {
             return TranslatedBlock(
                 id = id,
                 originalText = normalized,

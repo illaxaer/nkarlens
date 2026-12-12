@@ -592,6 +592,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             copy(
                 language = language,
                 translationAvailable = isTranslationAvailable(language),
+                // Transliteration is English-only; a language switch must not
+                // leave a Russian card in transliterated form.
+                transliteratedIds = emptySet(),
             )
         }
         // A target switch invalidates every Lens translation: never re-attach an

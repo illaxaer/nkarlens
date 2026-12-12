@@ -87,6 +87,17 @@ class OverlayHitTestTest {
     }
 
     @Test
+    fun transliterationDisabledMakesTCircleBody() {
+        val it = item(BoundingBox(0, 0, 100, 100))
+        val transform = Transform(1f, 0f, 0f)
+        val target = OverlayView.findTapped(
+            84f, 16f, 100, 100, listOf(it), transform,
+            transliterationEnabled = false,
+        )
+        assertTrue(target is OverlayView.TapTarget.Block)
+    }
+
+    @Test
     fun pointOnSpeakerCircleReturnsSpeakNotTranscribe() {
         val it = item(BoundingBox(0, 0, 100, 100))
         val transform = Transform(1f, 0f, 0f)

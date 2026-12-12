@@ -45,6 +45,7 @@ import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.image.BitmapLoader
 import dev.nkarlens.spell.NormalizerPreferences
+import dev.nkarlens.text.supportsTransliteration
 import dev.nkarlens.text.transliterationTarget
 import dev.nkarlens.translate.ModelLocator
 import dev.nkarlens.translate.PivotBenchmark
@@ -449,9 +450,12 @@ class MainActivity : AppCompatActivity() {
     private fun showBlockMenu(block: TranslatedBlock, anchor: View) {
         val popup = PopupMenu(this, anchor)
         popup.menuInflater.inflate(R.menu.menu_block, popup.menu)
-        val hasTranslation = BlockMenuAction.TRANSLITERATE in blockMenuActions(block)
+        val language = viewModel.state.value?.language ?: Language.RU
+        val actions = blockMenuActions(block, language)
+        val hasTranslation = BlockMenuAction.DELETE in actions
+        val showTransliteration = BlockMenuAction.TRANSLITERATE in actions
         val transliterateItem = popup.menu.findItem(R.id.action_transliterate_block)
-        transliterateItem.isVisible = hasTranslation
+        transliterateItem.isVisible = showTransliteration
         transliterateItem.title = getString(
             if (viewModel.state.value?.transliteratedIds?.contains(block.id) == true) {
                 R.string.show_translation
@@ -691,9 +695,11 @@ class MainActivity : AppCompatActivity() {
             selectedId = state.blocks.firstOrNull { it.isSelected }?.id,
         )
         binding.overlayView.setTransliterationTarget(state.language.transliterationTarget())
+        binding.overlayView.setTransliterationEnabled(state.language.supportsTransliteration)
         adapter.translatingIds = state.translatingIds
         adapter.accurateBlockId = state.accurateBlockId
-        adapter.transliteratedIds = state.transliteratedIds
+        adapter.transliteratedIds =
+            if (state.language.supportsTransliteration) state.transliteratedIds else emptySet()
         adapter.translationTarget = state.language.transliterationTarget()
         // Final review I2: номер едет в элементе — DiffUtil перерисовывает
         // карточки, у которых сдвинулась позиция.

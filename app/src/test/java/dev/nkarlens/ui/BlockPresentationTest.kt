@@ -1,6 +1,7 @@
 package dev.nkarlens.ui
 
 import dev.nkarlens.domain.BlockStrategy
+import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.domain.UiState
 import dev.nkarlens.ocr.BoundingBox
@@ -36,6 +37,15 @@ class BlockPresentationTest {
                 BlockMenuAction.DELETE,
             ),
             blockMenuActions(b),
+        )
+    }
+
+    @Test
+    fun ruHasTranslationAndDeleteWithoutTransliteration() {
+        val b = block(translation = "Текст")
+        assertEquals(
+            listOf(BlockMenuAction.EDIT, BlockMenuAction.COPY, BlockMenuAction.DELETE),
+            blockMenuActions(b, Language.RU),
         )
     }
 

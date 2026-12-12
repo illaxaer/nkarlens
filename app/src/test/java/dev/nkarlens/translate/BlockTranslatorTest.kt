@@ -652,14 +652,14 @@ class BlockTranslatorTest {
             "Ես Գագիկի հետ եմ",
             90,
             bbox,
-            Language.RU,
+            Language.EN,
             isProperNoun = true,
         )
         assertEquals(BlockStrategy.TRANSLITERATED, block.strategy)
         assertEquals(
             ArmenianTransliterator.transliterate(
                 "Ես Գագիկի հետ եմ",
-                Language.RU.transliterationTarget(),
+                Language.EN.transliterationTarget(),
             ),
             block.translation,
         )
@@ -673,10 +673,12 @@ class BlockTranslatorTest {
             0, "Գագիկ", 90, bbox, Language.EN, isProperNoun = true,
         )
         assertEquals("Gagik", en.translation)
-        val ru = BlockTranslator(FakeTranslator()).translate(
+        val ruTranslator = FakeTranslator()
+        val ru = BlockTranslator(ruTranslator).translate(
             0, "Գագիկ", 90, bbox, Language.RU, isProperNoun = true,
         )
-        assertEquals("Гагик", ru.translation)
+        assertEquals("RU:Գագիկ", ru.translation)
+        assertEquals(1, ruTranslator.calls)
     }
 
     @Test
@@ -688,7 +690,7 @@ class BlockTranslatorTest {
             "Ես Գագիկի հետ եմ",
             90,
             bbox,
-            Language.RU,
+            Language.EN,
             isProperNoun = true,
         )
         val plain = blockTranslator.translate(1, "Բարեւ", 90, bbox, Language.RU)
@@ -1067,7 +1069,7 @@ class BlockTranslatorTest {
     fun properNounSkipsNormalizer() = runBlocking {
         val normalizer = SafeNormalizer(edgeOracle, enabled = setOf(Category.EDGE))
         val block = BlockTranslator(FakeTranslator(), normalizerProvider = { normalizer })
-            .translate(1, "մպելիք", 90, bbox, Language.RU, isProperNoun = true)
+            .translate(1, "մպելիք", 90, bbox, Language.EN, isProperNoun = true)
 
         assertEquals("մպելիք", block.originalText)
         assertNull(block.correctedText)

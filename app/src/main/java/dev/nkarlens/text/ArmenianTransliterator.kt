@@ -23,6 +23,13 @@ fun Language.transliterationTarget(): TransliterationTarget = when (this) {
 }
 
 /**
+ * Transliteration is an English-reader aid only. Russian shows a normal
+ * translation, so RU must not expose transliteration actions or Lens T buttons.
+ */
+val Language.supportsTransliteration: Boolean
+    get() = this == Language.EN
+
+/**
  * Transliterates Armenian text to Latin (ISO 9985:1996), Cyrillic (common Russian
  * practice), or practical Latin without diacritics for English readers.
  *

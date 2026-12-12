@@ -2,6 +2,7 @@ package dev.nkarlens.text
 
 import dev.nkarlens.domain.Language
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -110,6 +111,12 @@ class ArmenianTransliteratorTest {
     fun languagePicksTarget() {
         assertEquals(TransliterationTarget.RU_PRACTICAL, Language.RU.transliterationTarget())
         assertEquals(TransliterationTarget.LATIN_READABLE, Language.EN.transliterationTarget())
+    }
+
+    @Test
+    fun languageSupport() {
+        assertTrue(Language.EN.supportsTransliteration)
+        assertFalse(Language.RU.supportsTransliteration)
     }
 
     @Test
