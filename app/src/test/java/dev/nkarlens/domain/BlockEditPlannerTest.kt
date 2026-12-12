@@ -258,3 +258,19 @@ class BlockEditPlannerTest {
         assertEquals(listOf(2, 3), plan.removedIds)
     }
 }
+
+class BlockEditPlannerPersistenceTest {
+    @Test
+    fun `plan keeps frame rect and dirty flag`() {
+        val a = OcrLine("alpha", 90, BoundingBox(40, 40, 60, 60))
+        val frame = EditFrame(1, BoundingBox(10, 10, 90, 90), dirty = true)
+        val plan = BlockEditPlanner.plan(
+            frames = listOf(frame),
+            allLines = listOf(a),
+            existing = mapOf(1 to listOf(a)),
+        )
+        val block = plan.blocks.single()
+        assertEquals(BoundingBox(10, 10, 90, 90), block.frameRect)
+        assertTrue(block.dirty)
+    }
+}

@@ -23,10 +23,10 @@ import dev.nkarlens.ocr.BoundingBox
  * view touches into image-space [EditEvent]s for the ViewModel.
  *
  * All gesture logic lives in the pure [FrameEditSession]; this view only
- * maps coordinates and paints (design Rulings 3-4: frame rect is raw
- * during a drag, union of member boxes at rest; the bitmap and the frame
- * coordinates share one space, so no CoordinateMapper round-trip is
- * needed for anything but view->image touch mapping).
+ * maps coordinates and paints. The selector rect is always the user's
+ * truth: a dirty frame stays visible as a dashed outline until it is
+ * re-recognized; the bitmap and the frame coordinates share one space, so
+ * no CoordinateMapper round-trip is needed for view->image touch mapping.
  */
 class EditFramesView @JvmOverloads constructor(
     context: Context,
@@ -138,7 +138,7 @@ class EditFramesView @JvmOverloads constructor(
             val display = frame.rect
             setRect(display, scale)
             canvas.drawRect(rect, when {
-                members.isEmpty() -> dashedPaint
+                frame.dirty || members.isEmpty() -> dashedPaint
                 dragging(frame.id) -> frameDragPaint
                 else -> framePaint
             })

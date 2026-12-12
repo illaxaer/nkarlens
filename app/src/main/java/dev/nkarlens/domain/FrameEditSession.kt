@@ -55,7 +55,7 @@ data class FrameEditState(
     val imageHeight: Int = 0,
     /** Пул строк сеанса: членство рамок живёт по центрам этих строк. */
     val lines: List<OcrLine> = emptyList(),
-    /** Селекторные прямоугольники. В покое вид рисует union членов. */
+    /** Селекторные прямоугольники; в покое вид рисует сам rect, а не union членов. */
     val frames: List<EditFrame> = emptyList(),
     val selectedFrameId: Int? = null,
     /** Рамка, на которой идёт «распознать заново»: жесты на ней игнорируются. */
@@ -85,6 +85,8 @@ object FrameEditSession {
         imageHeight: Int,
         handleRadiusPx: Float,
         sessionId: Long = 0L,
+        rects: Map<Int, BoundingBox> = emptyMap(),
+        dirty: Set<Int> = emptySet(),
     ): FrameEditState = FrameEditState(
         active = true,
         sessionId = sessionId,
@@ -92,10 +94,16 @@ object FrameEditSession {
         imageHeight = imageHeight,
         lines = lines,
         // Final review C2: forced-рамки (перераспознанные) переживают сеанс —
-        // rect от форс-строк, форс-членство сохраняется.
+        // rect от форс-строк, форс-членство сохраняется. A user-resized rect is
+        // kept even when it is larger than the recognized lines.
         frames = membership.map { (id, ls) ->
             val f = forced[id]
-            EditFrame(id, unionOf(f ?: ls), f)
+            EditFrame(
+                id = id,
+                rect = rects[id] ?: unionOf(f ?: ls),
+                forcedLines = f,
+                dirty = id in dirty,
+            )
         },
         handleRadiusPx = handleRadiusPx,
     )
@@ -127,7 +135,7 @@ object FrameEditSession {
         )
         val id = state.nextFrameId
         return state.copy(
-            frames = state.frames + EditFrame(id = id, rect = rect),
+            frames = state.frames + EditFrame(id = id, rect = rect, dirty = true),
             selectedFrameId = id,
             nextFrameId = id - 1,
         )
@@ -144,7 +152,7 @@ object FrameEditSession {
         val target = state.frames.firstOrNull { it.id == frameId } ?: return state
         val oldForced = target.forcedLines.orEmpty()
         val updated = state.frames.map {
-            if (it.id == frameId) it.copy(forcedLines = fresh) else it
+            if (it.id == frameId) it.copy(forcedLines = fresh, dirty = false) else it
         }
         val rect = target.rect
         val pool = state.lines.filterNot { line ->
@@ -297,7 +305,7 @@ object FrameEditSession {
                 } else {
                     absorbContained(
                         state.copy(
-                            frames = state.frames + EditFrame(drag.tempId, r),
+                            frames = state.frames + EditFrame(drag.tempId, r, dirty = true),
                             selectedFrameId = drag.tempId,
                             nextFrameId = state.nextFrameId - 1,
                             drag = null,
@@ -312,11 +320,11 @@ object FrameEditSession {
         val drag = state.drag ?: return state
         return when (drag) {
             is Drag.Move -> state.copy(
-                frames = state.frames.withRect(drag.startFrameId, drag.originalRect),
+                frames = state.frames.withRect(drag.startFrameId, drag.originalRect, markDirty = false),
                 drag = null,
             )
             is Drag.Resize -> state.copy(
-                frames = state.frames.withRect(drag.startFrameId, drag.originalRect),
+                frames = state.frames.withRect(drag.startFrameId, drag.originalRect, markDirty = false),
                 drag = null,
             )
             is Drag.Create -> state.copy(drag = null)
@@ -408,8 +416,13 @@ object FrameEditSession {
         .map { it.bbox }
         .reduce { acc, box -> acc.union(box) }
 
-    private fun List<EditFrame>.withRect(id: Int, rect: BoundingBox): List<EditFrame> =
-        map { if (it.id == id) it.copy(rect = rect) else it }
+    private fun List<EditFrame>.withRect(
+        id: Int,
+        rect: BoundingBox,
+        markDirty: Boolean = true,
+    ): List<EditFrame> = map {
+        if (it.id == id) it.copy(rect = rect, dirty = it.dirty || markDirty) else it
+    }
 }
 
 private fun BoundingBox.normalized(): BoundingBox = BoundingBox(

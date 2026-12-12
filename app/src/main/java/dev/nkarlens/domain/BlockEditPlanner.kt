@@ -12,6 +12,8 @@ data class EditFrame(
     val id: Int,
     val rect: BoundingBox,
     val forcedLines: List<OcrLine>? = null,
+    /** User moved/resized this frame but has not re-recognized it yet. */
+    val dirty: Boolean = false,
 )
 
 /** Что произошло с блоком при применении правки. */
@@ -23,6 +25,10 @@ data class PlannedBlock(
     val lines: List<OcrLine>,
     val bbox: BoundingBox,
     val change: BlockChange,
+    /** User selector rect; defaults to the text union for blocks never edited. */
+    val frameRect: BoundingBox = bbox,
+    /** True while the selector was moved/resized and not re-recognized. */
+    val dirty: Boolean = false,
 )
 
 /**
@@ -85,12 +91,18 @@ object BlockEditPlanner {
             }
         }
 
-        data class Draft(val id: Int, val lines: List<OcrLine>, val bbox: BoundingBox)
+        data class Draft(
+            val id: Int,
+            val lines: List<OcrLine>,
+            val bbox: BoundingBox,
+            val frameRect: BoundingBox,
+            val dirty: Boolean,
+        )
 
         // пустая рамка выбрасывается до union (у неё нет bbox)
         val frameDrafts = frames.mapNotNull { f ->
             val lines = members.getValue(f.id).sortedWith(lineOrder)
-            if (lines.isEmpty()) null else Draft(f.id, lines, unionOf(lines))
+            if (lines.isEmpty()) null else Draft(f.id, lines, unionOf(lines), f.rect, f.dirty)
         }
         val drafts = frameDrafts
 
@@ -114,8 +126,17 @@ object BlockEditPlanner {
 
         var nextId = (existing.keys.maxOrNull() ?: -1) + 1
         val blocks = keptNoiseFree.map { d ->
-            if (d.id in existing) PlannedBlock(d.id, d.lines, d.bbox, changeOf(d.id, d.lines, existing))
-            else PlannedBlock(nextId++, d.lines, d.bbox, BlockChange.NEW)
+            if (d.id in existing) {
+                PlannedBlock(
+                    d.id, d.lines, d.bbox, changeOf(d.id, d.lines, existing),
+                    frameRect = d.frameRect, dirty = d.dirty,
+                )
+            } else {
+                PlannedBlock(
+                    nextId++, d.lines, d.bbox, BlockChange.NEW,
+                    frameRect = d.frameRect, dirty = d.dirty,
+                )
+            }
         }
 
         val present = blocks.map { it.id }.toSet()

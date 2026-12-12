@@ -599,3 +599,46 @@ class FrameEditSessionTest {
         assertEquals(listOf(a), FrameEditSession.memberLines(state, 1))
     }
 }
+
+class FrameEditSessionPersistenceTest {
+    private fun line(text: String, l: Int, t: Int, r: Int, b: Int) =
+        OcrLine(text, 90, BoundingBox(l, t, r, b))
+
+    @Test
+    fun `start keeps the user rect and dirty flag`() {
+        val a = line("alpha", 40, 40, 60, 60)
+        val state = FrameEditSession.start(
+            membership = mapOf(1 to listOf(a)),
+            lines = listOf(a),
+            imageWidth = 1000,
+            imageHeight = 1000,
+            handleRadiusPx = 30f,
+            rects = mapOf(1 to BoundingBox(10, 10, 90, 90)),
+            dirty = setOf(1),
+        )
+        val frame = state.frames.single()
+        assertEquals(BoundingBox(10, 10, 90, 90), frame.rect)
+        assertTrue(frame.dirty)
+    }
+
+    @Test
+    fun `move sets dirty and replaceLines clears it`() {
+        val a = line("alpha", 40, 40, 60, 60)
+        val start = FrameEditSession.start(
+            membership = mapOf(1 to listOf(a)),
+            lines = listOf(a),
+            imageWidth = 1000,
+            imageHeight = 1000,
+            handleRadiusPx = 30f,
+        )
+        val moved = FrameEditSession.reduce(start, EditEvent.Down(50f, 50f))
+            .let { FrameEditSession.reduce(it, EditEvent.Move(55f, 55f)) }
+            .let { FrameEditSession.reduce(it, EditEvent.Up(55f, 55f)) }
+        val frame = moved.frames.single()
+        assertEquals(BoundingBox(45, 45, 65, 65), frame.rect)
+        assertTrue(frame.dirty)
+
+        val cleared = FrameEditSession.replaceLines(moved, 1, listOf(a))
+        assertFalse(cleared.frames.single().dirty)
+    }
+}

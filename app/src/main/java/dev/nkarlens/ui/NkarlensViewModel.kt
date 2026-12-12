@@ -157,6 +157,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     // across edit sessions; cleared on new analysis.
     private val blockForced = mutableMapOf<Int, List<OcrLine>>()
 
+    // User selector geometry survives «Готово»/re-entry; without it the next
+    // session rebuilds the frame from the recognized-line union and silently
+    // shrinks a resized frame. dirty marks frames moved/resized but not yet
+    // re-recognized (dashed outline).
+    private val blockFrameRects = mutableMapOf<Int, BoundingBox>()
+    private val blockDirty = mutableSetOf<Int>()
+
     // Fix B: preload the NLLB translator in the background at VM init so the
     // first tap translation is not delayed by a cold engine load. ensureTranslator
     // has its own engineMutex + translatorChecked guard, so this is safe to run
@@ -199,6 +206,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         synchronized(blockInputs) { blockInputs.clear() }
         blockMembership.clear()
         blockForced.clear()
+        blockFrameRects.clear()
+        blockDirty.clear()
         ocrResult = null
         currentReceiptContext = false
         jobs.launchAnalysis {
@@ -718,6 +727,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             imageHeight = bitmap.height,
             handleRadiusPx = handleRadiusPx,
             sessionId = ++nextEditSessionId,
+            rects = blockFrameRects.toMap(),
+            dirty = blockDirty.toSet(),
         )
         update { copy(editActive = true) }
     }
@@ -939,6 +950,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         synchronized(blockInputs) {
             blockInputs.clear()
             blockMembership.clear()
+            blockFrameRects.clear()
+            blockDirty.clear()
             plan.blocks.forEach { planned ->
                 val composed = planned.lines.joinToString("\n") { it.text }
                 val normalized = TextNormalizer.normalize(composed)
@@ -949,6 +962,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     planned.lines.sumOf { it.confidence } / planned.lines.size
                 }
                 blockMembership[planned.id] = planned.lines
+                blockFrameRects[planned.id] = planned.frameRect
+                if (planned.dirty) blockDirty += planned.id
                 blockInputs += BlockInput(
                     id = planned.id,
                     text = normalized,
@@ -1523,6 +1538,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             blockInputs.removeAll { it.id == id }
             blockMembership.remove(id)
             blockForced.remove(id)
+            blockFrameRects.remove(id)
+            blockDirty.remove(id)
         }
         update { withBlockDeleted(id) }
     }
