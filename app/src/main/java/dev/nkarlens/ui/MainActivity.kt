@@ -768,8 +768,6 @@ class MainActivity : AppCompatActivity() {
                 R.drawable.bg_segment_track_compact_light
             },
         )
-        binding.languageLabel.setTextColor(if (dark) white else muted)
-
         setSegment(binding.modeFull, p.mode == AppMode.FULL, white, unselected)
         setSegment(binding.modeLens, p.mode == AppMode.LENS, white, unselected)
         setSegment(

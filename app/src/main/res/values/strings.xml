@@ -35,7 +35,6 @@
     <string name="error_ocr_missing">OCR model unavailable. Reinstall the app or restore its assets.</string>
     <string name="language_ru">RU</string>
     <string name="language_en">EN</string>
-    <string name="language_label">Translate</string>
     <string name="language_content_desc">Translation target</string>
     <string name="mode_full">Full</string>
     <string name="mode_lens">Lens</string>
