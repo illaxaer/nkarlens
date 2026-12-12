@@ -183,6 +183,8 @@ object Glossary {
         Entry("ԱՄՆ դոլար", "доллар США", "US dollar"),
         Entry("հազար", "тысяча", "thousand"),
         Entry("Համար#", "Номер", "Number"),
+        // OCR often reads the final ր as հ on fiscal receipts.
+        Entry("Համարհ", "Номер", "Number"),
     ).distinctBy { it.hy.lowercase() }
         .sortedByDescending { it.hy.length }
 

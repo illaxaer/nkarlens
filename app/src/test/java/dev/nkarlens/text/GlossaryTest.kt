@@ -109,6 +109,13 @@ class GlossaryTest {
     }
 
     @Test
+    fun ocrVariantHamarahIsTranslatedAsNumber() {
+        assertEquals("Номер", Glossary.translateTerm("Համարհ", Language.RU))
+        assertEquals("Number", Glossary.translateTerm("Համարհ", Language.EN))
+        assertEquals("Номер: 201", Glossary.translateLine("Համարհ: 201", Language.RU))
+    }
+
+    @Test
     fun receiptFoodItemsAreTranslated() {
         assertEquals("Предоплата", Glossary.translateTerm("Կանխվճ", Language.RU))
         assertEquals("Пельмени", Glossary.translateTerm("Պելմենի", Language.RU))
