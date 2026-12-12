@@ -36,6 +36,7 @@ import dev.nkarlens.lens.LensCarryMatcher
 import dev.nkarlens.lens.LensStateBuilder
 import dev.nkarlens.lens.LensTapController
 import dev.nkarlens.lens.TapOutcome
+import dev.nkarlens.lens.shouldTranslateLens
 import dev.nkarlens.ocr.BoundingBox
 import dev.nkarlens.ocr.OcrLine
 import dev.nkarlens.ocr.OcrResult
@@ -1441,8 +1442,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
      * The actual translation runs on Default dispatcher under engineMutex.
      */
     fun translateLensBlock(item: LensOverlayItem) {
-        // F9.1: ignore repeat tap while this id is already translating (no duplicate job).
-        if (item.id in lensStateWriter.current().translatingIds) return
+        // F9.1: ignore repeat tap while this id is already translating (no duplicate job),
+        // and never restart a finished plaque: re-translation here would discard the
+        // ready text for 7–10 seconds. Language switches reset plaques separately.
+        if (!shouldTranslateLens(item, lensStateWriter.current().translatingIds)) return
         // Lazy-init the tap controller so the testable LensTapController seam is reused.
         val controller = lensTapController
             ?: LensTapController(lensStateAccessor, engineMutex).also {
