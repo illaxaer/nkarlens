@@ -114,6 +114,16 @@ class OverlayHitTestTest {
     }
 
     @Test
+    fun tinyBlockHitTargetIsAtLeastEightDp() {
+        val it = item(BoundingBox(0, 0, 60, 10))
+        val transform = Transform(1f, 0f, 0f)
+        // Visual T circle has radius 3.5 here; this point is 4.5 away from its
+        // centre, so it needs the 8dp minimum hit radius to register.
+        val target = OverlayView.findTapped(61f, 3.5f, 100, 100, listOf(it), transform)
+        assertTrue(target is OverlayView.TapTarget.Transcribe)
+    }
+
+    @Test
     fun tinyBlockButtonsStayInsideAndBodyTapStillWorks() {
         val it = item(BoundingBox(0, 0, 60, 10))
         val transform = Transform(1f, 0f, 0f)

@@ -36,7 +36,6 @@ class OverlayView @JvmOverloads constructor(
 
     private val density = resources.displayMetrics.density
     private val cornerRadius = 8f * density
-    private val minLabelWidth = MIN_LABEL_WIDTH_DP * density
     private val textPadding = 4f * density
 
     private val transliteratedIds = mutableSetOf<Int>()
@@ -151,6 +150,15 @@ class OverlayView @JvmOverloads constructor(
             canvas.drawRoundRect(rect, cornerRadius, cornerRadius, rectPaint)
             canvas.drawRoundRect(rect, cornerRadius, cornerRadius, borderPaint)
 
+            // Buttons occupy the block's top-right corner. Reserve that strip
+            // for them so the label never runs underneath the circles.
+            val layout = overlayButtonLayout(mapped, density)
+            val reservedRight = if (layout.radius > 0f) {
+                (mapped.right - (layout.speakCx - layout.radius) + textPadding)
+                    .coerceAtLeast(0f)
+            } else {
+                0f
+            }
             if (item.id in translatingIds) {
                 // Task 8: busy indicator — dim the block and show "переводится…".
                 canvas.drawRoundRect(rect, cornerRadius, cornerRadius, dimPaint)
@@ -162,13 +170,18 @@ class OverlayView @JvmOverloads constructor(
                 } else {
                     item.translatedText
                 }
-                drawLabel(canvas, rect, displayText, corrected = !transliterated && item.correctionCount > 0)
+                drawLabel(
+                    canvas,
+                    rect,
+                    displayText,
+                    corrected = !transliterated && item.correctionCount > 0,
+                    reservedRight = reservedRight,
+                )
             }
 
             // Two independent actions: T toggles transliteration; the speaker
             // speaks the Armenian original. The speaker sits left of T.
             // The buttons shrink with a small block so they never cover its text.
-            val layout = overlayButtonLayout(mapped, density)
             if (layout.radius > 0f) {
                 speakerPaint.strokeWidth = minOf(1.7f * density, layout.speakerScale * 0.2f)
                 canvas.drawCircle(layout.speakCx, layout.speakCy, layout.radius, buttonPaint)
@@ -254,29 +267,48 @@ class OverlayView @JvmOverloads constructor(
     }
 
     /**
-     * Draws the translation as a wrapped, ellipsized label anchored to the block's top-left
-     * corner. The label may grow downwards past the block so long translations stay readable.
+     * Draws the translation as a wrapped, ellipsized label inside the block.
+     *
+     * The label never grows past the block bounds: overlapping plaques were
+     * confusing on dense receipts. [reservedRight] keeps the text clear of the
+     * speaker/T circles, so buttons stay outside the text column. For a tiny
+     * block the label is clipped to its height; the tap still translates it.
      */
-    private fun drawLabel(canvas: Canvas, rect: RectF, text: String, corrected: Boolean) {
+    private fun drawLabel(
+        canvas: Canvas,
+        rect: RectF,
+        text: String,
+        corrected: Boolean,
+        reservedRight: Float,
+    ) {
         if (text.isBlank()) return
-        val availableWidth = (maxOf(rect.width(), minLabelWidth) - 2 * textPadding).toInt()
+        val availableWidth = (rect.width() - 2 * textPadding - reservedRight).toInt()
         if (availableWidth <= 0) return
         // Match the original block's apparent text size so the translation fits the block.
         textPaint.textSize = (rect.height() * 0.55f).coerceIn(8f * density, 13f * density)
+        val lineHeight = textPaint.descent() - textPaint.ascent()
+        val maxLines = minOf(
+            MAX_LABEL_LINES,
+            ((rect.height() - 2 * textPadding) / lineHeight).toInt(),
+        )
+        if (maxLines <= 0) return
         val layout = StaticLayout.Builder
             .obtain(text, 0, text.length, textPaint, availableWidth)
-            .setMaxLines(MAX_LABEL_LINES)
+            .setMaxLines(maxLines)
             .setEllipsize(TextUtils.TruncateAt.END)
             .setIncludePad(false)
             .build()
         val stripe = if (corrected) correctionStripeWidth else 0f
-        val labelWidth = layout.width + 2 * textPadding + stripe
-        val left = rect.left.coerceIn(0f, maxOf(0f, width - labelWidth))
+        val labelWidth = minOf(
+            layout.width + 2 * textPadding + stripe,
+            rect.width(),
+        )
+        val labelHeight = minOf(layout.height + 2 * textPadding, rect.height())
         val label = RectF(
-            left,
+            rect.left,
             rect.top,
-            left + labelWidth,
-            rect.top + layout.height + 2 * textPadding,
+            rect.left + labelWidth,
+            rect.top + labelHeight,
         )
         canvas.drawRoundRect(label, cornerRadius, cornerRadius, labelBgPaint)
         if (stripe > 0f) {
@@ -284,7 +316,8 @@ class OverlayView @JvmOverloads constructor(
             canvas.drawRoundRect(stripeRect, cornerRadius, cornerRadius, correctionStripePaint)
         }
         canvas.save()
-        canvas.translate(left + textPadding + stripe, rect.top + textPadding)
+        canvas.clipRect(label)
+        canvas.translate(rect.left + textPadding + stripe, rect.top + textPadding)
         layout.draw(canvas)
         canvas.restore()
     }
@@ -343,14 +376,17 @@ class OverlayView @JvmOverloads constructor(
         ): TapTarget? {
             if (viewW <= 0 || viewH <= 0) return null
 
-            // 1. speaker then transcribe button area (both on the block top edge)
+            // 1. speaker then transcribe button area (both on the block top edge).
+            // The visual circle may be tiny on a short block; keep a larger
+            // invisible hit radius so the action is still reachable.
             for (item in items.asReversed()) {
                 val mapped = transform.mapBox(item.bbox)
                 val layout = overlayButtonLayout(mapped, density)
                 if (layout.radius <= 0f) continue
+                val hitRadius = maxOf(layout.radius, HIT_RADIUS_DP * density)
                 val sdx = x - layout.speakCx
                 val sdy = y - layout.speakCy
-                if (sdx * sdx + sdy * sdy <= layout.radius * layout.radius) {
+                if (sdx * sdx + sdy * sdy <= hitRadius * hitRadius) {
                     return TapTarget.Button(item)
                 }
             }
@@ -359,9 +395,10 @@ class OverlayView @JvmOverloads constructor(
                     val mapped = transform.mapBox(item.bbox)
                     val layout = overlayButtonLayout(mapped, density)
                     if (layout.radius <= 0f) continue
+                    val hitRadius = maxOf(layout.radius, HIT_RADIUS_DP * density)
                     val tdx = x - layout.transcribeCx
                     val tdy = y - layout.transcribeCy
-                    if (tdx * tdx + tdy * tdy <= layout.radius * layout.radius) {
+                    if (tdx * tdx + tdy * tdy <= hitRadius * hitRadius) {
                         return TapTarget.Transcribe(item)
                     }
                 }
@@ -379,7 +416,7 @@ class OverlayView @JvmOverloads constructor(
             return null
         }
 
-        private const val MIN_LABEL_WIDTH_DP = 120f
+        private const val HIT_RADIUS_DP = 8f
         private const val MAX_LABEL_LINES = 4
     }
 }
