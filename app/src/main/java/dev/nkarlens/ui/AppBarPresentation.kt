@@ -18,7 +18,8 @@ internal data class AppBarPresentation(
 /**
  * Maps [UiState.lensActive] to the app-bar presentation:
  * - FULL (list): RU/EN language segments visible, overflow menu visible.
- * - LENS: the same RU/EN segments stay visible; overflow hidden.
+ * - LENS: the same RU/EN segments and overflow menu stay visible so settings
+ *   remain reachable without leaving the camera.
  */
 internal object AppBarPresentationRules {
     fun of(lensActive: Boolean): AppBarPresentation =
@@ -26,7 +27,7 @@ internal object AppBarPresentationRules {
             AppBarPresentation(
                 mode = AppMode.LENS,
                 showLanguageSegments = true,
-                showOverflow = false,
+                showOverflow = true,
             )
         } else {
             AppBarPresentation(

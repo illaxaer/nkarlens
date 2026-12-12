@@ -1,7 +1,6 @@
 package dev.nkarlens.ui
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,10 +13,10 @@ class AppBarPresentationTest {
         assertTrue(p.showOverflow)
     }
 
-    @Test fun lensModeKeepsLanguageSegmentsAndHidesOverflow() {
+    @Test fun lensModeKeepsLanguageSegmentsAndShowsOverflow() {
         val p = AppBarPresentationRules.of(lensActive = true)
         assertEquals(AppMode.LENS, p.mode)
         assertTrue(p.showLanguageSegments)
-        assertFalse(p.showOverflow)
+        assertTrue(p.showOverflow)
     }
 }

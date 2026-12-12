@@ -733,6 +733,10 @@ class MainActivity : AppCompatActivity() {
         binding.languageSwitch.visibility = if (p.showLanguageSegments) View.VISIBLE else View.GONE
         binding.menuButton.visibility =
             if (p.showOverflow) View.VISIBLE else View.INVISIBLE
+        ImageViewCompat.setImageTintList(
+            binding.menuButton,
+            ColorStateList.valueOf(if (dark) white else text),
+        )
 
         binding.appBar.setBackgroundResource(
             if (dark) R.drawable.bg_lens_top_scrim else R.drawable.bg_app_bar,
