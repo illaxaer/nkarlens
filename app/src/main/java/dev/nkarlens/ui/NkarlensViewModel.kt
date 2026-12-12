@@ -1122,6 +1122,13 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             jobs.cancelLens()
         }
         update { LensMode.apply(this, active) }
+        if (active) {
+            // Warm the Paddle sessions while CameraX starts so the first live
+            // frame does not pay the whole model init cost.
+            viewModelScope.launch(Dispatchers.Default) {
+                runCatching { ensureOcrEngine() }
+            }
+        }
     }
 
     /** Clears the Lens overlay when entering a fresh freeze or leaving Lens. */

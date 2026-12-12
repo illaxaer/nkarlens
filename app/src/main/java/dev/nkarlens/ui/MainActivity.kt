@@ -1121,6 +1121,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 },
                 onCapture = { bitmap -> onLensCaptured(bitmap) },
+                hasText = { viewModel.lensState.value.items.isNotEmpty() },
             )
             frameAnalyzer = analyzer
             this.imageCapture = imageCapture

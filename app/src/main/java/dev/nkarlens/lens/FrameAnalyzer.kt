@@ -10,6 +10,8 @@ class FrameAnalyzer(
     private val onCapture: ((Bitmap) -> Unit)? = null,
     private val throttle: OcrThrottle = OcrThrottle(minIntervalMs = 8000),
     private val changeDetector: FrameChangeDetector = FrameChangeDetector(),
+    private val hasText: () -> Boolean = { false },
+    private val startupGate: LensStartupGate = LensStartupGate(),
 ) : ImageAnalysis.Analyzer {
 
     @Volatile
@@ -32,8 +34,24 @@ class FrameAnalyzer(
             )
             val manual = captureRequested
             if (manual) captureRequested = false
-            if (!manual && !changeDetector.hasChanged(grid)) return
-            if (!manual && !throttle.tryAcquire()) return
+            var startupFrame = false
+            if (!manual) {
+                when (startupGate.decide(hasText())) {
+                    StartupDecision.SKIP -> return
+                    StartupDecision.ENTER_NORMAL -> {
+                        // Text is already on screen: remember the current scene and
+                        // skip this frame so the next OCR waits for a real change.
+                        changeDetector.commit(grid)
+                        throttle.forceAcquire()
+                        return
+                    }
+                    StartupDecision.OCR_STARTUP -> startupFrame = true
+                    StartupDecision.NORMAL -> {
+                        if (!changeDetector.hasChanged(grid)) return
+                        if (!throttle.tryAcquire()) return
+                    }
+                }
+            }
 
             val bitmap = YuvToRgb.toBitmap(image)
             val rotation = image.imageInfo.rotationDegrees
@@ -54,7 +72,9 @@ class FrameAnalyzer(
                 throttle.forceAcquire()
             } else {
                 val accepted = onFrame(rotated)
-                if (accepted) {
+                if (accepted && !startupFrame) {
+                    // Startup retries stay uncommitted so a failed/empty OCR does
+                    // not stop the short-interval retry loop.
                     changeDetector.commit(grid)
                     if (manual) throttle.forceAcquire()
                 }
