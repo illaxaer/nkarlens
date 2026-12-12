@@ -745,14 +745,31 @@ class MainActivity : AppCompatActivity() {
         binding.modeSwitch.setBackgroundResource(
             if (dark) R.drawable.bg_segment_track_dark else R.drawable.bg_segment_track_light,
         )
-        binding.languageSwitch.setBackgroundResource(
-            if (dark) R.drawable.bg_segment_track_dark else R.drawable.bg_segment_track_light,
+        binding.languageSegments.setBackgroundResource(
+            if (dark) {
+                R.drawable.bg_segment_track_compact_dark
+            } else {
+                R.drawable.bg_segment_track_compact_light
+            },
         )
+        binding.languageLabel.setTextColor(if (dark) white else muted)
 
         setSegment(binding.modeFull, p.mode == AppMode.FULL, white, unselected)
         setSegment(binding.modeLens, p.mode == AppMode.LENS, white, unselected)
-        setSegment(binding.languageRu, state.language == Language.RU, white, unselected)
-        setSegment(binding.languageEn, state.language == Language.EN, white, unselected)
+        setSegment(
+            binding.languageRu,
+            state.language == Language.RU,
+            white,
+            unselected,
+            R.drawable.bg_segment_thumb_compact,
+        )
+        setSegment(
+            binding.languageEn,
+            state.language == Language.EN,
+            white,
+            unselected,
+            R.drawable.bg_segment_thumb_compact,
+        )
     }
 
     private fun setSegment(
@@ -760,11 +777,12 @@ class MainActivity : AppCompatActivity() {
         selected: Boolean,
         selectedColor: Int,
         unselectedColor: Int,
+        thumb: Int = R.drawable.bg_segment_thumb,
     ) {
         val color = if (selected) selectedColor else unselectedColor
         view.isSelected = selected
         view.setBackgroundResource(
-            if (selected) R.drawable.bg_segment_thumb else android.R.color.transparent,
+            if (selected) thumb else android.R.color.transparent,
         )
         view.setTextColor(color)
         TextViewCompat.setCompoundDrawableTintList(view, ColorStateList.valueOf(color))

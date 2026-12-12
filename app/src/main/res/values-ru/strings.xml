@@ -35,6 +35,7 @@
     <string name="error_ocr_missing">Модель распознавания недоступна. Переустановите приложение или восстановите файлы.</string>
     <string name="language_ru">RU</string>
     <string name="language_en">EN</string>
+    <string name="language_label">Перевод</string>
     <string name="language_content_desc">Язык перевода</string>
     <string name="mode_full">Полный</string>
     <string name="mode_lens">Lens</string>
