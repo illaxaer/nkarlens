@@ -12,6 +12,7 @@ import dev.nkarlens.spell.SafeNormalizer
 import dev.nkarlens.spell.WordOracle
 import dev.nkarlens.text.ArmenianTransliterator
 import dev.nkarlens.text.TransliterationTarget
+import dev.nkarlens.text.transliterationTarget
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -656,11 +657,26 @@ class BlockTranslatorTest {
         )
         assertEquals(BlockStrategy.TRANSLITERATED, block.strategy)
         assertEquals(
-            ArmenianTransliterator.transliterate("Ես Գագիկի հետ եմ", TransliterationTarget.ISO_9985),
+            ArmenianTransliterator.transliterate(
+                "Ես Գագիկի հետ եմ",
+                Language.RU.transliterationTarget(),
+            ),
             block.translation,
         )
         assertTrue(block.isProperNoun)
         assertEquals(0, translator.calls)
+    }
+
+    @Test
+    fun properNounUsesTargetScript() = runBlocking {
+        val en = BlockTranslator(FakeTranslator()).translate(
+            0, "Գագիկ", 90, bbox, Language.EN, isProperNoun = true,
+        )
+        assertEquals("Gagik", en.translation)
+        val ru = BlockTranslator(FakeTranslator()).translate(
+            0, "Գագիկ", 90, bbox, Language.RU, isProperNoun = true,
+        )
+        assertEquals("Гагик", ru.translation)
     }
 
     @Test

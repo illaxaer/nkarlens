@@ -12,7 +12,7 @@ enum class BlockStrategy {
     /** Plain free text translated by NMT. */
     NMT_ONLY,
 
-    /** Proper-noun block: shown as the ISO 9985 transliteration of the original. */
+    /** Proper-noun block: shown in the target language's transliteration script. */
     TRANSLITERATED,
 
     /** Block is already Latin script (English, digits with Latin letters); shown as-is. */

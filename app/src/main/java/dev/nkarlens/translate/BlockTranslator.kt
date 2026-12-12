@@ -18,7 +18,7 @@ import dev.nkarlens.text.ReceiptRenderer
 import dev.nkarlens.text.SentenceSplitter
 import dev.nkarlens.text.TextNormalizer
 import dev.nkarlens.text.TextSpan
-import dev.nkarlens.text.TransliterationTarget
+import dev.nkarlens.text.transliterationTarget
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -26,7 +26,7 @@ import kotlinx.coroutines.ensureActive
  * Turns one OCR block into a translated block.
  *
  * Strategy:
- * 1. proper-noun block -> ISO 9985 transliteration without NMT;
+ * 1. proper-noun block -> transliteration in the target script without NMT;
  * 2. fully parsed receipt field -> render without NMT;
  * 3. partial receipt/item -> protect numbers/dates/phones/currency, NMT the rest, restore;
  * 4. free text -> NMT;
@@ -108,7 +108,7 @@ class BlockTranslator(
                 originalText = normalized,
                 translation = ArmenianTransliterator.transliterate(
                     normalized,
-                    TransliterationTarget.ISO_9985,
+                    target.transliterationTarget(),
                 ),
                 confidence = confidence,
                 bbox = bbox,

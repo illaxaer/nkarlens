@@ -1,25 +1,40 @@
 package dev.nkarlens.text
 
+import dev.nkarlens.domain.Language
+
 /**
  * Transliteration targets for [ArmenianTransliterator].
  *
  * - [ISO_9985] follows ISO 9985:1996 (Latin).
  * - [RU_PRACTICAL] follows common Russian transcription practice (Cyrillic).
+ * - [LATIN_READABLE] is practical Latin for English readers: no diacritics or
+ *   apostrophes (`ts`, `zh`, `kh`, `gh`, ...), suitable for names and signs.
  */
 enum class TransliterationTarget {
     ISO_9985,
     RU_PRACTICAL,
+    LATIN_READABLE,
+}
+
+/** Transliteration target for the app's translation language. */
+fun Language.transliterationTarget(): TransliterationTarget = when (this) {
+    Language.RU -> TransliterationTarget.RU_PRACTICAL
+    Language.EN -> TransliterationTarget.LATIN_READABLE
 }
 
 /**
- * Transliterates Armenian text to Latin (ISO 9985:1996) or Cyrillic (common Russian practice).
+ * Transliterates Armenian text to Latin (ISO 9985:1996), Cyrillic (common Russian
+ * practice), or practical Latin without diacritics for English readers.
  *
  * Rules:
- * - The digraph ու is treated as a single letter (`ow` / `у`), and և maps to `ev` / `ев`.
- * - Word-initial Ե/Օ become `Ye`/`Yo` (ISO) or `Е`/`О` (RU); the first character of any
- *   uppercase letter's mapping is uppercased (Թ → `T‘`, Ձ → `Dz`, ժ → `Ž`).
+ * - The digraph ու is treated as a single letter (`ow` / `у` / `u`), and և maps to
+ *   `ev` / `ев`.
+ * - Word-initial Ե becomes `Ye` (Latin targets) and Օ becomes `Yo` (ISO only); the
+ *   first character of any uppercase letter's mapping is uppercased (Թ → `T‘`,
+ *   Ձ → `Dz`, Ժ → `Zh`).
  * - Ejective consonants (թ, ծ, ց, փ, ք, չ) append U+2018 LEFT SINGLE QUOTATION MARK
- *   in the ISO target, e.g. `t‘`.
+ *   in the ISO target, e.g. `t‘`; [TransliterationTarget.LATIN_READABLE] never does.
+ * - Word-final ը (the definite article) is omitted in RU and readable Latin.
  * - Non-Armenian characters (digits, punctuation, Latin, `֏`) pass through unchanged.
  */
 object ArmenianTransliterator {
@@ -110,14 +125,59 @@ object ArmenianTransliterator {
         'և' to "ев",
     )
 
+    /** Practical Latin without diacritics or apostrophes, for English readers. */
+    private val LATIN = mapOf(
+        'ա' to "a",
+        'բ' to "b",
+        'գ' to "g",
+        'դ' to "d",
+        'ե' to "e", // word-initially "ye"
+        'զ' to "z",
+        'է' to "e",
+        'ը' to "y", // word-finally omitted (definite article)
+        'թ' to "t",
+        'ժ' to "zh",
+        'ի' to "i",
+        'լ' to "l",
+        'խ' to "kh",
+        'ծ' to "ts",
+        'կ' to "k",
+        'հ' to "h",
+        'ձ' to "dz",
+        'ղ' to "gh",
+        'ճ' to "ch",
+        'մ' to "m",
+        'յ' to "y",
+        'ն' to "n",
+        'շ' to "sh",
+        'ո' to "o",
+        'չ' to "ch",
+        'պ' to "p",
+        'ջ' to "j",
+        'ռ' to "r",
+        'ս' to "s",
+        'վ' to "v",
+        'տ' to "t",
+        'ր' to "r",
+        'ց' to "ts",
+        'ւ' to "v",
+        'փ' to "p",
+        'ք' to "k",
+        'օ' to "o",
+        'ֆ' to "f",
+        'և' to "ev",
+    )
+
     /** Word-initial mappings that differ from the in-word form. */
     private val ISO_WORD_INITIAL = mapOf('ե' to "ye", 'օ' to "yo")
+    private val LATIN_WORD_INITIAL = mapOf('ե' to "ye")
 
     fun transliterate(text: String, target: TransliterationTarget = TransliterationTarget.ISO_9985): String {
         if (text.isEmpty()) return text
         val table = when (target) {
             TransliterationTarget.ISO_9985 -> ISO
             TransliterationTarget.RU_PRACTICAL -> RU
+            TransliterationTarget.LATIN_READABLE -> LATIN
         }
         val result = StringBuilder(text.length)
         var i = 0
@@ -128,7 +188,11 @@ object ArmenianTransliterator {
             if (c == 'ո' || c == 'Ո') {
                 val next = text.getOrNull(i + 1)
                 if (next == 'ւ' || next == 'Ւ') {
-                    val base = if (target == TransliterationTarget.ISO_9985) "ow" else "у"
+                    val base = when (target) {
+                        TransliterationTarget.ISO_9985 -> "ow"
+                        TransliterationTarget.RU_PRACTICAL -> "у"
+                        TransliterationTarget.LATIN_READABLE -> "u"
+                    }
                     result.append(applyCase(base, c))
                     i += 2
                     continue
@@ -147,7 +211,10 @@ object ArmenianTransliterator {
             val effective = when {
                 isWordInitial(text, i) && target == TransliterationTarget.ISO_9985 ->
                     ISO_WORD_INITIAL[lower] ?: mapping
-                lower == 'ը' && isWordFinal(text, i) && target == TransliterationTarget.RU_PRACTICAL -> ""
+                isWordInitial(text, i) && target == TransliterationTarget.LATIN_READABLE ->
+                    LATIN_WORD_INITIAL[lower] ?: mapping
+                lower == 'ը' && isWordFinal(text, i) &&
+                    target != TransliterationTarget.ISO_9985 -> ""
                 else -> mapping
             }
 

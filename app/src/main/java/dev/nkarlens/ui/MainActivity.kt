@@ -45,6 +45,7 @@ import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.image.BitmapLoader
 import dev.nkarlens.spell.NormalizerPreferences
+import dev.nkarlens.text.transliterationTarget
 import dev.nkarlens.translate.ModelLocator
 import dev.nkarlens.translate.PivotBenchmark
 import dev.nkarlens.tts.SharedPreferencesTtsPreferences
@@ -292,6 +293,9 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.lensState.collect { state ->
+                    binding.overlayView.setTransliterationTarget(
+                        (viewModel.state.value?.language ?: Language.RU).transliterationTarget(),
+                    )
                     binding.overlayView.setItems(
                         state.items,
                         state.frameWidth,
@@ -672,6 +676,7 @@ class MainActivity : AppCompatActivity() {
             boxes = state.blocks.map { it.id to it.bbox },
             selectedId = state.blocks.firstOrNull { it.isSelected }?.id,
         )
+        binding.overlayView.setTransliterationTarget(state.language.transliterationTarget())
         adapter.translatingIds = state.translatingIds
         adapter.accurateBlockId = state.accurateBlockId
         // Final review I2: номер едет в элементе — DiffUtil перерисовывает

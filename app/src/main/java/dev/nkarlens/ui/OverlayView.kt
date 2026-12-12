@@ -42,6 +42,7 @@ class OverlayView @JvmOverloads constructor(
     private val textPadding = 4f * density
 
     private val transliteratedIds = mutableSetOf<Int>()
+    private var transliterationTarget = TransliterationTarget.LATIN_READABLE
 
     private val rectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -115,6 +116,13 @@ class OverlayView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setTransliterationTarget(target: TransliterationTarget) {
+        if (transliterationTarget == target) return
+        transliterationTarget = target
+        transliteratedIds.clear()
+        invalidate()
+    }
+
     interface Callbacks {
         fun onBlockTap(item: LensOverlayItem)
         fun onSpeakBlock(item: LensOverlayItem)
@@ -144,7 +152,7 @@ class OverlayView @JvmOverloads constructor(
             } else {
                 val transliterated = item.id in transliteratedIds
                 val displayText = if (transliterated) {
-                    ArmenianTransliterator.transliterate(item.originalText, TransliterationTarget.ISO_9985)
+                    ArmenianTransliterator.transliterate(item.originalText, transliterationTarget)
                 } else {
                     item.translatedText
                 }

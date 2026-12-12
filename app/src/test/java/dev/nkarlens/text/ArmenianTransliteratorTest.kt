@@ -1,6 +1,8 @@
 package dev.nkarlens.text
 
+import dev.nkarlens.domain.Language
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ArmenianTransliteratorTest {
@@ -79,6 +81,35 @@ class ArmenianTransliteratorTest {
             "12.5 ֏ A12",
             ArmenianTransliterator.transliterate("12.5 ֏ A12", TransliterationTarget.RU_PRACTICAL),
         )
+    }
+
+    @Test
+    fun latinReadableHasNoDiacritics() {
+        val cases = mapOf(
+            "Հայաստան" to "Hayastan",
+            "ծաղիկ" to "tsaghik",
+            "ուր" to "ur",
+            "Երևան" to "Yerevan",
+            "Գագիկ" to "Gagik",
+            "Ռուբեն" to "Ruben",
+            "Ժաննա" to "Zhanna",
+            "Շուշան" to "Shushan",
+            "Քրիստինե" to "Kristine",
+            "Ղազարյան" to "Ghazaryan",
+            "ընկեր" to "ynker",
+            "ամենը" to "amen",
+        )
+        for ((src, expected) in cases) {
+            val out = ArmenianTransliterator.transliterate(src, TransliterationTarget.LATIN_READABLE)
+            assertEquals(src, expected, out)
+            assertTrue(src, out.all { it.code < 128 })
+        }
+    }
+
+    @Test
+    fun languagePicksTarget() {
+        assertEquals(TransliterationTarget.RU_PRACTICAL, Language.RU.transliterationTarget())
+        assertEquals(TransliterationTarget.LATIN_READABLE, Language.EN.transliterationTarget())
     }
 
     @Test
