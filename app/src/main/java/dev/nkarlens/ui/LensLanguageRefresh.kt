@@ -2,6 +2,7 @@ package dev.nkarlens.ui
 
 import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.LensState
+import dev.nkarlens.lens.hasTranslation
 
 /**
  * Pure transforms and the composed refresh for the global target-language switch in Lens.
@@ -17,7 +18,7 @@ object LensLanguageRefresh {
     /** Ids of items whose plaque currently shows a translation different from the original. */
     fun translatedIds(state: LensState): Set<Int> =
         state.items
-            .filter { it.translatedText.isNotBlank() && it.translatedText != it.originalText }
+            .filter { it.hasTranslation }
             .map { it.id }
             .toSet()
 

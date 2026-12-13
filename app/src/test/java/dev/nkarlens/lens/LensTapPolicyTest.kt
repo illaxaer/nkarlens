@@ -29,6 +29,14 @@ class LensTapPolicyTest {
         assertFalse(shouldTranslateLens(item(translated = "Привет"), emptySet()))
     }
 
+    // LensStateBuilder fills translatedText with originalText while a block is
+    // still untranslated, so a blank check would treat every fresh OCR block as
+    // already translated and kill the tap.
+    @Test
+    fun untranslatedBlockWithOriginalFallbackStartsTranslation() {
+        assertTrue(shouldTranslateLens(item(translated = "Բարև"), emptySet()))
+    }
+
     @Test
     fun translatingBlockDoesNotStartAgain() {
         assertFalse(shouldTranslateLens(item(), setOf(1)))

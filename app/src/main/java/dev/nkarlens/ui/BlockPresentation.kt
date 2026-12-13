@@ -12,8 +12,8 @@ enum class BlockMenuAction { EDIT, COPY, TRANSLITERATE, DELETE }
 
 /**
  * Translation cards always offer edit/copy. A translated card can also be
- * removed. Readable transliteration is an English-reader aid only; RU cards
- * show the normal translation and therefore do not offer it.
+ * removed. Readable Latin transliteration is offered for both RU and EN
+ * targets; it replaces the translated text while toggled.
  */
 fun blockMenuActions(
     block: TranslatedBlock,

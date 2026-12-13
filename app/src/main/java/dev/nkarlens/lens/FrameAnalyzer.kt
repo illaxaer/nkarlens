@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Matrix
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
+import dev.nkarlens.common.AppLog
 
 class FrameAnalyzer(
     private val onFrame: (Bitmap) -> Boolean,
@@ -41,11 +42,15 @@ class FrameAnalyzer(
                     StartupDecision.ENTER_NORMAL -> {
                         // Text is already on screen: remember the current scene and
                         // skip this frame so the next OCR waits for a real change.
+                        AppLog.i("LENS", "startup text seen, entering normal gating")
                         changeDetector.commit(grid)
                         throttle.forceAcquire()
                         return
                     }
-                    StartupDecision.OCR_STARTUP -> startupFrame = true
+                    StartupDecision.OCR_STARTUP -> {
+                        startupFrame = true
+                        AppLog.i("LENS", "startup OCR frame")
+                    }
                     StartupDecision.NORMAL -> {
                         if (!changeDetector.hasChanged(grid)) return
                         if (!throttle.tryAcquire()) return

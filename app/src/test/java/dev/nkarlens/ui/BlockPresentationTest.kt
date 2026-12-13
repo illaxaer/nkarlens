@@ -41,10 +41,15 @@ class BlockPresentationTest {
     }
 
     @Test
-    fun ruHasTranslationAndDeleteWithoutTransliteration() {
+    fun ruAlsoOffersTransliteration() {
         val b = block(translation = "Текст")
         assertEquals(
-            listOf(BlockMenuAction.EDIT, BlockMenuAction.COPY, BlockMenuAction.DELETE),
+            listOf(
+                BlockMenuAction.EDIT,
+                BlockMenuAction.COPY,
+                BlockMenuAction.TRANSLITERATE,
+                BlockMenuAction.DELETE,
+            ),
             blockMenuActions(b, Language.RU),
         )
     }

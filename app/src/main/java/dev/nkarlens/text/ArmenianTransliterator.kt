@@ -16,18 +16,20 @@ enum class TransliterationTarget {
     LATIN_READABLE,
 }
 
-/** Transliteration target for the app's translation language. */
+/**
+ * Both target languages transliterate to practical Latin: the user wants the
+ * Russian translation card and the Lens T button to show Latin letters, not
+ * Cyrillic. RU_PRACTICAL remains available for callers that explicitly ask
+ * for a Russian-script rendition.
+ */
 fun Language.transliterationTarget(): TransliterationTarget = when (this) {
-    Language.RU -> TransliterationTarget.RU_PRACTICAL
+    Language.RU -> TransliterationTarget.LATIN_READABLE
     Language.EN -> TransliterationTarget.LATIN_READABLE
 }
 
-/**
- * Transliteration is an English-reader aid only. Russian shows a normal
- * translation, so RU must not expose transliteration actions or Lens T buttons.
- */
+/** Readable Latin transliteration is available for both RU and EN targets. */
 val Language.supportsTransliteration: Boolean
-    get() = this == Language.EN
+    get() = true
 
 /**
  * Transliterates Armenian text to Latin (ISO 9985:1996), Cyrillic (common Russian

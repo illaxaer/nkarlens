@@ -668,7 +668,7 @@ class BlockTranslatorTest {
     }
 
     @Test
-    fun properNounUsesTargetScript() = runBlocking {
+    fun properNounUsesLatinForBothTargets() = runBlocking {
         val en = BlockTranslator(FakeTranslator()).translate(
             0, "Գագիկ", 90, bbox, Language.EN, isProperNoun = true,
         )
@@ -677,8 +677,9 @@ class BlockTranslatorTest {
         val ru = BlockTranslator(ruTranslator).translate(
             0, "Գագիկ", 90, bbox, Language.RU, isProperNoun = true,
         )
-        assertEquals("RU:Գագիկ", ru.translation)
-        assertEquals(1, ruTranslator.calls)
+        assertEquals("Gagik", ru.translation)
+        assertEquals(BlockStrategy.TRANSLITERATED, ru.strategy)
+        assertEquals(0, ruTranslator.calls)
     }
 
     @Test
