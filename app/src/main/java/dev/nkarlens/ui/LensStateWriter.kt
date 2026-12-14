@@ -1,5 +1,6 @@
 package dev.nkarlens.ui
 
+import dev.nkarlens.domain.LensStage
 import dev.nkarlens.domain.LensState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,7 +50,10 @@ class LensStateWriter(initial: LensState = LensState()) {
      * [dev.nkarlens.lens.LensStartupGate] sees no text and runs the first OCR
      * immediately instead of waiting for the 8-second normal throttle.
      */
-    fun resetForFreshLens() = clear()
+    fun resetForFreshLens() = synchronized(lock) {
+        generation += 1
+        mutableState.value = LensState(stage = LensStage.STARTING)
+    }
 
     /** Clears the overlay and invalidates every in-flight writer, including a capture. */
     fun clear() = synchronized(lock) {

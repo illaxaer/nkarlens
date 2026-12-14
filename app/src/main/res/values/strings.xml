@@ -137,6 +137,9 @@
     <string name="lens_camera_error">Camera unavailable</string>
     <string name="lens_rotate_hint">Rotate the camera</string>
     <string name="lens_starting">Starting camera…</string>
+    <string name="lens_stage_searching">Looking for Armenian text…</string>
+    <string name="lens_stage_text_found">Text found, recognizing…</string>
+    <string name="lens_stage_armenian_found">Armenian found, recognizing…</string>
     <string name="lens_torch">Flash</string>
     <string name="lens_torch_on">Flash on</string>
     <string name="lens_torch_off">Flash off</string>

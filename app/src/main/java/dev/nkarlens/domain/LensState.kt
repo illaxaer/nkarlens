@@ -31,4 +31,6 @@ data class LensState(
     /** A stop-frame capture produced no translatable blocks; cleared by the next live frame. */
     val noText: Boolean = false,
     val translatingIds: Set<Int> = emptySet(),
+    /** Startup progress; null once overlay blocks exist or outside Lens. */
+    val stage: LensStage? = null,
 )

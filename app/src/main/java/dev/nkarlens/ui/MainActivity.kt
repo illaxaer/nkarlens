@@ -42,6 +42,7 @@ import dev.nkarlens.databinding.ActivityMainBinding
 import dev.nkarlens.domain.FrameEditSession
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.LensOverlayItem
+import dev.nkarlens.domain.LensStage
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.image.BitmapLoader
 import dev.nkarlens.spell.NormalizerPreferences
@@ -324,11 +325,24 @@ class MainActivity : AppCompatActivity() {
                             binding.lensStatus.text = getString(R.string.status_no_text)
                             binding.lensStatus.visibility = View.VISIBLE
                         }
+                        state.stage != null && state.items.isEmpty() -> {
+                            binding.lensStatus.setText(
+                                when (state.stage) {
+                                    LensStage.STARTING -> R.string.lens_starting
+                                    LensStage.SEARCHING -> R.string.lens_stage_searching
+                                    LensStage.TEXT_FOUND -> R.string.lens_stage_text_found
+                                    LensStage.ARMENIAN_FOUND -> R.string.lens_stage_armenian_found
+                                },
+                            )
+                            binding.lensStatus.visibility = View.VISIBLE
+                        }
                         else -> binding.lensStatus.visibility = View.GONE
                     }
                     if (binding.lensErrorPanel.visibility != View.VISIBLE) {
                         binding.lensHint.visibility =
-                            if (state.noText || (state.busy && state.isCapture)) {
+                            if (state.noText || (state.busy && state.isCapture) ||
+                                (state.stage != null && state.items.isEmpty())
+                            ) {
                                 View.GONE
                             } else {
                                 View.VISIBLE
@@ -1156,8 +1170,8 @@ class MainActivity : AppCompatActivity() {
                 imageCapture,
             )
             camera = bound
+            viewModel.lensCameraReady()
             torchOn = false
-            binding.lensStatus.visibility = View.GONE
             updateLensControls()
         } catch (e: Exception) {
             executor.shutdown()

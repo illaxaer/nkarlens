@@ -2,12 +2,14 @@ package dev.nkarlens.ui
 
 import dev.nkarlens.domain.BlockStrategy
 import dev.nkarlens.domain.LensOverlayItem
+import dev.nkarlens.domain.LensStage
 import dev.nkarlens.domain.LensState
 import dev.nkarlens.lens.LensStartupGate
 import dev.nkarlens.lens.StartupDecision
 import dev.nkarlens.ocr.BoundingBox
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -90,5 +92,25 @@ class LensStateWriterTest {
         assertFalse(writer.current().noText)
         assertFalse(writer.update(token) { it.copy(busy = true) })
         assertFalse(writer.current().busy)
+    }
+
+    @Test
+    fun freshLensStartsInStartingStage() {
+        val writer = LensStateWriter()
+        writer.resetForFreshLens()
+        assertEquals(LensStage.STARTING, writer.current().stage)
+    }
+
+    @Test
+    fun clearDropsStage() {
+        val writer = LensStateWriter()
+        writer.resetForFreshLens()
+        writer.clear()
+        assertNull(writer.current().stage)
+    }
+
+    @Test
+    fun defaultStageIsNull() {
+        assertNull(LensState().stage)
     }
 }

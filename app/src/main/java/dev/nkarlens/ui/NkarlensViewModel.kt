@@ -24,6 +24,7 @@ import dev.nkarlens.domain.FrameEditSession
 import dev.nkarlens.domain.FrameEditState
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.LensOverlayItem
+import dev.nkarlens.domain.LensStage
 import dev.nkarlens.domain.LensState
 import dev.nkarlens.domain.PlannedBlock
 import dev.nkarlens.domain.StatusText
@@ -1157,6 +1158,18 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     /** Clears the Lens overlay when entering a fresh freeze or leaving Lens. */
     fun clearLensOverlay() {
         lensStateWriter.clear()
+    }
+
+    /** Moves the startup stage past camera binding; no-op once blocks or another stage exist. */
+    fun lensCameraReady() {
+        val token = lensStateWriter.currentToken()
+        lensStateWriter.update(token) { state ->
+            if (state.stage == LensStage.STARTING && state.items.isEmpty()) {
+                state.copy(stage = LensStage.SEARCHING)
+            } else {
+                state
+            }
+        }
     }
 
     /**

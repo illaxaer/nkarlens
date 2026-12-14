@@ -137,6 +137,9 @@
     <string name="lens_camera_error">Камера недоступна</string>
     <string name="lens_rotate_hint">Поверните камеру</string>
     <string name="lens_starting">Запуск камеры…</string>
+    <string name="lens_stage_searching">Ищу армянский текст…</string>
+    <string name="lens_stage_text_found">Текст найден, распознаю…</string>
+    <string name="lens_stage_armenian_found">Армянский найден, распознаю…</string>
     <string name="lens_torch">Вспышка</string>
     <string name="lens_torch_on">Вспышка вкл.</string>
     <string name="lens_torch_off">Вспышка выключена</string>

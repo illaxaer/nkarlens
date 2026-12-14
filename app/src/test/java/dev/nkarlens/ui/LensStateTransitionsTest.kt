@@ -1,8 +1,10 @@
 package dev.nkarlens.ui
 
 import dev.nkarlens.R
+import dev.nkarlens.domain.LensStage
 import dev.nkarlens.domain.LensState
 import dev.nkarlens.domain.StatusText
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -68,5 +70,12 @@ class LensStateTransitionsTest {
         val state = LensState(busy = true, isCapture = false)
 
         assertTrue(state.shutterEnabled(frozen = false))
+    }
+
+    @Test
+    fun liveFrameStartKeepsStage() {
+        val state = LensState(stage = LensStage.SEARCHING, busy = false)
+
+        assertEquals(LensStage.SEARCHING, state.liveFrameStarted().stage)
     }
 }
