@@ -227,5 +227,12 @@ fake-движке), concurrency (`CloseableGate`, `JobCoordinator`).
 - при необходимости `THIRD_PARTY_NOTICES.md` — его копия уже лежит в
   `app/src/main/assets/licenses/`.
 
+Важно: workflows из полного репозитория рассчитаны на его layout и вызывают
+`tools/check-release.sh` (а тот — `tools/check-native-alignment.sh`). Если
+корнем нового репозитория становится содержимое `app/`, эти скрипты нужно
+перенести и поправить пути либо заменить шаг проверки на обычные
+`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` и проверки
+APK. Без адаптации workflow не запустится.
+
 `tools/`, `docs/` и `spike/` для сборки не нужны. Скрипты пересборки нативных
 библиотек и сборки model pack остаются в полном репозитории.
