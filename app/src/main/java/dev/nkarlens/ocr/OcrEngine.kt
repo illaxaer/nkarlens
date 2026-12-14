@@ -18,6 +18,17 @@ interface OcrEngine : Closeable {
     fun recognize(bitmap: Bitmap, config: OcrConfig, precomputedBoxes: List<BoundingBox>): OcrResult =
         recognize(bitmap, config)
 
+    /**
+     * Recognizes [bitmap] and reports progress. The default implementation
+     * delegates to [recognize] without events, so engines that do not emit
+     * progress still satisfy the contract.
+     */
+    fun recognize(
+        bitmap: Bitmap,
+        config: OcrConfig,
+        onProgress: (OcrProgress) -> Unit,
+    ): OcrResult = recognize(bitmap, config)
+
     fun detectBoxes(bitmap: Bitmap, config: OcrConfig): List<BoundingBox> = emptyList()
 
     /**

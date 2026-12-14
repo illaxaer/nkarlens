@@ -40,6 +40,7 @@ import dev.nkarlens.lens.TapOutcome
 import dev.nkarlens.lens.shouldTranslateLens
 import dev.nkarlens.ocr.BoundingBox
 import dev.nkarlens.ocr.OcrLine
+import dev.nkarlens.ocr.OcrProgress
 import dev.nkarlens.ocr.OcrResult
 import dev.nkarlens.ocr.OcrConfig
 import dev.nkarlens.ocr.OcrEngine
@@ -1284,13 +1285,31 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         return built.copy(busy = false, isCapture = false)
     }
 
-    fun processLensFrame(bitmap: Bitmap): Boolean {
+    /**
+     * Applies one OCR progress event to the lens stage through [token]. A stale
+     * event from an earlier frame is rejected by the writer generation guard.
+     */
+    private fun onLensProgress(token: Long, progress: OcrProgress) {
+        val state = lensStateWriter.current()
+        val stage = nextLensStage(state.stage, progress, state.items.isNotEmpty())
+        if (stage != state.stage) {
+            lensStateWriter.update(token) { it.copy(stage = stage) }
+        }
+    }
+
+    fun processLensFrame(
+        bitmap: Bitmap,
+        onProgress: ((OcrProgress) -> Unit)? = null,
+        onResult: ((OcrResult) -> Unit)? = null,
+        onOcrStart: (() -> Unit)? = null,
+    ): Boolean {
         if (jobs.isLensActive) {
             bitmap.recycle()
             return false
         }
         val token = lensStateWriter.begin()
         val job = jobs.launchLens {
+            runCatching { onOcrStart?.invoke() }
             lensStateWriter.update(token) { it.liveFrameStarted() }
             try {
                 val engine = ensureOcrEngine()
@@ -1309,8 +1328,12 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         // Live CameraX frames are ~1280×720; 2000px only upscales them.
                         // Capture/full-photo paths keep PHOTO_DET_LONG_SIDE.
                         OcrConfig(detLongSide = 1280),
-                    )
+                    ) { progress ->
+                        onLensProgress(token, progress)
+                        runCatching { onProgress?.invoke(progress) }
+                    }
                 }
+                runCatching { onResult?.invoke(result) }
 
                 if (result.blocks.isEmpty()) {
                     // Blurred/black start-up frames yield no text; keep the previous overlay

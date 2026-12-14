@@ -113,4 +113,13 @@ class LensStateWriterTest {
     fun defaultStageIsNull() {
         assertNull(LensState().stage)
     }
+
+    @Test
+    fun staleProgressCannotChangeStage() {
+        val writer = LensStateWriter()
+        val old = writer.begin()
+        writer.resetForFreshLens()
+        assertFalse(writer.update(old) { it.copy(stage = LensStage.TEXT_FOUND) })
+        assertEquals(LensStage.STARTING, writer.current().stage)
+    }
 }

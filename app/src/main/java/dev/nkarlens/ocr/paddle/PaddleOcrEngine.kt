@@ -14,6 +14,7 @@ import dev.nkarlens.ocr.CropRotator
 import dev.nkarlens.ocr.OcrConfig
 import dev.nkarlens.ocr.OcrEngine
 import dev.nkarlens.ocr.OcrLine
+import dev.nkarlens.ocr.OcrProgress
 import dev.nkarlens.ocr.OcrResult
 import dev.nkarlens.ocr.OcrWord
 import java.nio.FloatBuffer
@@ -63,13 +64,25 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
     }
 
     override fun recognize(bitmap: Bitmap, config: OcrConfig): OcrResult {
-        val (result, perfLog) = gate.enter { synchronized(lock) { recognizeLocked(bitmap, config, null) } }
+        val (result, perfLog) = gate.enter { synchronized(lock) { recognizeLocked(bitmap, config, null, null) } }
         AppLog.i("OcrPerf", perfLog)
         return result
     }
 
     override fun recognize(bitmap: Bitmap, config: OcrConfig, precomputedBoxes: List<BoundingBox>): OcrResult {
-        val (result, perfLog) = gate.enter { synchronized(lock) { recognizeLocked(bitmap, config, precomputedBoxes) } }
+        val (result, perfLog) = gate.enter { synchronized(lock) { recognizeLocked(bitmap, config, precomputedBoxes, null) } }
+        AppLog.i("OcrPerf", perfLog)
+        return result
+    }
+
+    override fun recognize(
+        bitmap: Bitmap,
+        config: OcrConfig,
+        onProgress: (OcrProgress) -> Unit,
+    ): OcrResult {
+        val (result, perfLog) = gate.enter {
+            synchronized(lock) { recognizeLocked(bitmap, config, null, onProgress) }
+        }
         AppLog.i("OcrPerf", perfLog)
         return result
     }
@@ -78,6 +91,7 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
         bitmap: Bitmap,
         config: OcrConfig,
         precomputedBoxes: List<BoundingBox>?,
+        onProgress: ((OcrProgress) -> Unit)?,
     ): Pair<OcrResult, String> {
         ensureSessions()
         val started = System.currentTimeMillis()
@@ -96,6 +110,10 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
         val mergeStart = SystemClock.elapsedRealtime()
         val boxes = BoxMerger.merge(rawBoxes, w.coerceAtLeast(1), h.coerceAtLeast(1))
         val mergeMs = SystemClock.elapsedRealtime() - mergeStart
+
+        if (boxes.isNotEmpty()) {
+            onProgress?.invoke(OcrProgress.Detected(boxes.size, detMs))
+        }
 
         val sorted = boxes.sortedWith(readingOrderComparator())
 
@@ -130,6 +148,7 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
                         if (decoded.confidence < 50) continue
                         val words = synthesizeWords(decoded.text, box, decoded.confidence)
                         lines += OcrLine(decoded.text, decoded.confidence, box, words)
+                        onProgress?.invoke(OcrProgress.LineRecognized(decoded.text))
                     } finally {
                         recOut.close()
                     }
