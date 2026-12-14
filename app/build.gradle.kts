@@ -12,9 +12,10 @@ android {
         minSdk = 28
         targetSdk = 36
         // versionCode 1 = 1.0.0-alpha01 (spike/v1/v1.2 era); 2 = v1.3 (Paddle OCR);
-        // 3 = v1.4 (UI redesign + translation quality)
-        versionCode = 3
-        versionName = "1.4.0"
+        // 3 = v1.4 (UI redesign + translation quality);
+        // 4 = v1.4.5 (debug menu + version in About)
+        versionCode = 4
+        versionName = "1.4.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

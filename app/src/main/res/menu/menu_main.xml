@@ -6,14 +6,21 @@
         android:title="@string/settings_title" />
 
     <item
-        android:id="@+id/action_send_log"
-        android:title="@string/send_log_title" />
-
-    <item
         android:id="@+id/action_about"
         android:title="@string/about_title" />
 
     <item
-        android:id="@+id/action_lens_live_test"
-        android:title="@string/lens_live_test_menu" />
+        android:id="@+id/action_debug"
+        android:title="@string/debug_title">
+
+        <menu>
+            <item
+                android:id="@+id/action_send_log"
+                android:title="@string/send_log_title" />
+
+            <item
+                android:id="@+id/action_lens_live_test"
+                android:title="@string/lens_live_test_menu" />
+        </menu>
+    </item>
 </menu>

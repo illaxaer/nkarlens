@@ -115,6 +115,7 @@
     <string name="error_translate">Translation error: %1$s</string>
     <string name="camera_error">Could not open the camera.</string>
     <string name="camera_permission_denied">No camera access. Allow camera access in the app settings.</string>
+    <string name="debug_title">Debug</string>
     <string name="send_log_title">Send log</string>
     <string name="send_log_missing">Log file not found.</string>
     <string name="share_chooser">Share translation</string>
@@ -164,6 +165,7 @@
     <string name="edit_hint">Drag from empty space to draw a frame. Tap to select, corners to resize. Only text inside frames is kept.</string>
     <string name="edit_add_frame">+ frame</string>
     <string name="about_title">About</string>
+    <string name="about_version">Version: %1$s</string>
     <string name="about_message">Nkarlens — offline Armenian text recognition and translation.\n\nRecognition: PP-OCRv5 mobile (detection, Apache 2.0) + Calfa tiny (recognition, CC BY-NC 4.0, © Calfa).\n\nModel sources:\n- https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx\n- https://github.com/calfa-co/hye-paddle (v1.0.0)\n\nCalfa tiny is distributed under CC BY-NC 4.0 (Attribution-NonCommercial):\nhttps://creativecommons.org/licenses/by-nc/4.0/\nCommercial use is prohibited.\n\nSee THIRD_PARTY_NOTICES.md.</string>
     <string name="diagnostics_title">Diagnostics</string>
     <string name="diagnostics_ocr">OCR: %1$s</string>

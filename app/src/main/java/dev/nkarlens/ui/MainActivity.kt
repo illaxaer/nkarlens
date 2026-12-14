@@ -701,7 +701,8 @@ class MainActivity : AppCompatActivity() {
             }
             true
         }
-        popup.menu.findItem(R.id.action_lens_live_test).isVisible = BuildConfig.DEBUG
+        popup.menu.findItem(R.id.action_debug)?.subMenu
+            ?.findItem(R.id.action_lens_live_test)?.isVisible = BuildConfig.DEBUG
         popup.show()
     }
 
@@ -802,9 +803,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAbout() {
+        val message = formatAboutMessage(
+            versionLine = getString(R.string.about_version, BuildConfig.VERSION_NAME),
+            body = getString(R.string.about_message),
+        )
         AlertDialog.Builder(this)
             .setTitle(R.string.about_title)
-            .setMessage(R.string.about_message)
+            .setMessage(message)
             .setPositiveButton(android.R.string.ok, null)
             .show()
     }
