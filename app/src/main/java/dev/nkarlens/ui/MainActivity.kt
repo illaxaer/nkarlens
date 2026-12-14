@@ -39,13 +39,22 @@ import dev.nkarlens.R
 import dev.nkarlens.common.AppLog
 import dev.nkarlens.common.LogFileStore
 import dev.nkarlens.databinding.ActivityMainBinding
+import dev.nkarlens.domain.ArmenianTextFilter
 import dev.nkarlens.domain.FrameEditSession
 import dev.nkarlens.domain.Language
 import dev.nkarlens.domain.LensOverlayItem
 import dev.nkarlens.domain.LensStage
 import dev.nkarlens.domain.TranslatedBlock
 import dev.nkarlens.image.BitmapLoader
+import dev.nkarlens.lens.DebugLiveFrames
+import dev.nkarlens.lens.FrameSharpness
+import dev.nkarlens.lens.StartupSharpnessGate
+import dev.nkarlens.livetest.LensLiveTestSession
+import dev.nkarlens.livetest.LensLiveTestStore
+import dev.nkarlens.ocr.OcrProgress
+import dev.nkarlens.ocr.OcrResult
 import dev.nkarlens.spell.NormalizerPreferences
+import dev.nkarlens.text.TextNormalizer
 import dev.nkarlens.text.supportsTransliteration
 import dev.nkarlens.text.transliterationTarget
 import dev.nkarlens.translate.ModelLocator
@@ -58,7 +67,10 @@ import dev.nkarlens.tts.TtsState
 import java.io.File
 import java.text.DecimalFormatSymbols
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
 
@@ -79,6 +91,12 @@ class MainActivity : AppCompatActivity() {
     private var lensFrozen = false
     private var frozenBitmap: Bitmap? = null
     private var debugSharpnessThreshold: Double? = null
+    @Volatile
+    private var lensLiveTest: LensLiveTestSession? = null
+    private var lensLiveTestJob: Job? = null
+    private val lensLiveTestStore by lazy {
+        LensLiveTestStore(getExternalFilesDir(null) ?: filesDir)
+    }
 
     private val takePicture = registerForActivityResult(
         ActivityResultContracts.TakePicture(),
@@ -306,6 +324,9 @@ class MainActivity : AppCompatActivity() {
                         state.rotationHint,
                         state.translatingIds,
                     )
+                    if (state.items.isNotEmpty()) {
+                        lensLiveTest?.firstText()
+                    }
                     // DF3: render the capture-in-progress banner. Error wins over
                     // busy (matches the previous "error takes priority" behaviour).
                     // isCapture gates the banner: the live path also flips busy=true
@@ -369,9 +390,11 @@ class MainActivity : AppCompatActivity() {
 
         viewModel.state.observe(this) { render(it) }
         applyDebugLensConfig()
-        maybeInjectDebugPhotoImage()
-        maybeInjectDebugLensImage()
-        maybeRunDebugPivot()
+        if (!maybeInjectDebugLensLive()) {
+            maybeInjectDebugPhotoImage()
+            maybeInjectDebugLensImage()
+            maybeRunDebugPivot()
+        }
     }
 
     /**
@@ -462,6 +485,209 @@ class MainActivity : AppCompatActivity() {
         onLensCaptured(bitmap)
     }
 
+    /**
+     * DEBUG-ONLY: run a fixed photo through the live gate, OCR and report
+     * writer without starting CameraX. Usage:
+     * adb shell am start -S -n dev.nkarlens/.ui.MainActivity \
+     *   --es dev.nkarlens.DEBUG_LENS_LIVE /sdcard/Android/data/dev.nkarlens/files/photo.jpg
+     * Optional: --ez dev.nkarlens.DEBUG_LENS_WARMUP false.
+     */
+    private fun maybeInjectDebugLensLive(): Boolean {
+        if (!BuildConfig.DEBUG) return false
+        val path = intent.getStringExtra(DEBUG_LENS_LIVE) ?: return false
+        val warmup = intent.getBooleanExtra(DEBUG_LENS_WARMUP, true)
+        val file = File(path)
+        if (!file.isFile) {
+            AppLog.w("LENS", "live test photo not found: $path")
+            val session = beginLensLiveTest("injected", path)
+            session.aborted("photo_missing")
+            finishLensLiveTest("fail", session)
+            return true
+        }
+
+        lensLiveTestJob?.cancel()
+        lensLiveTestJob = lifecycleScope.launch(Dispatchers.Default) {
+            val source = runCatching {
+                BitmapLoader(contentResolver).load(Uri.fromFile(file), 4096)
+            }.getOrNull()
+            if (source == null) {
+                AppLog.w("LENS", "live test decode failed: $path")
+                val session = beginLensLiveTest("injected", path)
+                session.aborted("decode_failed")
+                finishLensLiveTest("fail", session)
+                return@launch
+            }
+
+            val session = beginLensLiveTest("injected", path)
+            session.setDetLongSide(viewModel.liveDetLongSide)
+            withContext(Dispatchers.Main) {
+                viewModel.setLensMode(true)
+                syncViewVisibility()
+                viewModel.lensCameraReady()
+                session.lensEntered()
+            }
+
+            val sharp = runCatching { DebugLiveFrames.prepare(source) }.getOrNull()
+            source.recycle()
+            if (sharp == null) {
+                AppLog.w("LENS", "live test frame prepare failed: $path")
+                session.aborted("frame_prepare_failed")
+                finishLensLiveTest("fail", session)
+                return@launch
+            }
+
+            val analyzer = dev.nkarlens.lens.FrameAnalyzer(
+                onFrame = { bitmap ->
+                    viewModel.processLensFrame(
+                        bitmap,
+                        ::onLensProgress,
+                        ::onLensResult,
+                        ::onLensOcrStarted,
+                    )
+                },
+                hasText = { viewModel.lensState.value.items.isNotEmpty() },
+                sharpnessGate = StartupSharpnessGate(threshold = effectiveSharpnessThreshold()),
+                onBlurrySkip = { lensLiveTest?.blurrySkipped(it) },
+            )
+
+            if (warmup) {
+                val warm = DebugLiveFrames.blur(sharp)
+                val warmAt = System.currentTimeMillis()
+                session.frame(0, frameSharpness(warm))
+                analyzer.analyzeInjected(warm)
+                awaitLensIdle(5000)
+                val remaining = 1600 - (System.currentTimeMillis() - warmAt)
+                if (remaining > 0) delay(remaining)
+            }
+
+            session.frame(1, frameSharpness(sharp))
+            analyzer.analyzeInjected(sharp)
+            val found = awaitLensText(30_000)
+            if (found) session.firstText() else session.timeout()
+            finishLensLiveTest(if (found) "pass" else "timeout", session)
+        }
+        return true
+    }
+
+    private fun startCameraLensLiveTest() {
+        if (!BuildConfig.DEBUG) return
+        lensLiveTestJob?.cancel()
+        val session = beginLensLiveTest("camera", null)
+        session.setDetLongSide(viewModel.liveDetLongSide)
+        enterLens()
+        lensLiveTestJob = lifecycleScope.launch {
+            val found = awaitLensText(30_000)
+            if (found) session.firstText() else session.timeout()
+            finishLensLiveTest(if (found) "pass" else "timeout", session)
+        }
+    }
+
+    private fun beginLensLiveTest(mode: String, photo: String?): LensLiveTestSession {
+        val session = LensLiveTestSession(
+            mode = mode,
+            photo = photo,
+            device = "${Build.MANUFACTURER} ${Build.MODEL}",
+            app = BuildConfig.VERSION_NAME,
+        )
+        lensLiveTest = session
+        session.event("test_started", "mode=$mode")
+        AppLog.i("LENS", "live test started mode=$mode photo=${photo ?: "-"}")
+        return session
+    }
+
+    private fun finishLensLiveTest(result: String, session: LensLiveTestSession) {
+        if (lensLiveTest === session) {
+            lensLiveTest = null
+        }
+        session.event("finish", "result=$result")
+        val json = session.toJson(result)
+        lifecycleScope.launch {
+            val file = runCatching {
+                withContext(Dispatchers.IO) {
+                    lensLiveTestStore.write(System.currentTimeMillis(), json)
+                }
+            }.getOrNull()
+            if (isFinishing || isDestroyed) return@launch
+            if (file == null) {
+                AppLog.w("LENS", "live test write failed")
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(R.string.lens_live_test_title)
+                    .setMessage(R.string.lens_live_test_write_failed)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+            } else {
+                AppLog.i("LENS", "live test result=$result json=${file.absolutePath}")
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(R.string.lens_live_test_title)
+                    .setMessage(
+                        getString(
+                            R.string.lens_live_test_result,
+                            result,
+                            file.absolutePath,
+                        ),
+                    )
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+            }
+        }
+    }
+
+    private suspend fun awaitLensIdle(timeoutMs: Long) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var sawBusy = false
+        while (System.currentTimeMillis() < deadline) {
+            if (viewModel.lensState.value.busy) {
+                sawBusy = true
+            } else if (sawBusy) {
+                return
+            }
+            delay(50)
+        }
+    }
+
+    private suspend fun awaitLensText(timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (viewModel.lensState.value.items.isNotEmpty()) return true
+            delay(100)
+        }
+        return viewModel.lensState.value.items.isNotEmpty()
+    }
+
+    private fun onLensProgress(progress: OcrProgress) {
+        val session = lensLiveTest ?: return
+        when (progress) {
+            is OcrProgress.Detected -> session.detected(progress.boxes, progress.detMs)
+            is OcrProgress.LineRecognized ->
+                session.lineRecognized(
+                    progress.text,
+                    ArmenianTextFilter.hasArmenian(progress.text),
+                )
+        }
+    }
+
+    private fun onLensResult(result: OcrResult) {
+        val session = lensLiveTest ?: return
+        session.ocrDone(
+            result.blocks.size,
+            result.blocks.map { TextNormalizer.normalize(it.text) },
+        )
+    }
+
+    private fun onLensOcrStarted() {
+        lensLiveTest?.ocrStarted()
+    }
+
+    private fun effectiveSharpnessThreshold(): Double =
+        debugSharpnessThreshold ?: StartupSharpnessGate.DEFAULT_THRESHOLD
+
+    private fun frameSharpness(bitmap: Bitmap): Double =
+        FrameSharpness.score(
+            FrameSharpness.fromBitmap(bitmap),
+            bitmap.width,
+            bitmap.height,
+        )
+
     private fun showOverflowMenu(anchor: View) {
         val popup = PopupMenu(this, anchor)
         popup.menuInflater.inflate(R.menu.menu_main, popup.menu)
@@ -470,10 +696,12 @@ class MainActivity : AppCompatActivity() {
                 R.id.action_settings -> showSettings()
                 R.id.action_send_log -> sendLog()
                 R.id.action_about -> showAbout()
+                R.id.action_lens_live_test -> startCameraLensLiveTest()
                 else -> return@setOnMenuItemClickListener false
             }
             true
         }
+        popup.menu.findItem(R.id.action_lens_live_test).isVisible = BuildConfig.DEBUG
         popup.show()
     }
 
@@ -1167,15 +1395,20 @@ class MainActivity : AppCompatActivity() {
                         bitmap.recycle()
                         false
                     } else {
-                        viewModel.processLensFrame(bitmap)
+                        viewModel.processLensFrame(
+                            bitmap,
+                            ::onLensProgress,
+                            ::onLensResult,
+                            ::onLensOcrStarted,
+                        )
                     }
                 },
                 onCapture = { bitmap -> onLensCaptured(bitmap) },
                 hasText = { viewModel.lensState.value.items.isNotEmpty() },
-                sharpnessGate = dev.nkarlens.lens.StartupSharpnessGate(
-                    threshold = debugSharpnessThreshold
-                        ?: dev.nkarlens.lens.StartupSharpnessGate.DEFAULT_THRESHOLD,
+                sharpnessGate = StartupSharpnessGate(
+                    threshold = effectiveSharpnessThreshold(),
                 ),
+                onBlurrySkip = { lensLiveTest?.blurrySkipped(it) },
             )
             frameAnalyzer = analyzer
             this.imageCapture = imageCapture
@@ -1190,6 +1423,7 @@ class MainActivity : AppCompatActivity() {
                 imageCapture,
             )
             camera = bound
+            lensLiveTest?.cameraBound()
             viewModel.lensCameraReady()
             torchOn = false
             updateLensControls()
@@ -1279,6 +1513,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun enterLens() {
         viewModel.setLensMode(true)
+        lensLiveTest?.lensEntered()
         syncViewVisibility()
         hideLensError()
         if (!hasCameraPermission()) {
@@ -1429,6 +1664,8 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         // DEBUG-ONLY: remove with maybeInjectDebugLensImage before release.
         const val DEBUG_LENS_IMAGE = "dev.nkarlens.DEBUG_LENS_IMAGE"
+        const val DEBUG_LENS_LIVE = "dev.nkarlens.DEBUG_LENS_LIVE"
+        const val DEBUG_LENS_WARMUP = "dev.nkarlens.DEBUG_LENS_WARMUP"
         const val DEBUG_LENS_DET_LONG_SIDE = "dev.nkarlens.DEBUG_LENS_DET_LONG_SIDE"
         const val DEBUG_LENS_SHARPNESS = "dev.nkarlens.DEBUG_LENS_SHARPNESS"
         const val DEBUG_PHOTO_IMAGE = "dev.nkarlens.DEBUG_PHOTO_IMAGE"

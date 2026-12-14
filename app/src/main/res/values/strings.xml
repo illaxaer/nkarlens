@@ -151,6 +151,10 @@
     <string name="lens_retry">Retry</string>
     <string name="lens_translating">translating…</string>
     <string name="lens_capture_busy">Freeze frame: recognizing…</string>
+    <string name="lens_live_test_menu">Test live mode</string>
+    <string name="lens_live_test_title">Live test</string>
+    <string name="lens_live_test_result">Result: %1$s\nReport: %2$s</string>
+    <string name="lens_live_test_write_failed">Could not write the report</string>
     <string name="edit_frames">Edit frames</string>
     <string name="edit_done">Done</string>
     <string name="edit_rerecognize">recognize again</string>
