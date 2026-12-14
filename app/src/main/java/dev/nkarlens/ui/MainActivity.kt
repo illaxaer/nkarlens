@@ -78,6 +78,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile
     private var lensFrozen = false
     private var frozenBitmap: Bitmap? = null
+    private var debugSharpnessThreshold: Double? = null
 
     private val takePicture = registerForActivityResult(
         ActivityResultContracts.TakePicture(),
@@ -367,6 +368,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         viewModel.state.observe(this) { render(it) }
+        applyDebugLensConfig()
         maybeInjectDebugPhotoImage()
         maybeInjectDebugLensImage()
         maybeRunDebugPivot()
@@ -397,6 +399,20 @@ class MainActivity : AppCompatActivity() {
                 PivotBenchmark.run(root, text)
             }
         }
+    }
+
+    /**
+     * DEBUG-ONLY: override the live detection long side or the startup
+     * sharpness threshold from adb extras. Both affect later analysis only.
+     */
+    private fun applyDebugLensConfig() {
+        if (!BuildConfig.DEBUG) return
+        intent.getIntExtra(DEBUG_LENS_DET_LONG_SIDE, 0)
+            .takeIf { it > 0 }
+            ?.let { viewModel.liveDetLongSide = it }
+        debugSharpnessThreshold = intent
+            .getDoubleExtra(DEBUG_LENS_SHARPNESS, Double.NaN)
+            .takeUnless { it.isNaN() }
     }
 
     /**
@@ -1156,6 +1172,10 @@ class MainActivity : AppCompatActivity() {
                 },
                 onCapture = { bitmap -> onLensCaptured(bitmap) },
                 hasText = { viewModel.lensState.value.items.isNotEmpty() },
+                sharpnessGate = dev.nkarlens.lens.StartupSharpnessGate(
+                    threshold = debugSharpnessThreshold
+                        ?: dev.nkarlens.lens.StartupSharpnessGate.DEFAULT_THRESHOLD,
+                ),
             )
             frameAnalyzer = analyzer
             this.imageCapture = imageCapture
@@ -1409,6 +1429,8 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         // DEBUG-ONLY: remove with maybeInjectDebugLensImage before release.
         const val DEBUG_LENS_IMAGE = "dev.nkarlens.DEBUG_LENS_IMAGE"
+        const val DEBUG_LENS_DET_LONG_SIDE = "dev.nkarlens.DEBUG_LENS_DET_LONG_SIDE"
+        const val DEBUG_LENS_SHARPNESS = "dev.nkarlens.DEBUG_LENS_SHARPNESS"
         const val DEBUG_PHOTO_IMAGE = "dev.nkarlens.DEBUG_PHOTO_IMAGE"
         const val DEBUG_PIVOT_TEXT = "dev.nkarlens.DEBUG_PIVOT_TEXT"
         const val DEBUG_PIVOT_FILE = "dev.nkarlens.DEBUG_PIVOT_FILE"

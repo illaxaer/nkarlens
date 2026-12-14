@@ -57,4 +57,11 @@ class LuminanceGridTest {
             }
         }
     }
+
+    @Test
+    fun uniformLumaFillsTheGrid() {
+        val grid = LuminanceGrid.fromLuma(IntArray(64 * 64) { 128 }, 64, 64)
+        assertEquals(128.0 / 255.0, grid[0], 1e-9)
+        assertEquals(128.0 / 255.0, grid.last(), 1e-9)
+    }
 }

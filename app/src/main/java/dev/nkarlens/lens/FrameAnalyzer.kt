@@ -13,6 +13,8 @@ class FrameAnalyzer(
     private val changeDetector: FrameChangeDetector = FrameChangeDetector(),
     private val hasText: () -> Boolean = { false },
     private val startupGate: LensStartupGate = LensStartupGate(),
+    private val sharpnessGate: StartupSharpnessGate = StartupSharpnessGate(),
+    private val onBlurrySkip: ((Double) -> Unit)? = null,
 ) : ImageAnalysis.Analyzer {
 
     @Volatile
@@ -21,6 +23,61 @@ class FrameAnalyzer(
     /** Forces the next delivered frame through the capture path (full translation). */
     fun requestCapture() {
         captureRequested = true
+    }
+
+    /**
+     * Runs an injected bitmap through the same startup, change and throttle
+     * decisions as a camera frame. Returns true when [onFrame] took ownership;
+     * every rejected bitmap is recycled here.
+     */
+    fun analyzeInjected(bitmap: Bitmap): Boolean {
+        val width = bitmap.width
+        val height = bitmap.height
+        val luma = FrameSharpness.fromBitmap(bitmap)
+        val grid = LuminanceGrid.fromLuma(luma, width, height)
+        val sharpness = FrameSharpness.score(luma, width, height)
+        if (sharpnessGate.shouldSkip(sharpness)) {
+            AppLog.i("LENS", "startup sharpness=${"%.1f".format(sharpness)} skip")
+            onBlurrySkip?.invoke(sharpness)
+            bitmap.recycle()
+            return false
+        }
+        var startupFrame = false
+        when (startupGate.decide(hasText())) {
+            StartupDecision.SKIP -> {
+                bitmap.recycle()
+                return false
+            }
+            StartupDecision.ENTER_NORMAL -> {
+                sharpnessGate.reset()
+                AppLog.i("LENS", "startup text seen, entering normal gating")
+                changeDetector.commit(grid)
+                throttle.forceAcquire()
+                bitmap.recycle()
+                return false
+            }
+            StartupDecision.OCR_STARTUP -> {
+                startupFrame = true
+                AppLog.i(
+                    "LENS",
+                    "startup OCR frame sharpness=${"%.1f".format(sharpness)}",
+                )
+            }
+            StartupDecision.NORMAL -> {
+                if (!changeDetector.hasChanged(grid)) {
+                    bitmap.recycle()
+                    return false
+                }
+                if (!throttle.tryAcquire()) {
+                    bitmap.recycle()
+                    return false
+                }
+            }
+        }
+
+        onFrame(bitmap)
+        if (!startupFrame) changeDetector.commit(grid)
+        return true
     }
 
     override fun analyze(image: ImageProxy) {
@@ -42,14 +99,34 @@ class FrameAnalyzer(
                     StartupDecision.ENTER_NORMAL -> {
                         // Text is already on screen: remember the current scene and
                         // skip this frame so the next OCR waits for a real change.
+                        sharpnessGate.reset()
                         AppLog.i("LENS", "startup text seen, entering normal gating")
                         changeDetector.commit(grid)
                         throttle.forceAcquire()
                         return
                     }
                     StartupDecision.OCR_STARTUP -> {
+                        val sharpness = FrameSharpness.score(
+                            FrameSharpness.fromY(
+                                yPlane.buffer,
+                                image.width,
+                                image.height,
+                                yPlane.rowStride,
+                                yPlane.pixelStride,
+                            ),
+                            image.width,
+                            image.height,
+                        )
+                        if (sharpnessGate.shouldSkip(sharpness)) {
+                            AppLog.i("LENS", "startup sharpness=${"%.1f".format(sharpness)} skip")
+                            onBlurrySkip?.invoke(sharpness)
+                            return
+                        }
                         startupFrame = true
-                        AppLog.i("LENS", "startup OCR frame")
+                        AppLog.i(
+                            "LENS",
+                            "startup OCR frame sharpness=${"%.1f".format(sharpness)}",
+                        )
                     }
                     StartupDecision.NORMAL -> {
                         if (!changeDetector.hasChanged(grid)) return

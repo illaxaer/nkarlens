@@ -90,6 +90,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
 
     private companion object {
         const val PHOTO_DET_LONG_SIDE = 2000
+        const val LIVE_DET_LONG_SIDE = 960
         const val ROTATION_GATE_ENABLED = true
     }
 
@@ -138,6 +139,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     // silently dropped most shutter taps. captureInFlight is the only
     // dedupe we need.
     @Volatile private var captureInFlight = false
+    /** Detection long side for live Lens frames; debug-overridable for A/B runs. */
+    @Volatile var liveDetLongSide: Int = LIVE_DET_LONG_SIDE
     private val captureJob = AtomicReference<Job?>(null)
     private var lastTranslateMs = 0L
     private val parser = ReceiptParser()
@@ -1325,9 +1328,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 val result = withContext(Dispatchers.Default) {
                     engine.recognize(
                         bitmap,
-                        // Live CameraX frames are ~1280×720; 2000px only upscales them.
-                        // Capture/full-photo paths keep PHOTO_DET_LONG_SIDE.
-                        OcrConfig(detLongSide = 1280),
+                        // Live detection uses the analyzer's native 960 px; capture
+                        // and full-photo paths keep PHOTO_DET_LONG_SIDE.
+                        OcrConfig(detLongSide = liveDetLongSide),
                     ) { progress ->
                         onLensProgress(token, progress)
                         runCatching { onProgress?.invoke(progress) }
