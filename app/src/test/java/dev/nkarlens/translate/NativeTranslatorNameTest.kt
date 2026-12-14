@@ -8,8 +8,7 @@ import java.io.File
 
 /**
  * Covers the dynamic [NativeTranslator.name] resolution that depends on the presence of
- * `nllb_tags.txt` in the loaded model directory. NLLB packs ship that file; Marian OPUS-MT
- * packs do not.
+ * `nllb_tags.txt` in the loaded model directory. NLLB packs ship that file; Marian packs do not.
  */
 class NativeTranslatorNameTest {
 
@@ -43,12 +42,12 @@ class NativeTranslatorNameTest {
     }
 
     @Test
-    fun defaultNameIsOpusMt() {
+    fun defaultNameIsMarian() {
         val root = temporaryFolder.newFolder("nmt")
         createCompleteModel(root, "hy-ru")
         val translator = NativeTranslator(FakeBridge(), root)
 
-        assertEquals("OPUS-MT / CTranslate2 JNI", translator.name)
+        assertEquals("Marian / CTranslate2 JNI", translator.name)
     }
 
     @Test
@@ -63,14 +62,14 @@ class NativeTranslatorNameTest {
     }
 
     @Test
-    fun nameStaysOpusMtWhenNoNllbTags() {
+    fun nameStaysMarianWhenNoNllbTags() {
         val root = temporaryFolder.newFolder("nmt")
         createCompleteModel(root, "hy-en")
         val translator = NativeTranslator(FakeBridge(), root)
 
         translator.preload("hy", "en")
 
-        assertEquals("OPUS-MT / CTranslate2 JNI", translator.name)
+        assertEquals("Marian / CTranslate2 JNI", translator.name)
     }
 
     @Test
@@ -80,9 +79,9 @@ class NativeTranslatorNameTest {
         createCompleteModel(root, "hy-ru", withNllbTags = true)
         val translator = NativeTranslator(FakeBridge(), root)
 
-        // Load the Marian OPUS-MT pack first; name must still be OPUS-MT.
+        // Load the Marian pack first; name must still be Marian.
         translator.preload("hy", "en")
-        assertEquals("OPUS-MT / CTranslate2 JNI", translator.name)
+        assertEquals("Marian / CTranslate2 JNI", translator.name)
 
         // Loading the NLLB pack afterwards flips the name.
         translator.preload("hy", "ru")

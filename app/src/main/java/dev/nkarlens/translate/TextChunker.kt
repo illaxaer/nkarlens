@@ -3,8 +3,8 @@ package dev.nkarlens.translate
 /**
  * Splits long OCR blocks into model-sized chunks.
  *
- * OPUS-MT models have a 512-position encoder limit. A full page block can easily
- * exceed it, so translation is done per chunk and the results are joined.
+ * Translation model packs have a limited encoder/decoding window. A full page block
+ * can easily exceed it, so translation is done per chunk and the results are joined.
  * Splitting prefers sentence boundaries, then whitespace, and only then a hard
  * character split.
  */

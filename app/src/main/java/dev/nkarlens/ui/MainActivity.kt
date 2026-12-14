@@ -16,6 +16,8 @@ import android.provider.Settings
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -810,8 +812,41 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(R.string.about_title)
             .setMessage(message)
+            .setNeutralButton(R.string.about_licenses) { _, _ -> showLicenses() }
             .setPositiveButton(android.R.string.ok, null)
             .show()
+    }
+
+    private fun showLicenses() {
+        val text = runCatching { readLicenseAssets() }
+            .getOrElse { getString(R.string.about_licenses_error) }
+        val padding = (16 * resources.displayMetrics.density).toInt()
+        val body = TextView(this).apply {
+            setText(text)
+            setTextSize(12f)
+            setPadding(padding, padding, padding, padding)
+        }
+        val scroll = ScrollView(this).apply { addView(body) }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.about_licenses)
+            .setView(scroll)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
+    private fun readLicenseAssets(): String {
+        val files = listOf(
+            "THIRD_PARTY_NOTICES.md",
+            "NOTICE.txt",
+            "LICENSE-APACHE-2.0.txt",
+            "LICENSE-MIT.txt",
+            "LICENSE-CC-BY-NC-4.0.txt",
+            "LICENSE-CC-BY-SA-4.0.txt",
+            "LICENSE-LLVM-EXCEPTION.txt",
+        )
+        return files.joinToString("\n\n") { name ->
+            assets.open("licenses/$name").bufferedReader().use { it.readText() }.trim()
+        }
     }
 
     private fun sendLog() {

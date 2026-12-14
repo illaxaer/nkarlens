@@ -21,6 +21,28 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 ANDROID_HOME=/home/o/android-sdk ./gradlew :app:lintDebug
 ```
 
+## Подписанный release
+
+`assembleRelease` без переменных окружения собирает unsigned APK. Для подписи
+нужен собственный Android keystore (GitHub его не создаёт):
+
+```bash
+export NKARLENS_RELEASE_STORE_FILE="$HOME/.android/keystores/nkarlens-release.jks"
+export NKARLENS_RELEASE_STORE_PASSWORD='...'
+export NKARLENS_RELEASE_KEY_ALIAS='nkarlens'
+export NKARLENS_RELEASE_KEY_PASSWORD='...'
+./gradlew :app:assembleRelease
+```
+
+В GitHub Actions те же значения хранятся в Secrets:
+`NKARLENS_RELEASE_KEYSTORE_BASE64` (keystore в base64),
+`NKARLENS_RELEASE_STORE_PASSWORD`, `NKARLENS_RELEASE_KEY_ALIAS`,
+`NKARLENS_RELEASE_KEY_PASSWORD`. Workflow `.github/workflows/release.yml`
+запускается вручную и складывает подписанный APK в artifacts.
+
+Keystore и пароли нужно хранить вне репозитория и сделать резервную копию:
+потеря ключа не даст выпускать обновления с той же подписью.
+
 ## Модели
 
 - OCR-модели — PP-OCRv5 mobile det (Apache 2.0) + Calfa tiny rec (CC BY-NC 4.0,
@@ -28,7 +50,10 @@ ANDROID_HOME=/home/o/android-sdk ./gradlew :app:lintDebug
   (intraOp=2/interOp=1); лежат в `app/src/main/assets/ocr/` (`det.onnx`,
   `rec.onnx`, `calfa_dict.txt`), зафиксированы в git, md5 проверяются релизным
   гейтом. Фото — 2000 px по длинной стороне, Lens — 960 px.
-- OPUS-MT `hy-ru` и `hy-en` — отдельные model packs, не в APK.
+- Перевод — отдельные model packs, не в APK:
+  - русский: NLLB-200 distilled 600M, CTranslate2 INT8, CC BY-NC 4.0;
+  - английский: Tatoeba-Challenge `hye-eng-bt` (Neurora), CTranslate2 INT8,
+    Apache 2.0.
 - Установка с телефона: нажмите «Установить модель» и выберите ZIP-архив.
   В архиве должны быть каталоги `hy-ru/` и/или `hy-en/` (можно внутри одной
   обёрточной папки). В каждом каталоге обязательны:
@@ -41,11 +66,15 @@ source.spm
 target.spm
 ```
 
+Для NLLB-пака дополнительно нужен `nllb_tags.txt` (две строки: `hye_Armn`
+и `rus_Cyrl`); без него приложение не включает NLLB-режим. Необязательный
+`decode.txt` задаёт параметры декодирования.
+
 Приложение проверяет набор, распаковывает его во временный каталог и атомарно
 заменяет старую модель в
 `/storage/emulated/0/Android/data/dev.nkarlens/files/models/nmt/`. adb не нужен.
 
-Собрать ZIP из уже скачанных каталогов:
+Собрать ZIP из уже скачанных каталогов (скрипт есть в полном репозитории):
 
 ```bash
 ./tools/models/make-model-pack.sh nkarlens-models.zip /path/to/hy-ru [/path/to/hy-en]
@@ -60,14 +89,18 @@ target.spm
 
 ## Перевод
 
-В v1 используется OPUS-MT (Apache 2.0, CTranslate2 INT8, 133.2 МБ на обе пары).
-Перевод идёт через собственный JNI-слой `libnkarlens_translator.so`, собранный из
-исходников CTranslate2 v4.8.5 (MIT) и SentencePiece v0.2.3 (Apache 2.0).
+Для русского используется NLLB-200 distilled 600M (CC BY-NC 4.0, CTranslate2
+INT8, пак ~647 МБ), для английского — Tatoeba-Challenge `hye-eng-bt`
+(Apache 2.0, ~105M параметров). Оба пака устанавливаются отдельно и не входят
+в APK. Перевод идёт через собственный JNI-слой `libnkarlens_translator.so`,
+собранный из исходников CTranslate2 v4.8.5 (MIT) и SentencePiece v0.2.3
+(Apache 2.0).
 Готовые `arm64-v8a` библиотеки лежат в `app/src/main/jniLibs/arm64-v8a/` и
 упакованы в APK; все ELF-библиотеки имеют `LOAD` alignment `0x4000` (16 КБ).
 Старый `offline-translator.aar` больше не используется.
 
-Пересборка нативных библиотек (нужны NDK 27.0.12077973 и CMake 3.31.6):
+Пересборка нативных библиотек (нужны NDK 27.0.12077973 и CMake 3.31.6;
+скрипты есть в полном репозитории):
 
 ```bash
 ./tools/native/build-ctranslate2-android.sh
@@ -137,9 +170,9 @@ eSpeak NG. Голоса, требующие сеть, отфильтровыва
 
 ## Тесты
 
-272 JVM-теста (v1 + TTS-слой + Lens + OCR/Paddle + чанкинг перевода +
+749 JVM-тестов (v1 + TTS-слой + Lens + OCR/Paddle + чанкинг перевода +
 абзацная сегментация + concurrency seams + golden-кроссчек
-дет-постпроцесса):
+дет-постпроцесса + лицензионные ассеты):
 
 ```bash
 ANDROID_HOME=/home/o/android-sdk ./gradlew :app:testDebugUnitTest
@@ -161,21 +194,38 @@ fake-движке), concurrency (`CloseableGate`, `JobCoordinator`).
 
 - Проверено на Sony CQ30015DPE (Android 9, `arm64-v8a`); нужен более
   широкий парк устройств и проверка 16 KB page size.
-- Нативные библиотеки собраны; на устройстве (Tesseract-эпоха) проверены
-  реальные OPUS-MT pack `hy-ru`/`hy-en`, оба направления переводят, длинные
-  блоки чанкуются. После замены OCR на Paddle перевод на устройстве не
-  перепроверялся — в планах manual-чеклист. Качество на шумных
-  исторических страницах остаётся низким.
-- OPUS-MT слаб на чековых строках; поэтому суммы/даты/телефоны/валюту
+- Нативные библиотеки собраны; на устройстве проверены NLLB-200 `hy-ru` и
+  Tatoeba `hy-en` pack, оба направления переводят, длинные блоки чанкуются.
+  NLLB заметно тяжелее: на Sony Android 9 — около 2,7 с/блок на холодном
+  чеке и 0,9 с/блок на тёплом. Качество на шумных исторических страницах
+  остаётся низким.
+- NMT слаб на чековых строках; поэтому суммы/даты/телефоны/валюту
   обрабатывает `ReceiptParser`, а NMT — только свободный текст.
 - OCR сверен с десктопным reference на контрольных фото и корпусе 25 фото
-  (`docs/testing/e2e-matched-reference.md`); систематической метрики
-  CER/WER по корпусу нет.
+  (`docs/testing/e2e-matched-reference.md` в полном репозитории);
+  систематической метрики CER/WER по корпусу нет.
 - Фото-OCR на устройстве: ~9–12 с на фото (Sony Android 9) — отложенный
   вопрос производительности.
 - Calfa tiny rec (CC BY-NC 4.0) поставляется в APK с атрибуцией;
-  дистрибуция приложения некоммерческая, для коммерческой сборки нужна
-  отдельная лицензия Calfa.
-- Лицензионный аудит всех компонентов и model packs ещё не завершён; см.
-  `THIRD_PARTY_NOTICES.md`.
+  русский NLLB-200 pack также распространяется по CC BY-NC 4.0. Дистрибуция
+  приложения некоммерческая; для коммерческой сборки нужны отдельные
+  лицензии Calfa и NLLB.
+- Тексты лицензий и NOTICE входят в APK (`assets/licenses/`) и доступны в
+  приложении через «О приложении» → «Лицензии». Лицензия кода самого
+  Nkarlens пока не выбрана; см.
+  `app/src/main/assets/licenses/THIRD_PARTY_NOTICES.md`.
 - Название — Nkarlens, `applicationId` — `dev.nkarlens`; лицензия кода ещё не утверждена.
+
+## Публикация только каталога `app/`
+
+Каталог `app/` самодостаточен для сборки APK: внутри есть Gradle wrapper,
+исходники, assets, `jniLibs`, тесты и `.gitignore`. Для отдельного репозитория
+положи в его корень:
+
+- `.github/workflows/ci.yml` и `.github/workflows/release.yml`;
+- `LICENSE`, когда лицензия кода будет выбрана;
+- при необходимости `THIRD_PARTY_NOTICES.md` — его копия уже лежит в
+  `app/src/main/assets/licenses/`.
+
+`tools/`, `docs/` и `spike/` для сборки не нужны. Скрипты пересборки нативных
+библиотек и сборки model pack остаются в полном репозитории.

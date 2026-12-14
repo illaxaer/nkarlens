@@ -29,7 +29,7 @@ struct Handle {
     std::string target_tag;
     // Per-pack decode config, optionally loaded from <modelDir>/decode.txt.
     // When the file is absent these keep the values that have been in production
-    // for the Marian OPUS-MT EN pack — EN behaviour is therefore bit-identical
+    // for the Marian EN pack — EN behaviour is therefore bit-identical
     // to the previous hardcoded constants.
     int beam_size = 4;
     float repetition_penalty = 1.2f;
@@ -236,7 +236,7 @@ Java_dev_nkarlens_translate_JniNativeBridge_nativeCreate(
         // Unknown keys are ignored so old packs keep working against newer
         // binaries. A missing file leaves the Handle fields at their defaults,
         // which match the previously-hardcoded constants exactly — so the
-        // existing Marian OPUS-MT EN pack keeps bit-identical behaviour.
+        // existing Marian EN pack keeps bit-identical behaviour.
         // All numeric values are clamped to safe ranges to prevent absurd
         // decode behaviour from a malformed/corrupted config file.
         {

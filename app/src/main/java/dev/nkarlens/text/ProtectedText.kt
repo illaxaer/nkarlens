@@ -3,7 +3,7 @@ package dev.nkarlens.text
 /**
  * Replaces protected spans with ASCII placeholders before NMT and restores them afterwards.
  *
- * Placeholders use `[[n]]` because the OPUS-MT tokenizers keep that shape much more reliably
+ * Placeholders use `[[n]]` because the NMT tokenizers keep that shape much more reliably
  * than private-use Unicode characters or angle-bracket tokens.
  */
 data class ProtectedText(

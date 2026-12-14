@@ -1,0 +1,141 @@
+Nkarlens — third-party notices
+================================
+
+This file accompanies the Nkarlens APK (package dev.nkarlens). It lists the
+third-party components and model packs used by the application, with their
+licenses and attribution notices. Full license texts are distributed next to
+this file under app/src/main/assets/licenses/ and are shown in the app through
+About → Licenses.
+
+The Nkarlens application code is not yet licensed for reuse; no license is
+granted for the application source code itself by this notice.
+
+APK components
+--------------
+
+PP-OCRv5 mobile detection model
+  Copyright: PaddlePaddle authors.
+  License: Apache License 2.0.
+  Source: https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx
+
+Calfa tiny Armenian OCR recognition model
+  Copyright: © Calfa.
+  License: Creative Commons Attribution-NonCommercial 4.0 International
+  (CC BY-NC 4.0). https://creativecommons.org/licenses/by-nc/4.0/
+  Source: https://github.com/calfa-co/hye-paddle (v1.0.0)
+  Model: https://huggingface.co/calfa-co/hye-paddle
+  Changes: model used as distributed; no retraining by Nkarlens.
+  Attribution: "Armenian OCR model © Calfa, licensed under CC BY-NC 4.0."
+
+ONNX Runtime
+  Copyright: Microsoft Corporation.
+  License: MIT.
+  Source: https://github.com/microsoft/onnxruntime
+
+CTranslate2
+  Copyright: 2018- SYSTRAN; 2019- The OpenNMT Authors.
+  License: MIT.
+  Source: https://github.com/OpenNMT/CTranslate2
+
+SentencePiece
+  Copyright: Google Inc.
+  License: Apache License 2.0.
+  Source: https://github.com/google/sentencepiece
+
+Ruy
+  Copyright: Google LLC.
+  License: Apache License 2.0.
+  Source: https://github.com/google/ruy
+
+cpu_features
+  Copyright: Google LLC.
+  License: Apache License 2.0.
+  Source: https://github.com/google/cpu_features
+
+Abseil
+  Copyright: The Abseil Authors.
+  License: Apache License 2.0.
+  Source: https://github.com/abseil/abseil-cpp
+
+LLVM libc++
+  Copyright: The LLVM Project.
+  License: Apache License 2.0 with LLVM Exceptions.
+  Source: https://libcxx.llvm.org/
+
+AndroidX, AppCompat, RecyclerView, Lifecycle, Activity, CameraX, ExifInterface
+  Copyright: The Android Open Source Project.
+  License: Apache License 2.0.
+  Source: https://developer.android.com/jetpack/androidx
+
+Tetrak easyocr-armenian wordlist
+  Copyright: Tetrak Armenian OCR project.
+  License: Creative Commons Attribution-ShareAlike 4.0 International
+  (CC BY-SA 4.0). https://creativecommons.org/licenses/by-sa/4.0/
+  Source: https://huggingface.co/tetrak/easyocr-armenian
+  Changes: normalized to lowercase, sorted, deterministic gzip; used for
+  spelling-candidate ranking and protected-word lists.
+
+HySpell Armenian dictionaries
+  Copyright: (c) 2017 hyspell.com.
+  License: MIT.
+  Source: https://github.com/hyspell/HySpell_3.0.1 (hy-r)
+  Changes: word forms extracted and front-coded; no HySpell code is linked.
+
+ArmTDP-NER name and organization lists
+  Copyright: ArmTDP-NER contributors.
+  License: Apache License 2.0.
+  Source: https://github.com/myavrum/ArmTDP-NER
+  Changes: annotation spans split into tokens, filtered, sorted, front-coded.
+
+Translation model packs (downloaded separately, not embedded in the APK)
+-----------------------------------------------------------------------
+
+NLLB-200 distilled 600M (Armenian → Russian)
+  Copyright: Meta AI / the NLLB team.
+  License: Creative Commons Attribution-NonCommercial 4.0 International
+  (CC BY-NC 4.0). https://creativecommons.org/licenses/by-nc/4.0/
+  Base model: https://huggingface.co/facebook/nllb-200-distilled-600M
+  CTranslate2 INT8 conversion used by Nkarlens:
+  https://huggingface.co/luigi000/nllb-200-distilled-600M-ct2-int8
+  Changes: converted to CTranslate2 INT8 by the conversion publisher; Nkarlens
+  adds the language tags and decoding settings required by its JNI wrapper.
+  The pack is distributed separately and is not part of the APK. Commercial
+  use is not permitted without a separate license from the model rights holder.
+
+Tatoeba-Challenge hye-eng-bt (Armenian → English)
+  Copyright: Neurora; training data — Tatoeba-Challenge (see model card).
+  License: Apache License 2.0.
+  Source: https://huggingface.co/Neurora/opus-tatoeba-hye-eng-bt
+  Base model: https://huggingface.co/Neurora/opus-tatoeba-hye-eng
+  Changes: converted to CTranslate2 INT8 by the Nkarlens project from the
+  published safetensors release. The pack is distributed separately and is not
+  part of the APK.
+
+Not distributed
+---------------
+
+- The temporary `offline-translator` AAR used during the spike: no license was
+  found in its source repository; it is not committed or shipped.
+- Tesseract4Android and Tesseract OCR: removed during the Paddle OCR migration.
+- Calfa `hye-calfa-n` (Tesseract-format model): evaluated and removed; never
+  packaged into the APK.
+- Whisper / Armenian ASR models and Vosk: research only, not included.
+- Desktop OCR corpora, test photos and host-side model copies: not included.
+
+License texts
+-------------
+
+The following full texts are distributed in `assets/licenses/` inside the APK
+and are shown in the app:
+
+  LICENSE-APACHE-2.0.txt
+  LICENSE-MIT.txt
+  LICENSE-CC-BY-NC-4.0.txt
+  LICENSE-CC-BY-SA-4.0.txt
+  LICENSE-LLVM-EXCEPTION.txt
+  THIRD_PARTY_NOTICES.md
+  NOTICE.txt
+
+Creative Commons license texts are also available at:
+  https://creativecommons.org/licenses/by-nc/4.0/legalcode
+  https://creativecommons.org/licenses/by-sa/4.0/legalcode

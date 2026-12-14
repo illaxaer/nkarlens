@@ -16,7 +16,8 @@ data class ModelPackInstallResult(
 )
 
 /**
- * Installs OPUS-MT model packs from a ZIP selected through the Storage Access Framework.
+ * Installs Nkarlens translation model packs (NLLB-200 or Marian) from a ZIP selected
+ * through the Storage Access Framework.
  *
  * The archive may contain `hy-ru/` and/or `hy-en/` at the root or inside a wrapper
  * directory. Each pair must contain the files required by [ModelLocator.isModelComplete].

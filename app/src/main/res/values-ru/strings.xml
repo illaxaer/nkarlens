@@ -166,7 +166,9 @@
     <string name="edit_add_frame">+ рамка</string>
     <string name="about_title">О приложении</string>
     <string name="about_version">Версия: %1$s</string>
-    <string name="about_message">Nkarlens — офлайн распознавание армянского текста и перевод.\n\nРаспознавание: PP-OCRv5 mobile (детекция, Apache 2.0) + Calfa tiny (распознавание, CC BY-NC 4.0, © Calfa).\n\nИсточники моделей:\n- https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx\n- https://github.com/calfa-co/hye-paddle (v1.0.0)\n\nCalfa tiny распространяется по лицензии CC BY-NC 4.0 (Attribution-NonCommercial):\nhttps://creativecommons.org/licenses/by-nc/4.0/\nКоммерческое использование запрещено.\n\nСм. THIRD_PARTY_NOTICES.md.</string>
+    <string name="about_message">Nkarlens — офлайн распознавание армянского текста и перевод.\n\nРаспознавание: PP-OCRv5 mobile (детекция, Apache 2.0) + Calfa tiny (распознавание, CC BY-NC 4.0, © Calfa).\n\nПакеты перевода (устанавливаются отдельно, не в APK):\n- русский: NLLB-200 distilled 600M (CC BY-NC 4.0);\n- английский: Tatoeba-Challenge hye-eng-bt (Apache 2.0).\n\nCalfa tiny и русский пакет NLLB-200 распространяются по лицензии CC BY-NC 4.0 (Attribution-NonCommercial):\nhttps://creativecommons.org/licenses/by-nc/4.0/\nКоммерческое использование запрещено.\n\nПолные тексты лицензий и NOTICE — в разделе «Лицензии».</string>
+    <string name="about_licenses">Лицензии</string>
+    <string name="about_licenses_error">Не удалось открыть тексты лицензий.</string>
     <string name="diagnostics_title">Диагностика</string>
     <string name="diagnostics_ocr">OCR: %1$s</string>
     <string name="diagnostics_translator">Перевод: %1$s</string>

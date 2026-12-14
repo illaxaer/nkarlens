@@ -16,7 +16,7 @@ class NativeTranslator(
     private val appendSourceEos: Boolean = true,
 ) : Translator {
 
-    override var name: String = "OPUS-MT / CTranslate2 JNI"
+    override var name: String = "Marian / CTranslate2 JNI"
         private set
 
     override var supportsHybridBeam: Boolean = false
@@ -142,7 +142,8 @@ class NativeTranslator(
         }
         handles[key] = handle
         // A pack that ships nllb_tags.txt is an NLLB-200 model; flip the user-visible
-        // name so the UI can show the right backend. OPUS-MT packs never have that file.
+        // name so the UI can show the right backend. Marian packs (the Tatoeba hy-en
+        // model and the optional low-RAM fallback) never have that file.
         if (File(dir, "nllb_tags.txt").isFile) {
             name = "NLLB-200 / CTranslate2 JNI"
             supportsHybridBeam = true

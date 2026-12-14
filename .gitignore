@@ -1,0 +1,35 @@
+# Gradle / build
+.gradle/
+**/build/
+.kotlin/
+local.properties
+*.apk
+*.aab
+
+# Signing material must never enter the repository
+*.jks
+*.keystore
+
+# Local-only binary artifacts (not redistributable / too large)
+app/libs/*.aar
+app/libs/*.jar
+*.bin
+*.onnx
+*.pt
+*.pdiparams
+*.pdmodel
+*.pdiparams.info
+
+# Exception: OCR models ship in the APK
+!app/src/main/assets/ocr/*.onnx
+# Exception: spell-check assets ship in the APK
+!app/src/main/assets/spell/*.bin
+!app/src/test/resources/spell/*.bin
+
+# Local test data (may contain personal information)
+testdata/
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store

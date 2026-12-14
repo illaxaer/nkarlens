@@ -166,7 +166,9 @@
     <string name="edit_add_frame">+ frame</string>
     <string name="about_title">About</string>
     <string name="about_version">Version: %1$s</string>
-    <string name="about_message">Nkarlens — offline Armenian text recognition and translation.\n\nRecognition: PP-OCRv5 mobile (detection, Apache 2.0) + Calfa tiny (recognition, CC BY-NC 4.0, © Calfa).\n\nModel sources:\n- https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx\n- https://github.com/calfa-co/hye-paddle (v1.0.0)\n\nCalfa tiny is distributed under CC BY-NC 4.0 (Attribution-NonCommercial):\nhttps://creativecommons.org/licenses/by-nc/4.0/\nCommercial use is prohibited.\n\nSee THIRD_PARTY_NOTICES.md.</string>
+    <string name="about_message">Nkarlens — offline Armenian text recognition and translation.\n\nRecognition: PP-OCRv5 mobile (detection, Apache 2.0) + Calfa tiny (recognition, CC BY-NC 4.0, © Calfa).\n\nTranslation model packs (installed separately, not in the APK):\n- Russian: NLLB-200 distilled 600M (CC BY-NC 4.0).\n- English: Tatoeba-Challenge hye-eng-bt (Apache 2.0).\n\nCalfa tiny and the Russian NLLB-200 pack are distributed under CC BY-NC 4.0 (Attribution-NonCommercial):\nhttps://creativecommons.org/licenses/by-nc/4.0/\nCommercial use is prohibited.\n\nFull license texts and notices are available via “Licenses”.</string>
+    <string name="about_licenses">Licenses</string>
+    <string name="about_licenses_error">Could not open the license texts.</string>
     <string name="diagnostics_title">Diagnostics</string>
     <string name="diagnostics_ocr">OCR: %1$s</string>
     <string name="diagnostics_translator">Translation: %1$s</string>
