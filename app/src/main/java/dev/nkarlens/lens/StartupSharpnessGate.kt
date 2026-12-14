@@ -12,8 +12,12 @@ class StartupSharpnessGate(
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     companion object {
-        /** Calibrated on device in the implementation plan; 0 disables the gate. */
-        const val DEFAULT_THRESHOLD = 0.0
+        /**
+         * Device-calibrated on Sony H4493: real camera blur scored 0–1.4,
+         * sharp text 1138+, while a lightly blurred but readable injected
+         * frame scored 430. 100 skips only the unreadable start.
+         */
+        const val DEFAULT_THRESHOLD = 100.0
     }
 
     private var firstSkipAt: Long? = null

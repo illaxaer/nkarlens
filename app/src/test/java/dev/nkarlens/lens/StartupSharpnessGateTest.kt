@@ -12,6 +12,14 @@ class StartupSharpnessGateTest {
     }
 
     @Test
+    fun calibratedDefaultSkipsCameraBlurAndAllowsReadableFrames() {
+        val gate = StartupSharpnessGate(nowMs = { 0L })
+        assertTrue(gate.shouldSkip(1.4))
+        assertFalse(gate.shouldSkip(430.0))
+        assertFalse(gate.shouldSkip(1138.0))
+    }
+
+    @Test
     fun firstBlurryFrameSkips() {
         val gate = StartupSharpnessGate(threshold = 50.0, nowMs = { 0L })
         assertTrue(gate.shouldSkip(10.0))
