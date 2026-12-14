@@ -104,8 +104,9 @@ class LensLiveTestSession(
 
     @Synchronized
     fun firstText() {
+        val alreadySeen = metrics["firstTextMs"] != null
         setFirst("firstTextMs")
-        event("first_text")
+        if (!alreadySeen) event("first_text")
     }
 
     @Synchronized

@@ -28,3 +28,14 @@ internal fun nextLensStage(
     } ?: return current
     return if (current == null || candidate.ordinal > current.ordinal) candidate else current
 }
+
+/**
+ * Reconciles the stage after an OCR pass produced no blocks.
+ *
+ * Progress events may have promoted the stage while the frame was still being
+ * recognized; leaving it there would show “text found” with no overlay. With
+ * no previous overlay, return to the searching state so the next frame starts
+ * honestly. A retained overlay keeps its existing stage (hidden by the UI).
+ */
+internal fun stageAfterEmptyOcr(current: LensStage?, itemsPresent: Boolean): LensStage? =
+    if (itemsPresent) current else LensStage.SEARCHING

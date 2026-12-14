@@ -1344,6 +1344,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     lensStateWriter.update(token) {
                         it.copy(
                             busy = false,
+                            stage = stageAfterEmptyOcr(it.stage, it.items.isNotEmpty()),
                             rotationHint = LensStateBuilder.isSideways(
                                 result.detBoxes,
                                 result.imageWidth,

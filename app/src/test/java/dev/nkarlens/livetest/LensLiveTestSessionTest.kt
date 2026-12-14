@@ -54,6 +54,26 @@ class LensLiveTestSessionTest {
     }
 
     @Test
+    fun firstTextIsRecordedOnce() {
+        var now = 10L
+        val session = LensLiveTestSession(
+            mode = "camera",
+            photo = null,
+            device = "H4493",
+            app = "1.4.0",
+            startMs = 0L,
+            nowMs = { now },
+        )
+        session.firstText()
+        now = 20
+        session.firstText()
+
+        val json = session.toJson("pass")
+        assertTrue(json.contains("\"firstTextMs\":10"))
+        assertEquals(1, Regex("\"name\":\"first_text\"").findAll(json).count())
+    }
+
+    @Test
     fun negativeElapsedIsClampedToZero() {
         val session = LensLiveTestSession(
             mode = "injected",

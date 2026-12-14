@@ -53,4 +53,16 @@ class LensStageProgressionTest {
             nextLensStage(LensStage.ARMENIAN_FOUND, OcrProgress.Detected(1, 1), true),
         )
     }
+
+    @Test
+    fun emptyOcrReturnsToSearching() {
+        assertEquals(LensStage.SEARCHING, stageAfterEmptyOcr(null, false))
+        assertEquals(LensStage.SEARCHING, stageAfterEmptyOcr(LensStage.TEXT_FOUND, false))
+        assertEquals(LensStage.SEARCHING, stageAfterEmptyOcr(LensStage.ARMENIAN_FOUND, false))
+    }
+
+    @Test
+    fun emptyOcrKeepsStageWhenOverlayExists() {
+        assertEquals(LensStage.TEXT_FOUND, stageAfterEmptyOcr(LensStage.TEXT_FOUND, true))
+    }
 }
