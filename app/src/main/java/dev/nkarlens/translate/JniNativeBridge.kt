@@ -2,7 +2,7 @@ package dev.nkarlens.translate
 
 /**
  * JNI implementation of [NativeBridge]. The library is built by
- * `tools/native/build-nkarlens-translator.sh` and placed in `app/app/src/main/jniLibs/arm64-v8a/`.
+ * `tools/native/build-nkarlens-translator.sh` and placed in `app/src/main/jniLibs/arm64-v8a/`.
  *
  * Loading is best-effort: a build without the native library still runs OCR and the
  * deterministic receipt parser, just without NMT.

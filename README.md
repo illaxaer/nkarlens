@@ -2,23 +2,40 @@
 
 Nkarlens: офлайн-приложение для распознавания армянского текста и перевода на
 русский или английский; режимы «Список» (фото → блоки) и «Lens» (живое превью
-с оверлеем). Название — Nkarlens; пакет `dev.nkarlens`,
+с оверлеем). Название — Nkarlens (от армянского «նկար» — nkar,
+«рисунок/картина/изображение» + «lens»); пакет `dev.nkarlens`,
 `minSdk 28`, `targetSdk 36`, только
 `arm64-v8a`, JDK 17. В APK **нет** разрешения `INTERNET`.
+
+## Документация
+
+- `ARCHITECTURE.md` — идея, цели/не-цели, потоки данных, слои, приватность.
+- `REBUILDING.md` — пересборка CTranslate2/SentencePiece/JNI, OCR-ассетов и
+  translation model packs.
+- `tools/README.md` — релизный gate и служебные скрипты.
+- `THIRD_PARTY_NOTICES.md` — лицензии и атрибуция; копия для APK лежит в
+  `app/src/main/assets/licenses/THIRD_PARTY_NOTICES.md`.
 
 ## Сборка
 
 ```bash
-cd /home/o/work/armper/app
-ANDROID_HOME=/home/o/android-sdk ./gradlew :app:testDebugUnitTest :app:assembleDebug
+cd /path/to/nkarlens/app
+ANDROID_HOME=/path/to/android-sdk ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
-Локальная проверка:
+Полная локальная проверка (тесты, lint, APK, permissions, assets, md5,
+16 KB alignment, zipalign):
 
 ```bash
-ANDROID_HOME=/home/o/android-sdk ./gradlew :app:lintDebug
+./tools/check-release.sh
+```
+
+Только lint:
+
+```bash
+ANDROID_HOME=/path/to/android-sdk ./gradlew :app:lintDebug
 ```
 
 ## Подписанный release
@@ -37,11 +54,15 @@ export NKARLENS_RELEASE_KEY_PASSWORD='...'
 В GitHub Actions те же значения хранятся в Secrets:
 `NKARLENS_RELEASE_KEYSTORE_BASE64` (keystore в base64),
 `NKARLENS_RELEASE_STORE_PASSWORD`, `NKARLENS_RELEASE_KEY_ALIAS`,
-`NKARLENS_RELEASE_KEY_PASSWORD`. Workflow `.github/workflows/release.yml`
-запускается вручную и складывает подписанный APK в artifacts.
+`NKARLENS_RELEASE_KEY_PASSWORD`. Workflow `app/.github/workflows/release.yml`
+(в отдельном репозитории — `.github/workflows/release.yml`) запускается
+вручную и складывает подписанный APK в artifacts.
 
 Keystore и пароли нужно хранить вне репозитория и сделать резервную копию:
-потеря ключа не даст выпускать обновления с той же подписью.
+потеря ключа не даст выпускать обновления с той же подписью. Рабочий ключ
+проекта лежит в `$HOME/.android/keystores/nkarlens-release.jks`, пароли — в
+`nkarlens-release.properties` рядом; оба файла имеют права `600` и не входят
+в git.
 
 ## Модели
 
@@ -74,7 +95,7 @@ target.spm
 заменяет старую модель в
 `/storage/emulated/0/Android/data/dev.nkarlens/files/models/nmt/`. adb не нужен.
 
-Собрать ZIP из уже скачанных каталогов (скрипт есть в полном репозитории):
+Собрать ZIP из уже скачанных каталогов:
 
 ```bash
 ./tools/models/make-model-pack.sh nkarlens-models.zip /path/to/hy-ru [/path/to/hy-en]
@@ -100,7 +121,7 @@ INT8, пак ~647 МБ), для английского — Tatoeba-Challenge `hy
 Старый `offline-translator.aar` больше не используется.
 
 Пересборка нативных библиотек (нужны NDK 27.0.12077973 и CMake 3.31.6;
-скрипты есть в полном репозитории):
+подробности — в `REBUILDING.md`):
 
 ```bash
 ./tools/native/build-ctranslate2-android.sh
@@ -140,6 +161,9 @@ eSpeak NG. Голоса, требующие сеть, отфильтровыва
 
 ## Архитектура
 
+Идея, границы, потоки данных и ключевые решения — в `ARCHITECTURE.md`.
+Ниже — краткая карта пакетов.
+
 - `image/` — `BitmapLoader`: загрузка bitmap с EXIF, точный downscale
   (кап 4096 по длинной стороне).
 - `ocr/` — `OcrEngine`, `BlockSegmenter`, `OcrModels`; `ocr/paddle/` —
@@ -175,7 +199,7 @@ eSpeak NG. Голоса, требующие сеть, отфильтровыва
 дет-постпроцесса + лицензионные ассеты):
 
 ```bash
-ANDROID_HOME=/home/o/android-sdk ./gradlew :app:testDebugUnitTest
+ANDROID_HOME=/path/to/android-sdk ./gradlew :app:testDebugUnitTest
 ```
 
 Покрыты: препроцессинг/постпроцессинг Paddle (точные границы unclip, кап
@@ -211,28 +235,30 @@ fake-движке), concurrency (`CloseableGate`, `JobCoordinator`).
   приложения некоммерческая; для коммерческой сборки нужны отдельные
   лицензии Calfa и NLLB.
 - Тексты лицензий и NOTICE входят в APK (`assets/licenses/`) и доступны в
-  приложении через «О приложении» → «Лицензии». Лицензия кода самого
-  Nkarlens пока не выбрана; см.
+  приложении через «О приложении» → «Лицензии». Сводка — в
+  `THIRD_PARTY_NOTICES.md` и
   `app/src/main/assets/licenses/THIRD_PARTY_NOTICES.md`.
-- Название — Nkarlens, `applicationId` — `dev.nkarlens`; лицензия кода ещё не утверждена.
+- Лицензия кода самого Nkarlens не выбрана: файла `LICENSE` нет, поэтому по
+  умолчанию код остаётся all rights reserved. Это не мешает публикации
+  исходников, но не даёт другим прав на повторное использование.
+- Название — Nkarlens, `applicationId` — `dev.nkarlens`.
 
 ## Публикация только каталога `app/`
 
-Каталог `app/` самодостаточен для сборки APK: внутри есть Gradle wrapper,
-исходники, assets, `jniLibs`, тесты и `.gitignore`. Для отдельного репозитория
-положи в его корень:
+Каталог `app/` самодостаточен для сборки APK и пересборки: внутри есть Gradle
+wrapper, исходники, assets, `jniLibs`, тесты, `.gitignore`, `tools/` со
+скриптами проверки/native/model-pack, `REBUILDING.md`, `ARCHITECTURE.md`,
+`THIRD_PARTY_NOTICES.md` и готовые GitHub workflows в `app/.github/`.
 
-- `.github/workflows/ci.yml` и `.github/workflows/release.yml`;
-- `LICENSE`, когда лицензия кода будет выбрана;
-- при необходимости `THIRD_PARTY_NOTICES.md` — его копия уже лежит в
-  `app/src/main/assets/licenses/`.
+Если содержимое `app/` становится корнем нового репозитория:
 
-Важно: workflows из полного репозитория рассчитаны на его layout и вызывают
-`tools/check-release.sh` (а тот — `tools/check-native-alignment.sh`). Если
-корнем нового репозитория становится содержимое `app/`, эти скрипты нужно
-перенести и поправить пути либо заменить шаг проверки на обычные
-`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` и проверки
-APK. Без адаптации workflow не запустится.
+- workflows уже лежат в `.github/workflows/` и вызывают `./tools/check-release.sh`;
+- `LICENSE` можно не добавлять — без него код остаётся all rights reserved;
+  если лицензия нужна, выберите её отдельно и положите в корень;
+- `docs/`, `spike/` и исследовательские `tools/ocr-*` не нужны;
+- `tools/native/` и `tools/models/` уже входят в `app/`.
 
-`tools/`, `docs/` и `spike/` для сборки не нужны. Скрипты пересборки нативных
-библиотек и сборки model pack остаются в полном репозитории.
+В полном репозитории workflows лежат в корневом `.github/` и вызывают
+`./app/tools/check-release.sh`; в `app/.github/` лежит standalone-копия для
+публикации. Скрипт `check-release.sh` сам определяет layout: полный репозиторий
+или отдельный `app/`.
