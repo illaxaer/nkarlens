@@ -22,10 +22,14 @@ it into Russian or English. It has two modes: **List** (photo → text blocks) a
 | <img src="docs/screenshots/01-list-translation.png" width="320" alt="List mode with a receipt, OCR blocks and Russian translation"> | <img src="docs/screenshots/02-lens-overlay.png" width="320" alt="Lens mode with Armenian text and Russian translation overlays"> |
 | **Empty state** | **Menu** |
 | <img src="docs/screenshots/03-empty-state.png" width="320" alt="Empty List screen with camera and gallery buttons"> | <img src="docs/screenshots/04-menu.png" width="320" alt="Overflow menu with settings, About and Debug"> |
-| **About / licenses** | |
-| <img src="docs/screenshots/05-about.png" width="320" alt="About dialog with version, model attribution and license links"> | |
+| **About / licenses** | **English empty state** |
+| <img src="docs/screenshots/05-about.png" width="320" alt="About dialog with version, model attribution and license links"> | <img src="docs/screenshots/06-empty-state-en.png" width="320" alt="English empty List screen with camera and gallery buttons"> |
+| **Lens: recognizing** | **Lens: translated overlay** |
+| <img src="docs/screenshots/07-lens-recognizing.png" width="320" alt="Lens camera scanning an Armenian poster, status Armenian found, recognizing"> | <img src="docs/screenshots/08-lens-translated.png" width="320" alt="Lens overlay with recognized Armenian blocks and English translation for the selected block"> |
+| **List mode (English)** | **Settings** |
+| <img src="docs/screenshots/09-list-translation-en.png" width="320" alt="List mode on an Armenian poster with numbered OCR boxes and English translation"> | <img src="docs/screenshots/10-settings.png" width="320" alt="Settings dialog with app language, model packs, safe normalizer and translation quality"> |
 
-Screenshots are from a Sony CQ30015DPE (Android 9); the UI is localized in
+Screenshots are from a Sony Xperia XA2 Plus (Android 9); the UI is localized in
 Russian and English.
 
 ## Documentation
@@ -100,20 +104,6 @@ export NKARLENS_RELEASE_KEY_ALIAS='nkarlens'
 export NKARLENS_RELEASE_KEY_PASSWORD='...'
 ./gradlew :app:assembleRelease
 ```
-
-In GitHub Actions the same values are stored as Secrets:
-`NKARLENS_RELEASE_KEYSTORE_BASE64` (keystore encoded with
-`base64 -w0`), `NKARLENS_RELEASE_STORE_PASSWORD`,
-`NKARLENS_RELEASE_KEY_ALIAS`, `NKARLENS_RELEASE_KEY_PASSWORD`. The workflow
-[`app/.github/workflows/release.yml`](.github/workflows/release.yml) (or
-`.github/workflows/release.yml` in a standalone repository) is started manually
-and uploads the signed APK as an artifact.
-
-Keep the keystore and passwords outside the repository and back them up: losing
-the key prevents updates signed with the same identity. The project working key
-is at `$HOME/.android/keystores/nkarlens-release.jks`; passwords are in
-`nkarlens-release.properties` next to it. Both files are mode `600` and are not
-part of git.
 
 ## Models
 
@@ -271,7 +261,7 @@ fake engine), concurrency (`CloseableGate`, `JobCoordinator`).
 
 ## Limitations
 
-- Tested on a Sony CQ30015DPE (Android 9, `arm64-v8a`); a wider device matrix
+- Tested on a Sony Xperia XA2 Plus (Android 9, `arm64-v8a`); a wider device matrix
   and 16 KB page-size verification are still needed.
 - Native libraries are built; NLLB-200 `hy-ru` and Tatoeba `hy-en` packs have
   been tested on the device, both directions translate and long blocks are

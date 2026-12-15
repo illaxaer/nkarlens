@@ -20,10 +20,14 @@ Nkarlens: офлайн-приложение для распознавания а
 | <img src="docs/screenshots/01-list-translation.png" width="320" alt="Режим списка: чек, OCR-блоки и русский перевод"> | <img src="docs/screenshots/02-lens-overlay.png" width="320" alt="Режим Lens: армянский текст и русский перевод поверх кадра"> |
 | **Пустой экран** | **Меню** |
 | <img src="docs/screenshots/03-empty-state.png" width="320" alt="Пустой экран списка с кнопками камеры и галереи"> | <img src="docs/screenshots/04-menu.png" width="320" alt="Меню с настройками, «О приложении» и Debug"> |
-| **О приложении / лицензии** | |
-| <img src="docs/screenshots/05-about.png" width="320" alt="Диалог «О приложении» с версией, атрибуцией моделей и лицензиями"> | |
+| **О приложении / лицензии** | **Пустой экран (English)** |
+| <img src="docs/screenshots/05-about.png" width="320" alt="Диалог «О приложении» с версией, атрибуцией моделей и лицензиями"> | <img src="docs/screenshots/06-empty-state-en.png" width="320" alt="Английский пустой экран списка с кнопками камеры и галереи"> |
+| **Lens: распознавание** | **Lens: перевод поверх кадра** |
+| <img src="docs/screenshots/07-lens-recognizing.png" width="320" alt="Камера Lens сканирует армянский плакат, статус Armenian found, recognizing"> | <img src="docs/screenshots/08-lens-translated.png" width="320" alt="Оверлей Lens с распознанными армянскими блоками и английским переводом выбранного блока"> |
+| **Список (English)** | **Настройки** |
+| <img src="docs/screenshots/09-list-translation-en.png" width="320" alt="Режим списка на армянском плакате: пронумерованные OCR-блоки и английский перевод"> | <img src="docs/screenshots/10-settings.png" width="320" alt="Диалог настроек: язык приложения, model packs, безопасный нормализатор и качество перевода"> |
 
-Скриншоты сделаны на Sony CQ30015DPE (Android 9); интерфейс локализован на
+Скриншоты сделаны на Sony Xperia XA2 Plus (Android 9); интерфейс локализован на
 русский и английский.
 
 ## Документация
@@ -91,19 +95,6 @@ export NKARLENS_RELEASE_KEY_ALIAS='nkarlens'
 export NKARLENS_RELEASE_KEY_PASSWORD='...'
 ./gradlew :app:assembleRelease
 ```
-
-В GitHub Actions те же значения хранятся в Secrets:
-`NKARLENS_RELEASE_KEYSTORE_BASE64` (keystore в base64),
-`NKARLENS_RELEASE_STORE_PASSWORD`, `NKARLENS_RELEASE_KEY_ALIAS`,
-`NKARLENS_RELEASE_KEY_PASSWORD`. Workflow `app/.github/workflows/release.yml`
-(в отдельном репозитории — `.github/workflows/release.yml`) запускается
-вручную и складывает подписанный APK в artifacts.
-
-Keystore и пароли нужно хранить вне репозитория и сделать резервную копию:
-потеря ключа не даст выпускать обновления с той же подписью. Рабочий ключ
-проекта лежит в `$HOME/.android/keystores/nkarlens-release.jks`, пароли — в
-`nkarlens-release.properties` рядом; оба файла имеют права `600` и не входят
-в git.
 
 ## Модели
 
@@ -258,7 +249,7 @@ fake-движке), concurrency (`CloseableGate`, `JobCoordinator`).
 
 ## Ограничения
 
-- Проверено на Sony CQ30015DPE (Android 9, `arm64-v8a`); нужен более
+- Проверено на Sony Xperia XA2 Plus (Android 9, `arm64-v8a`); нужен более
   широкий парк устройств и проверка 16 KB page size.
 - Нативные библиотеки собраны; на устройстве проверены NLLB-200 `hy-ru` и
   Tatoeba `hy-en` pack, оба направления переводят, длинные блоки чанкуются.
