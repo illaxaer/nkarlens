@@ -1,47 +1,97 @@
-# Nkarlens — приложение
+<p align="center">
+  <img src="docs/icon.png" width="96" height="96" alt="Nkarlens app icon">
+</p>
 
-Nkarlens: офлайн-приложение для распознавания армянского текста и перевода на
-русский или английский; режимы «Список» (фото → блоки) и «Lens» (живое превью
-с оверлеем). Название — Nkarlens (от армянского «նկար» — nkar,
-«рисунок/картина/изображение» + «lens»); пакет `dev.nkarlens`,
-`minSdk 28`, `targetSdk 36`, только
-`arm64-v8a`, JDK 17. В APK **нет** разрешения `INTERNET`.
+# Nkarlens
 
-## Документация
+**English** | [Русский](README.ru.md)
 
-- `ARCHITECTURE.md` — идея, цели/не-цели, потоки данных, слои, приватность.
-- `REBUILDING.md` — пересборка CTranslate2/SentencePiece/JNI, OCR-ассетов и
-  translation model packs.
-- `tools/README.md` — релизный gate и служебные скрипты.
-- `THIRD_PARTY_NOTICES.md` — лицензии и атрибуция; копия для APK лежит в
-  `app/src/main/assets/licenses/THIRD_PARTY_NOTICES.md`.
+Nkarlens is an offline Android app for recognizing Armenian text and translating
+it into Russian or English. It has two modes: **List** (photo → text blocks) and
+**Lens** (live camera preview with an overlay). The name comes from the Armenian
+«նկար» (*nkar* — picture, image) plus *lens*.
 
-## Сборка
+- Package: `dev.nkarlens`
+- `minSdk 28`, `targetSdk 36`, `arm64-v8a`, JDK 17
+- No `INTERNET` permission in the APK
+
+## Screenshots
+
+| List mode: OCR + translation | Lens mode: live overlay |
+|---|---|
+| <img src="docs/screenshots/01-list-translation.png" width="320" alt="List mode with a receipt, OCR blocks and Russian translation"> | <img src="docs/screenshots/02-lens-overlay.png" width="320" alt="Lens mode with Armenian text and Russian translation overlays"> |
+| **Empty state** | **Menu** |
+| <img src="docs/screenshots/03-empty-state.png" width="320" alt="Empty List screen with camera and gallery buttons"> | <img src="docs/screenshots/04-menu.png" width="320" alt="Overflow menu with settings, About and Debug"> |
+| **About / licenses** | |
+| <img src="docs/screenshots/05-about.png" width="320" alt="About dialog with version, model attribution and license links"> | |
+
+Screenshots are from a Sony CQ30015DPE (Android 9); the UI is localized in
+Russian and English.
+
+## Documentation
+
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) — idea, goals/non-goals, data flows,
+  layers and privacy. Russian: [`ARCHITECTURE.ru.md`](ARCHITECTURE.ru.md).
+- [`REBUILDING.md`](REBUILDING.md) — rebuilding CTranslate2, SentencePiece,
+  the JNI library, OCR assets and translation model packs. Russian:
+  [`REBUILDING.ru.md`](REBUILDING.ru.md).
+- [`tools/README.md`](tools/README.md) — release gate and helper scripts.
+  Russian: [`tools/README.ru.md`](tools/README.ru.md).
+- [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) — third-party licenses and
+  attribution. Russian: [`THIRD_PARTY_NOTICES.ru.md`](THIRD_PARTY_NOTICES.ru.md).
+  The copy bundled into the APK is
+  [`app/src/main/assets/licenses/THIRD_PARTY_NOTICES.md`](app/src/main/assets/licenses/THIRD_PARTY_NOTICES.md).
+
+## Build
+
+### Requirements
+
+- JDK 17
+- Android SDK with `platforms;android-36` and `build-tools;36.0.0`
+- `ANDROID_HOME` or `local.properties` pointing to the SDK
+- Linux/macOS shell; the NDK is only needed for native rebuilds
+
+The normal APK build uses the committed OCR models, native libraries and
+license assets. It does not download models and does not need a network
+connection.
+
+### Debug APK
 
 ```bash
-cd /path/to/nkarlens/app
-ANDROID_HOME=/path/to/android-sdk ./gradlew :app:testDebugUnitTest :app:assembleDebug
+git clone <your-repository-url> nkarlens
+cd nkarlens
+
+export ANDROID_HOME=/path/to/android-sdk
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`.
+The APK is written to:
 
-Полная локальная проверка (тесты, lint, APK, permissions, assets, md5,
-16 KB alignment, zipalign):
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+Full local gate (tests, lint, APK checks, permissions, assets, model md5,
+16 KB native alignment, zipalign):
 
 ```bash
 ./tools/check-release.sh
 ```
 
-Только lint:
+Lint only:
 
 ```bash
-ANDROID_HOME=/path/to/android-sdk ./gradlew :app:lintDebug
+./gradlew :app:lintDebug
 ```
 
-## Подписанный release
+The same commands work in the full monorepo from its `app/` directory, or in a
+standalone repository whose root is the contents of `app/`. `check-release.sh`
+detects both layouts.
 
-`assembleRelease` без переменных окружения собирает unsigned APK. Для подписи
-нужен собственный Android keystore (GitHub его не создаёт):
+### Signed release
+
+`assembleRelease` without signing environment variables produces an unsigned
+APK. Signing requires your own Android keystore (GitHub does not create one):
 
 ```bash
 export NKARLENS_RELEASE_STORE_FILE="$HOME/.android/keystores/nkarlens-release.jks"
@@ -51,33 +101,37 @@ export NKARLENS_RELEASE_KEY_PASSWORD='...'
 ./gradlew :app:assembleRelease
 ```
 
-В GitHub Actions те же значения хранятся в Secrets:
-`NKARLENS_RELEASE_KEYSTORE_BASE64` (keystore в base64),
-`NKARLENS_RELEASE_STORE_PASSWORD`, `NKARLENS_RELEASE_KEY_ALIAS`,
-`NKARLENS_RELEASE_KEY_PASSWORD`. Workflow `app/.github/workflows/release.yml`
-(в отдельном репозитории — `.github/workflows/release.yml`) запускается
-вручную и складывает подписанный APK в artifacts.
+In GitHub Actions the same values are stored as Secrets:
+`NKARLENS_RELEASE_KEYSTORE_BASE64` (keystore encoded with
+`base64 -w0`), `NKARLENS_RELEASE_STORE_PASSWORD`,
+`NKARLENS_RELEASE_KEY_ALIAS`, `NKARLENS_RELEASE_KEY_PASSWORD`. The workflow
+[`app/.github/workflows/release.yml`](.github/workflows/release.yml) (or
+`.github/workflows/release.yml` in a standalone repository) is started manually
+and uploads the signed APK as an artifact.
 
-Keystore и пароли нужно хранить вне репозитория и сделать резервную копию:
-потеря ключа не даст выпускать обновления с той же подписью. Рабочий ключ
-проекта лежит в `$HOME/.android/keystores/nkarlens-release.jks`, пароли — в
-`nkarlens-release.properties` рядом; оба файла имеют права `600` и не входят
-в git.
+Keep the keystore and passwords outside the repository and back them up: losing
+the key prevents updates signed with the same identity. The project working key
+is at `$HOME/.android/keystores/nkarlens-release.jks`; passwords are in
+`nkarlens-release.properties` next to it. Both files are mode `600` and are not
+part of git.
 
-## Модели
+## Models
 
-- OCR-модели — PP-OCRv5 mobile det (Apache 2.0) + Calfa tiny rec (CC BY-NC 4.0,
-  https://creativecommons.org/licenses/by-nc/4.0/) через ONNX Runtime 1.25.1
-  (intraOp=2/interOp=1); лежат в `app/src/main/assets/ocr/` (`det.onnx`,
-  `rec.onnx`, `calfa_dict.txt`), зафиксированы в git, md5 проверяются релизным
-  гейтом. Фото — 2000 px по длинной стороне, Lens — 960 px.
-- Перевод — отдельные model packs, не в APK:
-  - русский: NLLB-200 distilled 600M, CTranslate2 INT8, CC BY-NC 4.0;
-  - английский: Tatoeba-Challenge `hye-eng-bt` (Neurora), CTranslate2 INT8,
+- **OCR models** — PP-OCRv5 mobile detection (Apache 2.0) and Calfa tiny
+  recognition (CC BY-NC 4.0,
+  <https://creativecommons.org/licenses/by-nc/4.0/>) through ONNX Runtime
+  1.25.1 (`intraOp=2`/`interOp=1`). They live in
+  [`app/src/main/assets/ocr/`](app/src/main/assets/ocr/) (`det.onnx`,
+  `rec.onnx`, `calfa_dict.txt`), are committed to git, and their md5 sums are
+  checked by the release gate. Photo OCR uses 2000 px on the long side; Lens
+  uses 960 px.
+- **Translation** — separate model packs, not embedded in the APK:
+  - Russian: NLLB-200 distilled 600M, CTranslate2 INT8, CC BY-NC 4.0.
+  - English: Tatoeba-Challenge `hye-eng-bt` (Neurora), CTranslate2 INT8,
     Apache 2.0.
-- Установка с телефона: нажмите «Установить модель» и выберите ZIP-архив.
-  В архиве должны быть каталоги `hy-ru/` и/или `hy-en/` (можно внутри одной
-  обёрточной папки). В каждом каталоге обязательны:
+- **Install on the phone**: tap “Install model” and choose a ZIP archive. The
+  archive must contain `hy-ru/` and/or `hy-en/` directories (optionally inside
+  one wrapper directory). Every model directory must contain:
 
 ```text
 model.bin
@@ -87,41 +141,44 @@ source.spm
 target.spm
 ```
 
-Для NLLB-пака дополнительно нужен `nllb_tags.txt` (две строки: `hye_Armn`
-и `rus_Cyrl`); без него приложение не включает NLLB-режим. Необязательный
-`decode.txt` задаёт параметры декодирования.
+An NLLB pack also needs `nllb_tags.txt` (two lines: `hye_Armn` and `rus_Cyrl`);
+without it the app does not enable NLLB mode. The optional `decode.txt` sets
+decoding parameters.
 
-Приложение проверяет набор, распаковывает его во временный каталог и атомарно
-заменяет старую модель в
-`/storage/emulated/0/Android/data/dev.nkarlens/files/models/nmt/`. adb не нужен.
+The app validates the pack, extracts it into a temporary directory, and
+atomically replaces the previous model in
+`/storage/emulated/0/Android/data/dev.nkarlens/files/models/nmt/`. No adb is
+needed.
 
-Собрать ZIP из уже скачанных каталогов:
+Build a ZIP from downloaded directories:
 
 ```bash
 ./tools/models/make-model-pack.sh nkarlens-models.zip /path/to/hy-ru [/path/to/hy-en]
 ```
 
-Можно и вручную положить каталоги `hy-ru/` и `hy-en/` в
-`Android/data/dev.nkarlens/files/models/nmt/` — приложение увидит их при
-следующем запуске.
+You can also put `hy-ru/` and `hy-en/` manually into
+`Android/data/dev.nkarlens/files/models/nmt/`; the app will find them on the
+next start.
 
-Без model pack приложение всё равно запускается: OCR и детерминированный разбор
-чеков работают, свободный текст остаётся без перевода с пояснением в карточке.
+Without a model pack the app still starts: OCR and the deterministic receipt
+parser work, while free text remains untranslated with an explanation in the
+card.
 
-## Перевод
+## Translation
 
-Для русского используется NLLB-200 distilled 600M (CC BY-NC 4.0, CTranslate2
-INT8, пак ~647 МБ), для английского — Tatoeba-Challenge `hye-eng-bt`
-(Apache 2.0, ~105M параметров). Оба пака устанавливаются отдельно и не входят
-в APK. Перевод идёт через собственный JNI-слой `libnkarlens_translator.so`,
-собранный из исходников CTranslate2 v4.8.5 (MIT) и SentencePiece v0.2.3
-(Apache 2.0).
-Готовые `arm64-v8a` библиотеки лежат в `app/src/main/jniLibs/arm64-v8a/` и
-упакованы в APK; все ELF-библиотеки имеют `LOAD` alignment `0x4000` (16 КБ).
-Старый `offline-translator.aar` больше не используется.
+Russian uses NLLB-200 distilled 600M (CC BY-NC 4.0, CTranslate2 INT8, pack
+~647 MB); English uses Tatoeba-Challenge `hye-eng-bt` (Apache 2.0, ~105M
+parameters). Both packs are installed separately and are not part of the APK.
+Translation runs through the project JNI layer `libnkarlens_translator.so`,
+built from CTranslate2 v4.8.5 (MIT) and SentencePiece v0.2.3 (Apache 2.0).
 
-Пересборка нативных библиотек (нужны NDK 27.0.12077973 и CMake 3.31.6;
-подробности — в `REBUILDING.md`):
+Prebuilt `arm64-v8a` libraries are in
+[`app/src/main/jniLibs/arm64-v8a/`](app/src/main/jniLibs/arm64-v8a/) and are
+packaged into the APK; every ELF library has `LOAD` alignment `0x4000` (16 KB).
+The old `offline-translator.aar` is no longer used.
+
+Native rebuild (NDK 27.0.12077973 and CMake 3.31.6 required; details in
+[`REBUILDING.md`](REBUILDING.md)):
 
 ```bash
 ./tools/native/build-ctranslate2-android.sh
@@ -132,133 +189,152 @@ PROTOC=/path/to/protoc FLATC=/path/to/flatc \
 
 ## TTS
 
-Озвучка выделенного блока работает через системный TTS Android. Nkarlens сам
-не содержит ни движка, ни голосовой модели, не запрашивает разрешение
-`INTERNET`; разрешения в APK — `CAMERA` (режим Lens) и внутреннее
+Speech playback uses the Android system TTS. Nkarlens does not bundle a TTS
+engine or voice model and does not request `INTERNET`. APK permissions are
+`CAMERA` (Lens) and the internal
 `dev.nkarlens.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`.
 
-Как включить озвучку:
+To enable Armenian speech:
 
-1. Установите движок с армянским голосом:
-   - **RHVoice** (голос Arpi, восточноармянский) — Google Play;
-   - или **eSpeak NG** (армянский) — F-Droid.
-2. В настройках Android сделайте его основным TTS-движком
-   («Речь» / Text-to-speech engine), можно через кнопку «Настройки TTS»
-   в панели озвучки.
-3. В Nkarlens нажмите на карточку блока — внизу появится панель с текстом —
-   и нажмите «Озвучить». Там же «Стоп», выбор «Голос» и «Повторить поиск».
+1. Install an engine with an Armenian voice:
+   - **RHVoice** (Arpi voice, Eastern Armenian) — Google Play;
+   - or **eSpeak NG** (Armenian) — F-Droid.
+2. Select it as the default TTS engine in Android settings (“Speech” /
+   “Text-to-speech engine”); the “TTS settings” button in the playback panel
+   opens the same screen.
+3. In Nkarlens tap a block card — a playback panel appears — then tap “Speak”.
+   The panel also has “Stop”, voice selection and “Search again”.
 
-Если армянского голоса нет, панель покажет подсказку установить RHVoice или
-eSpeak NG. Голоса, требующие сеть, отфильтровываются в
-`SystemTtsEngine.voices()`, поэтому остаются только офлайн-голоса.
+If no Armenian voice is installed, the panel shows a hint to install RHVoice or
+eSpeak NG. Network-only voices are filtered out in
+`SystemTtsEngine.voices()`, so only offline voices remain.
 
-Слой озвучки — пакет `tts/` (`TtsEngine`, `TtsVoice`,
-`ArmenianVoiceSelector`, `TtsPreferences`, `TtsEngineRegistry`,
-`TtsController`, `SystemTtsEngine`). Выделение слов/строк и транскрипция
-(латиница/русская) реализованы в режиме Lens v1.2 и панели выделения.
-Проверка на реальном устройстве с RHVoice (Arpi) и eSpeak NG пока не
-выполнялась.
+The TTS layer is the `tts/` package (`TtsEngine`, `TtsVoice`,
+`ArmenianVoiceSelector`, `TtsPreferences`, `TtsEngineRegistry`, `TtsController`,
+`SystemTtsEngine`). Word/line selection and transliteration (Latin/Russian) are
+implemented in Lens v1.2 and the selection panel. Testing on a real device with
+RHVoice (Arpi) and eSpeak NG has not been performed yet.
 
-## Архитектура
+## Architecture
 
-Идея, границы, потоки данных и ключевые решения — в `ARCHITECTURE.md`.
-Ниже — краткая карта пакетов.
+The idea, boundaries, data flows and key decisions are in
+[`ARCHITECTURE.md`](ARCHITECTURE.md). Below is the package map.
 
-- `image/` — `BitmapLoader`: загрузка bitmap с EXIF, точный downscale
-  (кап 4096 по длинной стороне).
+- `image/` — `BitmapLoader`: bitmap loading with EXIF, exact downscale (cap
+  4096 px on the long side).
 - `ocr/` — `OcrEngine`, `BlockSegmenter`, `OcrModels`; `ocr/paddle/` —
-  `PaddleOcrEngine` (ONNX Runtime: det + rec, закрытие тензоров, откат
-  частичной инициализации), `DetPreprocess`/`DetPostprocess` (порог 0.3,
-  box_thresh 0.6 по компоненте, unclip 1.5, packed-ресайзы),
-  `RecPreprocess` (h=48, поворот высоких строк), `CtcDecoder`,
-  `OcrModelAssets`.
-- `lens/` — анализ кадров CameraX (YUV→RGB, детектор изменения кадра,
-  троттлинг ~5 с), сборка `LensState`.
-- `selection/` — `SelectionController` (hit-testing слов/строк).
+  `PaddleOcrEngine` (ONNX Runtime: det + rec, tensor cleanup, partial-init
+  rollback), `DetPreprocess`/`DetPostprocess` (threshold 0.3, box_thresh 0.6 per
+  component, unclip 1.5, packed resizes), `RecPreprocess` (h=48, rotation of
+  tall lines), `CtcDecoder`, `OcrModelAssets`.
+- `lens/` — CameraX frame analysis (YUV→RGB, frame-change detector, ~5 s
+  throttling), `LensState` assembly.
+- `selection/` — `SelectionController` (word/line hit-testing).
 - `text/` — `TextNormalizer`, `ReceiptParser`, `Glossary`, `ReceiptRenderer`,
-  `ProtectedText` (защита чисел/дат/телефонов перед NMT),
-  `ArmenianTransliterator` (ISO 9985 + практическая русская),
+  `ProtectedText` (protects numbers/dates/phones before NMT),
+  `ArmenianTransliterator` (ISO 9985 + practical Russian),
   `ProperNounDetector`.
 - `translate/` — `Translator`, `NativeTranslator`, `NativeBridge`,
   `JniNativeBridge`, `NativeTranslatorFactory`, `BlockTranslator`,
   `TextChunker`, `TranslationCache`, `ModelLocator`, `ModelPackInstaller`.
 - `tts/` — `TtsEngine`, `TtsVoice`, `ArmenianVoiceSelector`, `TtsPreferences`,
-  `TtsEngineRegistry`, `TtsController`, `SystemTtsEngine` (нижняя панель
-  озвучки в `ui/MainActivity`).
-- `app/src/main/cpp/` — JNI-обёртка CTranslate2 + SentencePiece.
+  `TtsEngineRegistry`, `TtsController`, `SystemTtsEngine` (bottom playback
+  panel in `ui/MainActivity`).
+- `app/src/main/cpp/` — JNI wrapper for CTranslate2 + SentencePiece.
 - `ui/` — `MainActivity`, `NkarlensViewModel`, `BlockAdapter`, `PhotoBoxView`,
   `OverlayView` (Lens), `CoordinateMapper`, `JobCoordinator`.
 - `domain/` — `Language`, `BlockInput`, `TranslatedBlock`, `LensState`,
   `UiState`.
-- `common/` — `CloseableGate` (сериализация работы против `close()`).
+- `common/` — `CloseableGate` (serializes work against `close()`).
 
-## Тесты
+## Tests
 
-749 JVM-тестов (v1 + TTS-слой + Lens + OCR/Paddle + чанкинг перевода +
-абзацная сегментация + concurrency seams + golden-кроссчек
-дет-постпроцесса + лицензионные ассеты):
+749 JVM tests (v1 + TTS layer + Lens + OCR/Paddle + translation chunking +
+paragraph segmentation + concurrency seams + golden cross-check of detection
+post-processing + license assets):
 
 ```bash
-ANDROID_HOME=/path/to/android-sdk ./gradlew :app:testDebugUnitTest
+./gradlew :app:testDebugUnitTest
 ```
 
-Покрыты: препроцессинг/постпроцессинг Paddle (точные границы unclip, кап
-кандидатов, идентичность пикселей, компонентное среднее, бит-в-бит
-packed-ресайзы), CTC-декодер, golden-кроссчек дет-постпроцесса против
-десктопного reference (≤2 px), нормализация текста, парсер чеков (суммы, даты,
-телефоны, НДС, скидки, товары), глоссарий, защита/восстановление чисел, рендер
-чека, транслитерация, кэш переводов, поиск model pack, установка model pack
-из ZIP (включая path traversal и замену старой модели),
-`NativeTranslator`/`NativeBridge` (на fake bridge), чанкинг длинных блоков,
-стратегии `BlockTranslator`, Lens (гейтинг кадров, hit-testing) и TTS-слой
-(`ArmenianVoiceSelector`, `TtsEngineRegistry`, `TtsController` на
-fake-движке), concurrency (`CloseableGate`, `JobCoordinator`).
+Covered: Paddle preprocessing/post-processing (exact unclip boundaries,
+candidate cap, pixel identity, component mean, bit-identical packed resizes),
+CTC decoder, golden cross-check of detection post-processing against the desktop
+reference (≤2 px), text normalization, receipt parser (amounts, dates, phones,
+VAT, discounts, items), glossary, number protection/restoration, receipt
+rendering, transliteration, translation cache, model-pack discovery, model-pack
+installation from ZIP (including path traversal and replacement of the old
+model), `NativeTranslator`/`NativeBridge` (with a fake bridge), long-block
+chunking, `BlockTranslator` strategies, Lens (frame gating, hit-testing) and the
+TTS layer (`ArmenianVoiceSelector`, `TtsEngineRegistry`, `TtsController` with a
+fake engine), concurrency (`CloseableGate`, `JobCoordinator`).
 
-## Ограничения
+## Limitations
 
-- Проверено на Sony CQ30015DPE (Android 9, `arm64-v8a`); нужен более
-  широкий парк устройств и проверка 16 KB page size.
-- Нативные библиотеки собраны; на устройстве проверены NLLB-200 `hy-ru` и
-  Tatoeba `hy-en` pack, оба направления переводят, длинные блоки чанкуются.
-  NLLB заметно тяжелее: на Sony Android 9 — около 2,7 с/блок на холодном
-  чеке и 0,9 с/блок на тёплом. Качество на шумных исторических страницах
-  остаётся низким.
-- NMT слаб на чековых строках; поэтому суммы/даты/телефоны/валюту
-  обрабатывает `ReceiptParser`, а NMT — только свободный текст.
-- OCR сверен с десктопным reference на контрольных фото и корпусе 25 фото
-  (`docs/testing/e2e-matched-reference.md` в полном репозитории);
-  систематической метрики CER/WER по корпусу нет.
-- Фото-OCR на устройстве: ~9–12 с на фото (Sony Android 9) — отложенный
-  вопрос производительности.
-- Calfa tiny rec (CC BY-NC 4.0) поставляется в APK с атрибуцией;
-  русский NLLB-200 pack также распространяется по CC BY-NC 4.0. Дистрибуция
-  приложения некоммерческая; для коммерческой сборки нужны отдельные
-  лицензии Calfa и NLLB.
-- Тексты лицензий и NOTICE входят в APK (`assets/licenses/`) и доступны в
-  приложении через «О приложении» → «Лицензии». Сводка — в
-  `THIRD_PARTY_NOTICES.md` и
-  `app/src/main/assets/licenses/THIRD_PARTY_NOTICES.md`.
-- Лицензия кода самого Nkarlens не выбрана: файла `LICENSE` нет, поэтому по
-  умолчанию код остаётся all rights reserved. Это не мешает публикации
-  исходников, но не даёт другим прав на повторное использование.
-- Название — Nkarlens, `applicationId` — `dev.nkarlens`.
+- Tested on a Sony CQ30015DPE (Android 9, `arm64-v8a`); a wider device matrix
+  and 16 KB page-size verification are still needed.
+- Native libraries are built; NLLB-200 `hy-ru` and Tatoeba `hy-en` packs have
+  been tested on the device, both directions translate and long blocks are
+  chunked. NLLB is noticeably heavier: on the Sony Android 9 it takes about
+  2.7 s/block on a cold receipt and 0.9 s/block when warm. Quality on noisy
+  historical pages remains low.
+- NMT is weak on receipt lines; `ReceiptParser` handles amounts, dates, phones
+  and currency, while NMT translates only free text.
+- OCR was compared with the desktop reference on control photos and a
+  25-photo corpus (`docs/testing/e2e-matched-reference.md` in the full
+  repository); there is no systematic CER/WER metric for the corpus.
+- Photo OCR on the device takes ~9–12 s per photo (Sony Android 9); performance
+  remains an open issue.
+- Calfa tiny rec (CC BY-NC 4.0) ships in the APK with attribution; the Russian
+  NLLB-200 pack is also distributed under CC BY-NC 4.0. App distribution is
+  non-commercial; a commercial build needs separate Calfa and NLLB licenses.
+- License texts and NOTICE files are bundled in the APK (`assets/licenses/`)
+  and shown in the app under “About” → “Licenses”. See
+  [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+- The Nkarlens source-code license has not been selected: there is no `LICENSE`
+  file, so the code remains all rights reserved by default. This does not
+  prevent publishing the source, but it does not grant others rights to reuse
+  it.
+- Name: Nkarlens; `applicationId`: `dev.nkarlens`.
 
-## Публикация только каталога `app/`
+## License
 
-Каталог `app/` самодостаточен для сборки APK и пересборки: внутри есть Gradle
-wrapper, исходники, assets, `jniLibs`, тесты, `.gitignore`, `tools/` со
-скриптами проверки/native/model-pack, `REBUILDING.md`, `ARCHITECTURE.md`,
-`THIRD_PARTY_NOTICES.md` и готовые GitHub workflows в `app/.github/`.
+The Nkarlens source code is currently published **without an open-source
+license**. The exact status is:
 
-Если содержимое `app/` становится корнем нового репозитория:
+```text
+Copyright (c) 2026 illaxaer
+All rights reserved.
+The source code is publicly available for viewing and forking under GitHub's Terms of Service.
+No license is currently granted to use, modify, redistribute, or incorporate this software into other projects.
+A license will be selected and published separately.
+```
 
-- workflows уже лежат в `.github/workflows/` и вызывают `./tools/check-release.sh`;
-- `LICENSE` можно не добавлять — без него код остаётся all rights reserved;
-  если лицензия нужна, выберите её отдельно и положите в корень;
-- `docs/`, `spike/` и исследовательские `tools/ocr-*` не нужны;
-- `tools/native/` и `tools/models/` уже входят в `app/`.
+Third-party components and model packs remain under their own licenses; see
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). In particular, Calfa tiny and
+the Russian NLLB-200 model pack are CC BY-NC 4.0 and are not covered by the
+statement above.
 
-В полном репозитории workflows лежат в корневом `.github/` и вызывают
-`./app/tools/check-release.sh`; в `app/.github/` лежит standalone-копия для
-публикации. Скрипт `check-release.sh` сам определяет layout: полный репозиторий
-или отдельный `app/`.
+## Publishing only the `app/` directory
+
+`app/` is self-contained for building the APK and rebuilding native
+libraries/model packs. It contains the Gradle wrapper, sources, assets,
+`jniLibs`, tests, `.gitignore`, `tools/` with check/native/model-pack scripts,
+English/Russian documentation pairs, screenshots and the app icon in
+`app/docs/`, and ready GitHub workflows in `app/.github/`.
+
+If the contents of `app/` become the root of a new repository:
+
+- the workflows are already in `.github/workflows/` and call
+  `./tools/check-release.sh`;
+- `LICENSE` is optional; without it the code remains all rights reserved. If a
+  license is chosen later, add it at the repository root;
+- the full repository's `docs/` (research and benchmarks), `spike/` and the
+  research `tools/ocr-*` scripts are not needed; `app/docs/` with the icon and
+  screenshots is part of the app documentation and must be kept;
+- `tools/native/` and `tools/models/` are already inside `app/`.
+
+In the full repository the workflows live in the root `.github/` and call
+`./app/tools/check-release.sh`; `app/.github/` contains the standalone copy for
+publication. `check-release.sh` detects the layout: full repository or a
+standalone `app/`.

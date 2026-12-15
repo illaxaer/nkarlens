@@ -1,19 +1,20 @@
-# Third-party notices — Nkarlens (пакет `dev.nkarlens`)
+# Third-party notices — Nkarlens (`dev.nkarlens`)
 
-Дата: 2026-11-10, обновлено 2026-12-14. Этот файл фиксирует сторонние
-компоненты, которые используются в Nkarlens. Он не заменяет лицензию кода
-приложения: лицензия самого Nkarlens ещё не выбрана (предложение — Apache 2.0,
-требуется подтверждение пользователя).
+Date: 2026-11-10, updated 2026-12-15. This file records the third-party
+components used by Nkarlens. It does not replace the license for the Nkarlens
+code: the code license has not been selected and there is no `LICENSE` file, so
+the code remains all rights reserved. See the project README for the exact status.
 
-Тексты лицензий и NOTICE входят в APK: `app/app/src/main/assets/licenses/`.
-Приложение показывает их через «О приложении» → «Лицензии».
+License texts and NOTICE files are bundled in the APK:
+`app/src/main/assets/licenses/`. The app shows them under “About” →
+“Licenses”.
 
-## Компоненты в APK
+## Components in the APK
 
 ### PP-OCRv5 mobile (detection)
 
 - Copyright: PaddlePaddle authors.
-- License: **Apache 2.0**; текст — `assets/licenses/LICENSE-APACHE-2.0.txt`.
+- License: **Apache 2.0**; text — `assets/licenses/LICENSE-APACHE-2.0.txt`.
 - Source: https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx
 - File: `app/src/main/assets/ocr/det.onnx` (4,826,518 bytes,
   md5 `198253963920c4aecfb7a491095963ca`).
@@ -23,7 +24,7 @@
 
 - Copyright: © Calfa.
 - License: **CC BY-NC 4.0** (Attribution-NonCommercial 4.0 International),
-  https://creativecommons.org/licenses/by-nc/4.0/; текст —
+  https://creativecommons.org/licenses/by-nc/4.0/; text —
   `assets/licenses/LICENSE-CC-BY-NC-4.0.txt`.
 - Source: https://github.com/calfa-co/hye-paddle (v1.0.0)
 - Model: https://huggingface.co/calfa-co/hye-paddle
@@ -38,50 +39,50 @@
 ### ONNX Runtime (Android)
 
 - Copyright: Microsoft Corporation.
-- License: **MIT**; текст — `assets/licenses/LICENSE-MIT.txt`.
+- License: **MIT**; text — `assets/licenses/LICENSE-MIT.txt`.
 - Source: https://github.com/microsoft/onnxruntime
 - Use: on-device inference runtime for PP-OCRv5 and Calfa tiny.
 
 ### CTranslate2
 
 - Copyright: 2018- SYSTRAN; 2019- The OpenNMT Authors.
-- License: **MIT**; текст — `assets/licenses/LICENSE-MIT.txt`.
+- License: **MIT**; text — `assets/licenses/LICENSE-MIT.txt`.
 - Source: https://github.com/OpenNMT/CTranslate2
 - Use: inference runtime for the NLLB-200 and Tatoeba translation model packs.
 
 ### SentencePiece
 
 - Copyright: Google Inc.
-- License: **Apache 2.0**; текст — `assets/licenses/LICENSE-APACHE-2.0.txt`.
+- License: **Apache 2.0**; text — `assets/licenses/LICENSE-APACHE-2.0.txt`.
 - Source: https://github.com/google/sentencepiece
 - Use: tokenization for the NLLB-200 and Tatoeba translation model packs.
 
 ### Ruy
 
 - Copyright: Google LLC.
-- License: **Apache 2.0**; текст — `assets/licenses/LICENSE-APACHE-2.0.txt`.
+- License: **Apache 2.0**; text — `assets/licenses/LICENSE-APACHE-2.0.txt`.
 - Source: https://github.com/google/ruy
 - Use: CPU matrix multiplication backend linked into the Android CTranslate2 build.
 
 ### cpu_features
 
 - Copyright: Google LLC.
-- License: **Apache 2.0**; текст — `assets/licenses/LICENSE-APACHE-2.0.txt`.
+- License: **Apache 2.0**; text — `assets/licenses/LICENSE-APACHE-2.0.txt`.
 - Source: https://github.com/google/cpu_features
 - Use: CPU feature detection linked into the Android CTranslate2 build.
 
 ### Abseil
 
 - Copyright: The Abseil Authors.
-- License: **Apache 2.0**; текст — `assets/licenses/LICENSE-APACHE-2.0.txt`.
+- License: **Apache 2.0**; text — `assets/licenses/LICENSE-APACHE-2.0.txt`.
 - Source: https://github.com/abseil/abseil-cpp
 - Use: status/string utilities linked into the Android SentencePiece build.
 
 ### LLVM libc++ (Android NDK runtime)
 
 - Copyright: The LLVM Project.
-- License: **Apache 2.0 with LLVM Exceptions**; тексты —
-  `assets/licenses/LICENSE-APACHE-2.0.txt` и
+- License: **Apache 2.0 with LLVM Exceptions**; texts —
+  `assets/licenses/LICENSE-APACHE-2.0.txt` and
   `assets/licenses/LICENSE-LLVM-EXCEPTION.txt`.
 - Source: https://libcxx.llvm.org/
 - Use: C++ runtime (`libc++_shared.so`) required by the native translation
@@ -90,7 +91,7 @@
 ### AndroidX / AppCompat / RecyclerView / Lifecycle / Activity / CameraX / ExifInterface
 
 - Copyright: The Android Open Source Project.
-- License: **Apache 2.0**; текст — `assets/licenses/LICENSE-APACHE-2.0.txt`.
+- License: **Apache 2.0**; text — `assets/licenses/LICENSE-APACHE-2.0.txt`.
 - Source: https://developer.android.com/jetpack/androidx
 - Use: Android UI, lifecycle, camera and image-orientation libraries.
 
@@ -98,7 +99,7 @@
 
 - Copyright: Tetrak Armenian OCR project.
 - License: wordlist **CC BY-SA 4.0** (recognizer weights are Apache 2.0 and
-  are **not** shipped); текст — `assets/licenses/LICENSE-CC-BY-SA-4.0.txt`.
+  are **not** shipped); text — `assets/licenses/LICENSE-CC-BY-SA-4.0.txt`.
 - Source: https://huggingface.co/tetrak/easyocr-armenian
 - Shipped: `app/app/src/main/assets/spell/freq.tsv.gz` (573,286 bytes) —
   130,762 word forms with frequencies, used only to rank spelling-correction
@@ -110,7 +111,7 @@
 
 ### HySpell Armenian dictionaries (MIT)
 
-- License: **MIT**; `Copyright (c) 2017 hyspell.com`; текст —
+- License: **MIT**; `Copyright (c) 2017 hyspell.com`; text —
   `assets/licenses/LICENSE-MIT.txt`. The full author's memo and MIT permission
   notice are reproduced in `tools/spell-assets/HYSPELL-LICENSE.md`.
 - Source: https://github.com/hyspell/HySpell_3.0.1 (`hy-r`, reformed
@@ -144,11 +145,11 @@
   settings, each under its own license; Nkarlens only calls the system
   service, and the user-installed engine and Armenian voice are separate apps
   under their own licenses.
-- Candidate for offline Armenian: **RHVoice** (Eastern Armenian), a separate app.
-  RHVoice core is LGPL-2.1+; builds with MAGE are GPL-3.0+, and individual voices
-  have separate licenses, including CC BY-NC-ND 4.0 for some RHVoice Lab voices.
-  Do not bundle it without a license review.
-- **eSpeak NG** supports Armenian but is **GPL-3.0+**; not planned to bundle
+- Candidate for offline Armenian: **RHVoice** (Eastern Armenian), a separate
+  app. RHVoice core is LGPL-2.1+; builds with MAGE are GPL-3.0+, and individual
+  voices have separate licenses, including CC BY-NC-ND 4.0 for some RHVoice Lab
+  voices. Do not bundle it without a license review.
+- **eSpeak NG** supports Armenian but is **GPL-3.0+**; not planned to bundle it
   without a separate decision about copyleft obligations.
 
 ## Translation model packs (separate download, not in APK)
@@ -157,7 +158,7 @@
 
 - Copyright: Meta AI / the NLLB team.
 - License: **CC BY-NC 4.0** (Attribution-NonCommercial 4.0 International),
-  https://creativecommons.org/licenses/by-nc/4.0/; текст —
+  https://creativecommons.org/licenses/by-nc/4.0/; text —
   `assets/licenses/LICENSE-CC-BY-NC-4.0.txt`.
 - Base model: https://huggingface.co/facebook/nllb-200-distilled-600M
 - CTranslate2 INT8 conversion used by Nkarlens:
@@ -166,8 +167,8 @@
   md5 `b0379febb651d0ee947d0e5a97702ab3`), `config.json`,
   `shared_vocabulary.json`, `source.spm`, `target.spm`, `nllb_tags.txt`
   (`hye_Armn` / `rus_Cyrl`) and optional `decode.txt`.
-- Use: offline Armenian → Russian translation. Model files are distributed
-  as a separate model pack, not embedded in the APK. Commercial use is not
+- Use: offline Armenian → Russian translation. Model files are distributed as
+  a separate model pack, not embedded in the APK. Commercial use is not
   permitted without a separate license from the model rights holder.
 - Changes: converted to CTranslate2 INT8 by the conversion publisher; Nkarlens
   adds the language tags and decoding settings required by its JNI wrapper.
@@ -176,19 +177,19 @@
 
 - Copyright: Neurora; training data — Tatoeba-Challenge (CC0/individual
   sentence licenses, see model card).
-- License: **Apache 2.0**; текст — `assets/licenses/LICENSE-APACHE-2.0.txt`.
+- License: **Apache 2.0**; text — `assets/licenses/LICENSE-APACHE-2.0.txt`.
 - Sources:
   - https://huggingface.co/Neurora/opus-tatoeba-hye-eng-bt (back-translated)
   - Base model: https://huggingface.co/Neurora/opus-tatoeba-hye-eng
 - Pack: `hy-en/` with `model.bin` (76,187,345 bytes), `config.json`,
   `shared_vocabulary.json`, `source.spm`, `target.spm`.
-- Use: offline Armenian → English translation. Model files are distributed
-  as a separate model pack, not embedded in the APK.
+- Use: offline Armenian → English translation. Model files are distributed as
+  a separate model pack, not embedded in the APK.
 - Changes: converted to CTranslate2 INT8 by the Nkarlens project on
   2026-11-21 from the published safetensors release; recipe and corpus
   evaluation: `docs/research/2026-11-21-en-translation-spike.md`.
 
-## Только для разработки, не входит в приложение
+## Development-only, not included in the app
 
 ### Noto Sans Armenian
 
@@ -197,7 +198,7 @@
 - Source: https://fonts.google.com/noto/specimen/Noto+Sans+Armenian
 - Use: rendering the synthetic OCR corpus in `tools/ocr-bench/`.
 
-### Calfa `hye-calfa-n` (оценена; удалена из репозитория 2026-11-20)
+### Calfa `hye-calfa-n` (evaluated; removed from the repository 2026-11-20)
 
 - Copyright: © Calfa.
 - License: **CC BY-NC 4.0** (Attribution-NonCommercial 4.0 International),
@@ -250,34 +251,35 @@
 
 ## Release license checklist
 
-До публикации APK/model packs нужно отдельно подтвердить и записать:
+Before publishing an APK/model pack, confirm and record:
 
-- [ ] лицензию кода самого Nkarlens (предложение — Apache 2.0, нужно решение);
-- [x] встроенные OCR-модели в APK: PP-OCRv5 mobile det (**Apache 2.0**) и
+- [ ] Nkarlens source-code license: **not selected**; no `LICENSE` file, so the
+      code is all rights reserved. A license will be selected separately;
+- [x] bundled OCR models in the APK: PP-OCRv5 mobile det (**Apache 2.0**) and
       Calfa tiny `paddle-calfa-tiny` (**CC BY-NC 4.0**,
-      https://creativecommons.org/licenses/by-nc/4.0/) — attribution в
-      «О приложении» и здесь; тексты Apache 2.0 и CC BY-NC 4.0 включены в
-      дистрибутив; для коммерческой сборки Calfa не использовать без
-      отдельной лицензии;
-- [x] Calfa `hye-calfa-n` (**CC BY-NC 4.0**): удалена из репо 2026-11-20
-      (drop-in отклонён бенчмарком на корпусе 25 фото); в APK/model packs не
-      попадала; для коммерческой сборки Calfa не использовать без отдельной
-      лицензии;
-- [x] лицензии NLLB-200 distilled 600M (**CC BY-NC 4.0**) и
-      Tatoeba-Challenge `hye-eng-bt` (**Apache 2.0**) и условия
-      распространения model packs: attribution и тексты лицензий включены;
-- [x] лицензии native-зависимостей: ONNX Runtime (MIT), CTranslate2 (MIT),
+      https://creativecommons.org/licenses/by-nc/4.0/) — attribution in
+      “About” and here; Apache 2.0 and CC BY-NC 4.0 texts included in the
+      distribution; do not use Calfa in a commercial build without a separate
+      license;
+- [x] Calfa `hye-calfa-n` (**CC BY-NC 4.0**): removed from the repo 2026-11-20
+      (drop-in rejected by the 25-photo benchmark); never included in the
+      APK/model packs; do not use Calfa in a commercial build without a separate
+      license;
+- [x] licenses for NLLB-200 distilled 600M (**CC BY-NC 4.0**) and
+      Tatoeba-Challenge `hye-eng-bt` (**Apache 2.0**) and model-pack
+      distribution terms: attribution and license texts included;
+- [x] native dependency licenses: ONNX Runtime (MIT), CTranslate2 (MIT),
       SentencePiece, Ruy, cpu_features, Abseil (Apache 2.0), LLVM libc++
       (Apache 2.0 with LLVM Exceptions);
-- [x] лицензии AndroidX/AppCompat/RecyclerView/Lifecycle (Apache 2.0);
-- [x] включить в дистрибутив тексты лицензий и NOTICE-файлы, которых требуют
-      Apache 2.0-компоненты;
-- [x] проверить, что model packs не входят в APK и что пользователь получает их
-      отдельно на условиях, совместимых с лицензией моделей;
-- [x] TTS: подтвердить, что Nkarlens только вызывает системный движок; если
-      встраивается RHVoice/eSpeak NG — выполнить GPL/LGPL и голосовые лицензии;
-- [ ] ASR: подтвердить лицензии Whisper и `whisper-base-armenian`, условия
-      model card и тренировочных данных до включения модели в сборку;
-- [ ] транслитерация: если таблицы берутся из внешнего источника, зафиксировать
-      его лицензию; если пишутся с нуля — записать авторство;
-- [ ] зафиксировать дату и коммит, на котором аудит завершён.
+- [x] AndroidX/AppCompat/RecyclerView/Lifecycle (Apache 2.0);
+- [x] include license texts and NOTICE files required by Apache 2.0 components
+      in the distribution;
+- [x] verify model packs are not inside the APK and that users receive them
+      separately under terms compatible with the model licenses;
+- [x] TTS: confirm Nkarlens only calls the system engine; if RHVoice/eSpeak NG
+      is embedded, complete GPL/LGPL and voice license review;
+- [ ] ASR: confirm Whisper and `whisper-base-armenian` licenses, model-card
+      terms and training-data terms before including the model in a build;
+- [ ] transliteration: if tables come from an external source, record its
+      license; if written from scratch, record authorship;
+- [ ] record the date and commit at which the audit was completed.

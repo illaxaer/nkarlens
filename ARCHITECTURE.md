@@ -1,172 +1,182 @@
-# Nkarlens: идея и архитектура
+# Nkarlens: idea and architecture
 
-## Что это
+**English** | [Русский](ARCHITECTURE.ru.md)
 
-Nkarlens — офлайн-приложение для распознавания армянского текста и перевода на
-русский или английский. Основные сценарии: чек, меню, вывеска, инструкция или
-страница документа. Пользователь делает фото (или наводит камеру в режиме
-Lens), получает блоки текста и перевод.
+## What it is
 
-Главная ценность — **работа без сети**. В APK нет разрешения `INTERNET`,
-поэтому приложение не может отправить фото или текст на сервер, даже случайно.
-После установки model pack всё работает локально.
+Nkarlens is an offline app for recognizing Armenian text and translating it into
+Russian or English. Typical use cases: a receipt, a menu, a sign, an instruction
+or a page of a document. The user takes a photo (or points the camera in Lens
+mode), gets text blocks and a translation.
 
-## Идея и границы
+The main value is **working without a network**. The APK has no `INTERNET`
+permission, so the app cannot upload a photo or text to a server, even
+accidentally. After a model pack is installed, everything works locally.
 
-### Цели
+## Idea and scope
 
-- Один экран для фото → распознавание → перевод → понятный результат.
-- Русский и английский как целевые языки; исходный — армянский.
-- Перевод по блокам, с возможностью раскрыть оригинал.
-- Редактирование блока и повторный перевод без повторного OCR всего фото.
-- Предупреждение о низкой уверенности OCR, а не имитация полной точности.
-- Копирование/шеринг результата и озвучивание через системный TTS.
-- Полностью локальная работа после установки моделей.
-- Чистые границы OCR/перевода: движок можно заменить, не переписывая UI.
+### Goals
 
-### Не-цели v1
+- One screen for photo → recognition → translation → understandable result.
+- Russian and English as target languages; Armenian as the source.
+- Block-level translation with the original available on demand.
+- Edit a block and re-translate it without running OCR on the whole photo
+  again.
+- Warn about low OCR confidence instead of pretending the result is perfect.
+- Copy/share the result and speak it through the system TTS.
+- Fully local operation after models are installed.
+- Clean OCR/translation boundaries: the engine can be replaced without
+  rewriting the UI.
 
-- История документов и облачная синхронизация.
-- Автоматическая обрезка/выравнивание перспективы.
-- Полноценный AR-перевод в реальном времени с идеальной геометрией.
-- Рукописный текст и мультиязычная автоопределялка.
-- Встроенная загрузка моделей из интернета.
-- Онбординг, темы, сложные настройки.
+### Non-goals for v1
 
-### Анти-цели
+- Document history and cloud sync.
+- Automatic crop/perspective correction.
+- Full real-time AR translation with perfect geometry.
+- Handwriting and multilingual auto-detection.
+- In-app model downloads from the internet.
+- Onboarding, themes and complex settings.
 
-- Утверждать, что OCR читает всё идеально.
-- Молча подменять согласованную OCR/переводческую модель.
-- Отправлять персональные фото/чеки в сеть или хранить их после закрытия.
-- Требовать аккаунт или интернет для базового сценария.
-- Маскировать отсутствие модели «пустым» переводом без объяснения.
+### Anti-goals
 
-## Ключевые решения
+- Claiming that OCR reads everything perfectly.
+- Silently swapping the approved OCR/translation model.
+- Sending personal photos/receipts to the network or retaining them after the
+  app is closed.
+- Requiring an account or internet for the basic scenario.
+- Hiding a missing model behind an empty translation without explanation.
 
-1. **Offline-first, а не «offline-режим».** Нет `INTERNET` в manifest; сетевые
-   клиенты и загрузчики моделей отсутствуют. Это проверяется релизным gate.
-2. **Классические Android Views, не Compose.** `MainActivity` +
-   `RecyclerView` + `LiveData`/`StateFlow`; меньше зависимостей и проще
-   контролировать память на слабых устройствах.
-3. **Домен не зависит от Android.** `domain/`, `text/`, `translate/`
-   содержат переносимую логику; UI и JNI — адаптеры.
-4. **OCR и перевод — заменяемые интерфейсы.** `OcrEngine` и `Translator`
-   скрывают Paddle/ONNX и CTranslate2/JNI. UI не знает, какая модель внутри.
-5. **Model packs отдельно от APK.** OCR-модели малы и лежат в APK; переводчики
-   весят сотни мегабайт и ставятся через SAF в app-specific storage.
-6. **Детерминированный разбор чеков важнее NMT.** Суммы, даты, телефоны,
-   валюта и НДС обрабатываются `ReceiptParser`/`Glossary`; NMT переводит
-   только свободный текст. Это снижает риск, что модель «придумает» цифры.
-7. **Деградация вместо падения.** Нет model pack — OCR и разбор чека работают,
-   свободный текст остаётся без перевода с пояснением. Ошибка одного блока не
-   убивает весь проход.
+## Key decisions
 
-## Потоки данных
+1. **Offline-first, not an “offline mode”.** There is no `INTERNET` in the
+   manifest; there are no network clients or model downloaders. The release
+   gate checks this.
+2. **Classic Android Views, not Compose.** `MainActivity` + `RecyclerView` +
+   `LiveData`/`StateFlow`; fewer dependencies and easier memory control on
+   low-end devices.
+3. **The domain does not depend on Android.** `domain/`, `text/`, `translate/`
+   contain portable logic; UI and JNI are adapters.
+4. **OCR and translation are replaceable interfaces.** `OcrEngine` and
+   `Translator` hide Paddle/ONNX and CTranslate2/JNI. The UI does not know which
+   model is inside.
+5. **Model packs are separate from the APK.** OCR models are small and shipped
+   in the APK; translators weigh hundreds of megabytes and are installed via SAF
+   into app-specific storage.
+6. **Deterministic receipt parsing matters more than NMT.** Amounts, dates,
+   phones, currency and VAT are handled by `ReceiptParser`/`Glossary`; NMT
+   translates only free text. This reduces the risk of the model inventing
+   numbers.
+7. **Degrade instead of crash.** Without a model pack, OCR and receipt parsing
+   still work; free text remains untranslated with an explanation. An error in
+   one block does not kill the whole run.
 
-### Фото → список блоков
+## Data flows
+
+### Photo → list of blocks
 
 ```text
 URI (SAF/photo picker)
-  → BitmapLoader (decode + EXIF orientation + downsample до 2000 px)
+  → BitmapLoader (decode + EXIF orientation + downsample to 2000 px)
   → PaddleOcrEngine
-       → det.onnx (PP-OCRv5 mobile det) — рамки строк
-       → rec.onnx (Calfa tiny) — CTC-декодирование
-       → BlockSegmenter — группировка строк в блоки
+       → det.onnx (PP-OCRv5 mobile det) — line boxes
+       → rec.onnx (Calfa tiny) — CTC decoding
+       → BlockSegmenter — group lines into blocks
   → OcrResult (OcrLine/OcrWord/BoundingBox)
-  → SafeNormalizer — осторожные орфографические правки
+  → SafeNormalizer — conservative spelling corrections
   → BlockTranslator
-       → ReceiptParser/Glossary — если чек
-       → Translator (NLLB RU или Tatoeba EN)
+       → ReceiptParser/Glossary — for receipts
+       → Translator (NLLB RU or Tatoeba EN)
   → List<TranslatedBlock>
   → RecyclerView
 ```
 
-### Lens → живой оверлей
+### Lens → live overlay
 
 ```text
 CameraX ImageProxy
-  → YuvToRgb + поворот
+  → YuvToRgb + rotation
   → FrameSharpness / FrameChangeDetector / OcrThrottle
   → PaddleOcrEngine (det long side 960)
   → BlockSegmenter + LensStateBuilder
-  → OverlayView (рамки + перевод)
+  → OverlayView (boxes + translation)
 ```
 
-Lens не пытается распознавать каждый кадр: throttle, проверка резкости и
-изменения кадра снижают нагрузку. Стоп-кадр идёт через тот же OCR-пайплайн,
-что и фото.
+Lens does not try to recognize every frame: throttling, sharpness checks and
+frame-change detection reduce the load. A still frame goes through the same OCR
+pipeline as a photo.
 
-## Слои и пакеты
+## Layers and packages
 
-| Слой | Пакеты | Ответственность |
+| Layer | Packages | Responsibility |
 |---|---|---|
-| UI | `ui/` | Activity, ViewModel, RecyclerView, диалоги, overlay, настройки |
-| Домен | `domain/` | `UiState`, `LensState`, `TranslatedBlock`, фильтры блоков, язык |
-| OCR | `ocr/`, `ocr/paddle/` | интерфейс, ONNX-сессии, det/rec, CTC, сегментация, кропы |
-| Изображения | `image/` | decode, EXIF, поворот, ref-counted lease битмапов |
-| Текст | `text/` | нормализация, сплиттер, чек-парсер, глоссарий, транслитерация |
-| Перевод | `translate/` | `Translator`, `BlockTranslator`, model locator/installer, JNI |
-| TTS | `tts/` | обёртка системного `TextToSpeech`, выбор армянского голоса |
-| Native | `cpp/` | JNI-мост к CTranslate2 + SentencePiece |
-| Общее | `common/` | логи, gate, форматирование |
+| UI | `ui/` | Activity, ViewModel, RecyclerView, dialogs, overlay, settings |
+| Domain | `domain/` | `UiState`, `LensState`, `TranslatedBlock`, block filters, language |
+| OCR | `ocr/`, `ocr/paddle/` | interface, ONNX sessions, det/rec, CTC, segmentation, crops |
+| Images | `image/` | decode, EXIF, rotation, ref-counted bitmap lease |
+| Text | `text/` | normalization, splitter, receipt parser, glossary, transliteration |
+| Translation | `translate/` | `Translator`, `BlockTranslator`, model locator/installer, JNI |
+| TTS | `tts/` | system `TextToSpeech` wrapper, Armenian voice selection |
+| Native | `cpp/` | JNI bridge to CTranslate2 + SentencePiece |
+| Common | `common/` | logs, gate, formatting |
 
-`NkarlensViewModel` — координатор: владеет OCR-движком, переводчиком,
-кэшем переводов и жизненным циклом корутин. `MainActivity` остаётся тонким
-слоем: рендерит `UiState`, обрабатывает жесты и системные диалоги.
+`NkarlensViewModel` is the coordinator: it owns the OCR engine, translator,
+translation cache and coroutine lifecycle. `MainActivity` remains a thin layer:
+it renders `UiState`, handles gestures and system dialogs.
 
-## Память и потоки
+## Memory and threads
 
-- Битмапы фото живут в `RefCountedLease`; OCR и UI используют один объект,
-  освобождение — после завершения обоих потребителей.
-- OCR-сессии ONNX создаются один раз и защищены `CloseableGate`/мьютексом;
-  повторный вход во время закрытия не роняет процесс.
-- Тяжёлые операции — в `Dispatchers.Default`/`IO`; UI-состояние обновляется
-  через `LiveData`/`StateFlow`.
-- Перевод кэшируется по тексту/языку; повторный проход не переводит то же
-  самое заново.
-- При нехватке памяти OCR-движок можно закрыть и пересоздать; модель
-  переводится в `modelsLoading`, а не в бесконечный спиннер.
+- Photo bitmaps live in `RefCountedLease`; OCR and UI share one object, and it
+  is released after both consumers finish.
+- ONNX OCR sessions are created once and protected by `CloseableGate`/a mutex;
+  re-entry during close does not crash the process.
+- Heavy work runs on `Dispatchers.Default`/`IO`; UI state is updated through
+  `LiveData`/`StateFlow`.
+- Translation is cached by text/language; a repeated pass does not translate
+  the same text again.
+- On memory pressure the OCR engine can be closed and recreated; the model goes
+  to `modelsLoading` instead of an infinite spinner.
 
-## Приватность
+## Privacy
 
-- В APK нет `INTERNET` и `ACCESS_NETWORK_STATE`; приложение не имеет
-  сетевого стека для отправки данных.
-- Фото выбираются через системный picker/SAF; приложение получает доступ
-  только к выбранному URI.
-- OCR и перевод выполняются на устройстве. Model packs лежат в
-  app-specific external storage (`Android/data/dev.nkarlens/files/models`).
-- Логи локальные; пользователь может отправить их только вручную через
-  системный share.
-- Персональные фото/чеки не входят в репозиторий и не должны попадать в
-  тестовые ассеты.
+- The APK has no `INTERNET` and no `ACCESS_NETWORK_STATE`; the app has no network
+  stack for sending data.
+- Photos are selected through the system picker/SAF; the app gets access only to
+  the selected URI.
+- OCR and translation run on the device. Model packs live in app-specific
+  external storage (`Android/data/dev.nkarlens/files/models`).
+- Logs are local; the user can share them only manually through the system
+  share sheet.
+- Personal photos/receipts are not part of the repository and must not become
+  test assets.
 
-## Ошибки и деградация
+## Errors and degradation
 
-- Нет OCR-модели/повреждён ассет → понятная ошибка, релизный gate не пропускает
-  сборку с неверным md5.
-- Нет model pack → OCR и чек-парсер работают; перевод отсутствует с
-  пояснением, кнопка установки модели доступна.
-- Битый/неполный pack → installer проверяет обязательные файлы, распаковывает
-  в staging и атомарно заменяет каталог; старый pack остаётся backup.
-- Низкая уверенность OCR → бейдж/подсказка, а не молчаливый «уверенный»
-  результат.
-- Ошибка перевода одного блока → остальные блоки сохраняются; ошибка
-  показывается в карточке.
+- No OCR model/corrupted asset → a clear error; the release gate rejects a build
+  with a wrong md5.
+- No model pack → OCR and the receipt parser work; translation is absent with an
+  explanation, and the install-model button is available.
+- Broken/incomplete pack → the installer checks required files, extracts into
+  staging and atomically replaces the directory; the old pack remains as a
+  backup.
+- Low OCR confidence → a badge/hint, not a silent “confident” result.
+- A translation error in one block → other blocks survive; the error is shown in
+  the card.
 
-## Тестирование
+## Testing
 
-- JVM-тесты (`app/src/test`) покрывают домен, OCR-постобработку, чек-парсер,
-  model locator/installer, JNI-контракты, лицензионные ассеты.
-- Инструментальные smoke-тесты (`app/src/androidTest`) — OCR, перевод,
-  spell-assets на устройстве.
-- `tools/check-release.sh` — обязательный gate: unit tests, lint, debug APK,
+- JVM tests (`app/src/test`) cover the domain, OCR post-processing, receipt
+  parser, model locator/installer, JNI contracts and license assets.
+- Instrumented smoke tests (`app/src/androidTest`) cover OCR, translation and
+  spell assets on a device.
+- `tools/check-release.sh` is the mandatory gate: unit tests, lint, debug APK,
   permissions, assets, md5, 16 KB alignment, zipalign.
-- Desktop OCR reference и корпусные проверки — в полном репозитории
-  (`docs/testing/`, `tools/ocr-eval/`); в публикуемую папку `app/` не входят.
+- The desktop OCR reference and corpus checks are in the full repository
+  (`docs/testing/`, `tools/ocr-eval/`); they are not part of the published
+  `app/` directory.
 
-## Что ещё лежит в полном репозитории
+## What remains in the full repository
 
-В `app/` достаточно для сборки APK и пересборки нативных библиотек/model packs.
-Исследовательские материалы, OCR-бенчмарки, корпус фото, UI-макеты и
-дизайн-документы остаются в полном репозитории (`docs/`, `tools/ocr-*`,
-`spike/`). Для публикации только приложения они не нужны.
+`app/` is enough to build the APK and rebuild native libraries/model packs.
+Research material, OCR benchmarks, the photo corpus, UI mockups and design docs
+remain in the full repository (`docs/`, `tools/ocr-*`, `spike/`). They are not
+needed to publish the app only.

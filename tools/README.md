@@ -1,45 +1,47 @@
 # app/tools
 
-Скрипты, которые нужны для сборки, проверки и пересборки Nkarlens. Каталог
-входит в публикуемую папку `app/`, поэтому команды ниже работают и в полном
-репозитории (из `app/`), и в отдельном репозитории, где `app/` — корень.
+**English** | [Русский](README.ru.md)
+
+Scripts used to build, verify and rebuild Nkarlens. This directory is part of the
+published `app/` folder, so the commands below work both in the full repository
+(from `app/`) and in a standalone repository where `app/` is the root.
 
 ## `check-release.sh`
 
-Полный локальный и CI-gate. Запускать из корня `app/`:
+The full local and CI gate. Run it from the `app/` root:
 
 ```bash
 ./tools/check-release.sh
 ```
 
-Что делает:
+What it does:
 
-1. `:app:testDebugUnitTest` и `:app:lintDebug`.
-2. `:app:assembleDebug`.
-3. Проверяет, что в APK нет `INTERNET`/`ACCESS_NETWORK_STATE`.
-4. Проверяет `dev.nkarlens`, `minSdk 28`, `targetSdk 36`, `arm64-v8a`.
-5. Проверяет OCR/spell/license-ассеты, отсутствие лишних ассетов, ORT/JNI.
-6. Сверяет md5 `det.onnx`, `rec.onnx`, `calfa_dict.txt`.
-7. Проверяет 16 KB alignment нативных библиотек и `zipalign`.
-8. Печатает размер, md5 и sha256 APK.
+1. Runs `:app:testDebugUnitTest` and `:app:lintDebug`.
+2. Runs `:app:assembleDebug`.
+3. Checks that the APK has no `INTERNET`/`ACCESS_NETWORK_STATE`.
+4. Checks `dev.nkarlens`, `minSdk 28`, `targetSdk 36`, `arm64-v8a`.
+5. Checks OCR/spell/license assets, rejects extra assets, and checks ORT/JNI.
+6. Verifies md5 for `det.onnx`, `rec.onnx`, `calfa_dict.txt`.
+7. Checks 16 KB alignment of native libraries and `zipalign`.
+8. Prints APK size, md5 and sha256.
 
-Требования: JDK 17, Android SDK с `build-tools;36.0.0`, `unzip`, `readelf`,
+Requirements: JDK 17, Android SDK with `build-tools;36.0.0`, `unzip`, `readelf`,
 `md5sum`, `sha256sum`.
 
 ## `check-native-alignment.sh`
 
-Проверяет, что все `LOAD`-сегменты `lib/*/*.so` выровнены на `0x4000`:
+Checks that every `LOAD` segment of `lib/*/*.so` is aligned to `0x4000`:
 
 ```bash
 ./tools/check-native-alignment.sh app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Вызывается из `check-release.sh`; отдельно нужен для диагностики.
+It is called by `check-release.sh`; run it separately for diagnostics.
 
 ## `native/`
 
-Скрипты пересборки нативных библиотек. Подробная инструкция — в
-`../REBUILDING.md`. Кратко:
+Native library rebuild scripts. Full instructions are in
+[`../REBUILDING.md`](../REBUILDING.md). In short:
 
 ```bash
 ./tools/native/build-ctranslate2-android.sh
@@ -48,27 +50,27 @@ PROTOC=/path/to/protoc FLATC=/path/to/flatc \
 ./tools/native/build-nkarlens-translator.sh
 ```
 
-Третий скрипт копирует `libctranslate2.so`, `libsentencepiece.so`,
-`libnkarlens_translator.so` и `libc++_shared.so` в
-`app/src/main/jniLibs/arm64-v8a/`. Нормальная сборка APK использует уже
-закоммиченные `.so`; пересборка нужна только при смене CTranslate2,
-SentencePiece, NDK или JNI-кода.
+The third script copies `libctranslate2.so`, `libsentencepiece.so`,
+`libnkarlens_translator.so` and `libc++_shared.so` into
+`app/src/main/jniLibs/arm64-v8a/`. A normal APK build uses the already committed
+`.so` files; a rebuild is needed only when CTranslate2, SentencePiece, the NDK or
+JNI code changes.
 
 ## `models/make-model-pack.sh`
 
-Собирает ZIP-пак для импорта через SAF:
+Builds a ZIP pack for import through SAF:
 
 ```bash
 ./tools/models/make-model-pack.sh nkarlens-models.zip /path/to/hy-ru [/path/to/hy-en]
 ```
 
-Каталог должен называться `hy-ru` или `hy-en` и содержать `model.bin`,
+The directory must be named `hy-ru` or `hy-en` and contain `model.bin`,
 `config.json`, `shared_vocabulary.json`, `source.spm`, `target.spm`.
-Для NLLB дополнительно нужен `nllb_tags.txt`; `decode.txt` необязателен.
-Скрипт добавляет `manifest.sha256` с SHA-256 каждого файла.
+NLLB additionally needs `nllb_tags.txt`; `decode.txt` is optional. The script
+adds `manifest.sha256` with the SHA-256 of every file.
 
-## Совместимость с полным репозиторием
+## Compatibility with the full repository
 
-В полном репозитории в `tools/` остались тонкие обёртки на эти же скрипты,
-поэтому старые команды `./tools/check-release.sh`,
-`./tools/native/...` и `./tools/models/...` продолжают работать.
+The full repository keeps thin wrappers in `tools/`, so older commands
+`./tools/check-release.sh`, `./tools/native/...` and `./tools/models/...` keep
+working.

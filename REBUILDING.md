@@ -1,29 +1,31 @@
-# Пересборка Nkarlens
+# Rebuilding Nkarlens
 
-Обычная сборка APK не требует пересборки моделей: OCR-модели и нативные
-библиотеки уже лежат в репозитории. Этот документ — для случаев, когда нужно
-обновить CTranslate2/SentencePiece, пересобрать JNI, собрать новый model pack
-или воспроизвести OCR-ассеты.
+**English** | [Русский](REBUILDING.ru.md)
 
-Команды ниже выполняются из корня `app/` (в полном репозитории — из
-`<полный-репозиторий>/app`, в отдельном репозитории — из его корня).
+A normal APK build does not require rebuilding models: OCR models and native
+libraries are already in the repository. This document is for updating
+CTranslate2/SentencePiece, rebuilding the JNI library, creating a new model pack,
+or reproducing the OCR assets.
 
-## Что нужно
+Run the commands below from the `app/` root (in the full repository:
+`<full-repo>/app`; in a standalone repository: its root).
 
-- JDK 17;
-- Android SDK: `platforms;android-36`, `build-tools;36.0.0`;
-- Android NDK `27.0.12077973`;
-- CMake `3.31.6`;
-- Python 3.10+ и `pip` для конвертации моделей;
-- `git`, `unzip`, `readelf`, `keytool`, `base64`.
+## Requirements
 
-Пути к SDK/NDK/CMake можно переопределить переменными `ANDROID_HOME`, `NDK`,
+- JDK 17
+- Android SDK: `platforms;android-36`, `build-tools;36.0.0`
+- Android NDK `27.0.12077973`
+- CMake `3.31.6`
+- Python 3.10+ and `pip` for model conversion
+- `git`, `unzip`, `readelf`, `keytool`, `base64`
+
+SDK/NDK/CMake paths can be overridden with `ANDROID_HOME`, `NDK` and
 `CMAKE_BIN`.
 
-## 1. Нативные библиотеки
+## 1. Native libraries
 
-Скрипты лежат в `tools/native/`. Они собирают CTranslate2 и SentencePiece под
-`arm64-v8a`, Android API 28, `c++_shared`, с 16 KB page alignment.
+The scripts are in `tools/native/`. They build CTranslate2 and SentencePiece for
+`arm64-v8a`, Android API 28, `c++_shared`, with 16 KB page alignment.
 
 ### CTranslate2
 
@@ -31,32 +33,30 @@
 ./tools/native/build-ctranslate2-android.sh
 ```
 
-По умолчанию: CTranslate2 `v4.8.5`, рабочая папка
-`/tmp/opencode/ct2-android`, результат
-`/tmp/opencode/ct2-android/out/arm64-v8a/libctranslate2.so`.
-Переопределения: `WORK_DIR`, `CT2_VERSION`, `NDK`, `CMAKE_BIN`.
+Defaults: CTranslate2 `v4.8.5`, work directory `/tmp/opencode/ct2-android`,
+output `/tmp/opencode/ct2-android/out/arm64-v8a/libctranslate2.so`.
+Overrides: `WORK_DIR`, `CT2_VERSION`, `NDK`, `CMAKE_BIN`.
 
 ### SentencePiece
 
-Нужны host-бинарники `protoc` и `flatc`:
+Host `protoc` and `flatc` binaries are required:
 
 ```bash
 PROTOC=/path/to/protoc FLATC=/path/to/flatc \
   ./tools/native/build-sentencepiece-android.sh
 ```
 
-По умолчанию: SentencePiece `v0.2.3`, результат
+Defaults: SentencePiece `v0.2.3`, output
 `/tmp/opencode/ct2-android/out/arm64-v8a/libsentencepiece.so`.
-Переопределения: `WORK_DIR`, `SPM_VERSION`, `NDK`, `CMAKE_BIN`, `PROTOC`,
-`FLATC`.
+Overrides: `WORK_DIR`, `SPM_VERSION`, `NDK`, `CMAKE_BIN`, `PROTOC`, `FLATC`.
 
-### JNI-обёртка
+### JNI wrapper
 
 ```bash
 ./tools/native/build-nkarlens-translator.sh
 ```
 
-Скрипт собирает `app/src/main/cpp` и копирует в
+The script builds `app/src/main/cpp` and copies the following into
 `app/src/main/jniLibs/arm64-v8a/`:
 
 ```text
@@ -66,21 +66,21 @@ libnkarlens_translator.so
 libc++_shared.so
 ```
 
-Затем библиотеки strip-ятся и проверяются через `llvm-readelf`. Если менялись
-исходники JNI, CTranslate2, SentencePiece или NDK — пересоберите все три шага
-по порядку и проверьте APK:
+The libraries are then stripped and checked with `llvm-readelf`. If you changed
+JNI sources, CTranslate2, SentencePiece or the NDK, rebuild all three steps in
+order and verify the APK:
 
 ```bash
 ./tools/check-release.sh
 ```
 
-## 2. Перевод: model packs
+## 2. Translation model packs
 
-Переводчики не входят в APK. Это отдельные ZIP-паки, которые устанавливаются
-на телефоне через SAF. В репозитории лежат только скрипт сборки ZIP и
-описание формата; сами веса моделей не коммитятся.
+Translators are not part of the APK. They are separate ZIP packs installed on
+the phone through SAF. The repository contains only the ZIP builder and the
+format description; model weights are not committed.
 
-### Формат пака
+### Pack format
 
 ```text
 hy-ru/
@@ -89,8 +89,8 @@ hy-ru/
   shared_vocabulary.json
   source.spm
   target.spm
-  nllb_tags.txt        # только NLLB: hye_Armn, rus_Cyrl
-  decode.txt           # необязательно
+  nllb_tags.txt        # NLLB only: hye_Armn, rus_Cyrl
+  decode.txt           # optional
 hy-en/
   model.bin
   config.json
@@ -99,7 +99,8 @@ hy-en/
   target.spm
 ```
 
-`config.json` — это конфиг CTranslate2, а не Hugging Face. Для NLLB-пака:
+`config.json` is a CTranslate2 config, not a Hugging Face config. For an NLLB
+pack:
 
 ```json
 {
@@ -112,16 +113,16 @@ hy-en/
 }
 ```
 
-JNI сам добавляет `</s>` к source tokens и языковые теги NLLB.
+JNI adds `</s>` to the source tokens and the NLLB language tags itself.
 
 ### RU: NLLB-200 distilled 600M
 
-Источник: `facebook/nllb-200-distilled-600M` (CC BY-NC 4.0).
-Готовая INT8-конверсия, которая использовалась в приложении:
+Source: `facebook/nllb-200-distilled-600M` (CC BY-NC 4.0).
+The ready INT8 conversion used by the app:
 `luigi000/nllb-200-distilled-600M-ct2-int8`.
 
-Вариант A — взять готовый CT2-пак `luigi000/...` и разложить файлы в `hy-ru/`.
-Вариант B — сконвертировать самому:
+Option A — use the ready CT2 pack from `luigi000/...` and lay out the files in
+`hy-ru/`. Option B — convert it yourself:
 
 ```bash
 pip install ctranslate2 transformers sentencepiece
@@ -131,24 +132,24 @@ ct2-transformers-converter \
   --quantization int8
 ```
 
-Конвертер не всегда копирует tokenizer-файлы. В `hy-ru/` должны лежать
-`source.spm`, `target.spm`, `shared_vocabulary.json`. У NLLB один
-SentencePiece-файл `sentencepiece.bpe.model` (flores200); скопируйте его
-дважды — как `source.spm` и `target.spm`. `shared_vocabulary.json` даёт
-конвертер. В готовом паке `luigi000/...` уже есть
-`sentencepiece.bpe.model`; переименуйте/скопируйте его в оба имени.
-Проверенный файл: 4 852 054 байта, md5
-`05c551ae7955b3980d5a9d044eb09d70` (он же лежит как `source.spm` и
+The converter does not always copy tokenizer files. `hy-ru/` must contain
+`source.spm`, `target.spm` and `shared_vocabulary.json`. NLLB has one
+SentencePiece file, `sentencepiece.bpe.model` (flores200); copy it twice as
+`source.spm` and `target.spm`. `shared_vocabulary.json` is produced by the
+converter. The ready `luigi000/...` pack already contains
+`sentencepiece.bpe.model`; rename/copy it to both names.
+Verified file: 4,852,054 bytes, md5
+`05c551ae7955b3980d5a9d044eb09d70` (also stored as `source.spm` and
 `target.spm`).
 
-Добавьте `hy-ru/nllb_tags.txt`:
+Add `hy-ru/nllb_tags.txt`:
 
 ```text
 hye_Armn
 rus_Cyrl
 ```
 
-Рекомендуемый `hy-ru/decode.txt`:
+Recommended `hy-ru/decode.txt`:
 
 ```text
 beam_size=4
@@ -158,14 +159,14 @@ max_decoding_length=256
 max_source_tokens=400
 ```
 
-Проверенные параметры `model.bin`: 622 596 105 байт, md5
-`b0379febb651d0ee947d0e5a97702ab3`. Пак ~647 МБ. Лицензия весов —
-CC BY-NC 4.0: коммерческое использование требует отдельного разрешения.
+Verified `model.bin`: 622,596,105 bytes, md5
+`b0379febb651d0ee947d0e5a97702ab3`. Pack size is ~647 MB. Model weights are
+CC BY-NC 4.0: commercial use requires a separate permission.
 
 ### EN: Tatoeba `hye-eng-bt`
 
-Источник: `Neurora/opus-tatoeba-hye-eng-bt` (Tatoeba-Challenge, Apache 2.0),
-~105M параметров, Marian/OPUS-формат.
+Source: `Neurora/opus-tatoeba-hye-eng-bt` (Tatoeba-Challenge, Apache 2.0),
+~105M parameters, Marian/OPUS format.
 
 ```bash
 ct2-transformers-converter \
@@ -174,14 +175,14 @@ ct2-transformers-converter \
   --quantization int8
 ```
 
-Скопируйте `source.spm` и `target.spm` из исходной модели. `nllb_tags.txt`
-для EN не нужен: приложение определяет NLLB по наличию этого файла и
-использует Marian-режим для `hy-en`. `config.json` должен иметь
-`add_source_eos: false`; JNI добавляет `</s>` сам.
+Copy `source.spm` and `target.spm` from the source model. `nllb_tags.txt` is not
+needed for EN: the app detects NLLB by the presence of this file and uses Marian
+mode for `hy-en`. `config.json` must have `add_source_eos: false`; JNI adds
+`</s>` itself.
 
-Проверенный `hy-en/model.bin`: 76 187 345 байт.
+Verified `hy-en/model.bin`: 76,187,345 bytes.
 
-### Сборка ZIP
+### Building the ZIP
 
 ```bash
 ./tools/models/make-model-pack.sh \
@@ -189,65 +190,66 @@ ct2-transformers-converter \
   /path/to/hy-ru /path/to/hy-en
 ```
 
-Скрипт проверяет обязательные файлы, складывает каталоги в ZIP и пишет
-`manifest.sha256` с SHA-256 каждого файла. Имя каталога должно быть ровно
-`hy-ru` или `hy-en`.
+The script checks required files, puts the directories into a ZIP and writes
+`manifest.sha256` with the SHA-256 of every file. Directory names must be exactly
+`hy-ru` or `hy-en`.
 
-## 3. OCR-ассеты
+## 3. OCR assets
 
-OCR-модели — фиксированные ассеты APK, а не model pack. Обычная сборка их не
-пересоздаёт. Проверенные файлы:
+OCR models are fixed APK assets, not a model pack. A normal build does not
+regenerate them. Verified files:
 
-| Файл | Источник | Лицензия | Размер | md5 |
+| File | Source | License | Size | md5 |
 |---|---|---|---|---|
-| `assets/ocr/det.onnx` | `PaddlePaddle/PP-OCRv5_mobile_det_onnx` | Apache 2.0 | 4 826 518 | `198253963920c4aecfb7a491095963ca` |
-| `assets/ocr/rec.onnx` | `calfa-co/hye-paddle` v1.0.0, Calfa tiny | CC BY-NC 4.0 | 2 354 562 | `bdd1a186ed2523adeab95b5e44832ef2` |
-| `assets/ocr/calfa_dict.txt` | словарь из `inference.yml` Calfa | CC BY-NC 4.0 | 397 строк | `a1c3d57b86f96a3673da15f59eaed4be` |
+| `assets/ocr/det.onnx` | `PaddlePaddle/PP-OCRv5_mobile_det_onnx` | Apache 2.0 | 4,826,518 | `198253963920c4aecfb7a491095963ca` |
+| `assets/ocr/rec.onnx` | `calfa-co/hye-paddle` v1.0.0, Calfa tiny | CC BY-NC 4.0 | 2,354,562 | `bdd1a186ed2523adeab95b5e44832ef2` |
+| `assets/ocr/calfa_dict.txt` | dictionary from Calfa `inference.yml` | CC BY-NC 4.0 | 397 lines | `a1c3d57b86f96a3673da15f59eaed4be` |
 
-Для воспроизведения `rec.onnx` нужен Paddle-инференс Calfa tiny и
-`paddle2onnx` (opset 11–17; проверялся opset 16). Это исследовательская
-операция, а не обязательный шаг сборки. После замены файлов обязательно
-сверьте md5 и прогоните:
+Reproducing `rec.onnx` requires Paddle inference for Calfa tiny and
+`paddle2onnx` (opset 11–17; tested with opset 16). This is a research operation,
+not a required build step. After replacing files, verify md5 and run:
 
 ```bash
 ./tools/check-release.sh
 ```
 
-`det.onnx` можно взять готовым из Hugging Face
-`PaddlePaddle/PP-OCRv5_mobile_det_onnx`; `rec.onnx` и `calfa_dict.txt` —
-из релиза `calfa-co/hye-paddle` v1.0.0. Calfa tiny распространяется по
-CC BY-NC 4.0; модифицированные версии должны сохранять атрибуцию и
-некоммерческий характер.
+`det.onnx` can be taken ready-made from Hugging Face
+`PaddlePaddle/PP-OCRv5_mobile_det_onnx`; `rec.onnx` and `calfa_dict.txt` are
+from the `calfa-co/hye-paddle` v1.0.0 release. Calfa tiny is distributed under
+CC BY-NC 4.0; modified versions must preserve attribution and the
+non-commercial character.
 
-Полный протокол конверсии Calfa/PP-OCRv5, скрипты сравнения и
-desktop-reference лежат в полном репозитории:
+The full Calfa/PP-OCRv5 conversion protocol, comparison scripts and desktop
+reference live in the full repository:
 `docs/research/2026-11-20-paddle-ocr-engine-design.md`,
-`docs/superpowers/specs/2026-11-20-paddle-ocr-engine-design.md` и
-`tools/ocr-eval/`. В отдельный репозиторий приложения они не входят, потому
-что не нужны для обычной сборки.
+`docs/superpowers/specs/2026-11-20-paddle-ocr-engine-design.md` and
+`tools/ocr-eval/`. They are not included in a standalone app repository because
+they are not needed for a normal build.
 
-## 4. Spell-ассеты
+## 4. Spell assets
 
-`assets/spell/` — не нейросеть, а словари и бинарные формы HySpell. Они
-закоммичены; для обычной сборки пересборка не нужна. Источники и лицензии:
+`assets/spell/` is not a neural model; it contains dictionaries and binary
+HySpell forms. They are committed, so a normal build does not need to rebuild
+them. Sources and licenses:
 
 - Tetrak wordlist — CC BY-SA 4.0 (`freq.tsv.gz`);
 - HySpell forms — MIT (`forms.bin`, `forms.bloom`, `protected_*.bin`);
-- ArmTDP-NER списки — Apache 2.0 (`protected_names.bin`, `protected_brands.bin`).
+- ArmTDP-NER lists — Apache 2.0 (`protected_names.bin`,
+  `protected_brands.bin`).
 
-Скрипты генерации и проверки лежат в полном репозитории в
-`tools/spell-assets/`; в публикуемую папку `app/` они не входят, потому что
-готовые ассеты уже лежат в `assets/spell/`.
+Generation and verification scripts live in the full repository under
+`tools/spell-assets/`; they are not included in the published `app/` directory
+because the ready assets are already in `assets/spell/`.
 
-## 5. Проверка после пересборки
+## 5. Post-rebuild verification
 
 ```bash
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ./tools/check-release.sh
 ```
 
-`check-release.sh` проверит APK, лицензионные ассеты, md5 OCR-моделей,
-16 KB alignment и zipalign. Подписанный release собирается отдельно:
+`check-release.sh` verifies the APK, license assets, OCR model md5, 16 KB
+alignment and zipalign. A signed release is built separately:
 
 ```bash
 NKARLENS_RELEASE_STORE_FILE=... \
@@ -257,4 +259,5 @@ NKARLENS_RELEASE_KEY_PASSWORD=... \
 ./gradlew :app:assembleRelease
 ```
 
-Ключи и пароли не коммитятся; см. раздел «Подписанный release» в `README.md`.
+Keys and passwords are never committed; see the “Signed release” section in
+[`README.md`](README.md).
