@@ -2,12 +2,17 @@ name: Release
 
 # Standalone workflow for publishing the contents of app/ as the repository
 # root. The monorepo uses the copy in the repository-level .github/workflows.
+# Runs automatically when a tag is pushed (for example: git push origin 1.4.5)
+# and can also be started manually via Actions -> Release -> Run workflow.
 
 on:
+  push:
+    tags:
+      - '*'
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   signed-release:
@@ -17,10 +22,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -31,7 +36,7 @@ jobs:
           packages: "platforms;android-36 build-tools;36.0.0"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
 
       - name: Check signing secrets
         env:
@@ -85,14 +90,57 @@ jobs:
           )"
           test -n "$APKSIGNER" || { echo "apksigner not found" >&2; exit 1; }
           "$APKSIGNER" verify --verbose --print-certs "$APK"
-          sha256sum "$APK" > "$APK.sha256"
 
-      - name: Upload signed APK
-        uses: actions/upload-artifact@v4
+      - name: Prepare versioned release files
+        id: package
+        run: |
+          set -euo pipefail
+          VERSION="$(
+            sed -nE 's/.*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' \
+              app/build.gradle.kts | head -n 1
+          )"
+          test -n "$VERSION" || {
+            echo "versionName not found in app/build.gradle.kts" >&2
+            exit 1
+          }
+          APK_NAME="nkarlens-${VERSION}.apk"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/${APK_NAME}"
+          (cd dist && sha256sum "${APK_NAME}" > "${APK_NAME}.sha256")
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v6
         with:
-          name: nkarlens-release-apk
-          path: |
-            app/build/outputs/apk/release/app-release.apk
-            app/build/outputs/apk/release/app-release.apk.sha256
+          name: nkarlens-release-${{ steps.package.outputs.version }}
+          path: dist/*
           if-no-files-found: error
           retention-days: 14
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          Nkarlens ${VERSION} — offline Armenian OCR and translation into Russian and English.
+
+          - Signed APK: nkarlens-${VERSION}.apk
+          - SHA-256: nkarlens-${VERSION}.apk.sha256
+          - Separate model packs (hy-ru / hy-en) may be attached to this release.
+
+          Source code is published without an open-source license; all rights reserved.
+          Third-party components: see THIRD_PARTY_NOTICES.md. The Russian NLLB-200 model pack
+          is CC BY-NC 4.0; the English Tatoeba hye-eng-bt pack is Apache 2.0.
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --verify-tag \
+              --title "Nkarlens ${VERSION}" \
+              --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
