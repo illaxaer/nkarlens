@@ -174,4 +174,14 @@
     <string name="diagnostics_translator">Перевод: %1$s</string>
     <string name="diagnostics_ocr_default">Paddle (PP-OCRv5 + Calfa tiny)</string>
     <string name="diagnostics_not_loaded">ещё не загружен</string>
+    <string name="align_photo">Выровнять</string>
+    <string name="align_title">Выравнивание фото</string>
+    <string name="align_hint">Перетащите четыре угла по краям текста. Щипок — масштаб, перетаскивание пустого места — сдвиг.</string>
+    <string name="align_invalid">Углы пересекаются или площадь слишком мала. Поправьте их, чтобы продолжить.</string>
+    <string name="align_apply">Применить</string>
+    <string name="align_reset">Сбросить выравнивание</string>
+    <string name="align_suggesting">Ищу края текста…</string>
+    <string name="align_suggested">Предложенная область текста — поправьте при необходимости.</string>
+    <string name="align_auto_hint">Область найдена автоматически — потяните углы, чтобы поправить. Щипок — масштаб.</string>
+    <string name="align_reset_short">Сбросить</string>
 </resources>

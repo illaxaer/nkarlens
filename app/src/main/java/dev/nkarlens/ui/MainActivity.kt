@@ -86,7 +86,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var ttsController: TtsController
     private var speakingBlockId: Int? = null
     private lateinit var editBackCallback: OnBackPressedCallback
+    private lateinit var alignBackCallback: OnBackPressedCallback
     private lateinit var lensBackCallback: OnBackPressedCallback
+    private var wasAlignActive = false
     private var cameraPermissionRequested = false
 
     @Volatile
@@ -171,6 +173,11 @@ class MainActivity : AppCompatActivity() {
         }
         onBackPressedDispatcher.addCallback(this, editBackCallback)
 
+        alignBackCallback = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() { viewModel.cancelAlignment() }
+        }
+        onBackPressedDispatcher.addCallback(this, alignBackCallback)
+
         lensBackCallback = object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() { exitLens() }
         }
@@ -212,6 +219,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.editFrames.setOnClickListener { viewModel.setEditMode(true) }
+        binding.alignPhoto.setOnClickListener { viewModel.setAlignmentMode(true) }
+        binding.resetAlign.setOnClickListener { viewModel.resetAlignment() }
+        binding.alignApply.setOnClickListener { viewModel.applyAlignment() }
+        binding.alignCancel.setOnClickListener { viewModel.cancelAlignment() }
+        binding.alignReset.setOnClickListener { viewModel.resetAlignment() }
+        binding.alignView.onCornerMoved = { index, x, y ->
+            viewModel.updateAlignmentCorner(index, x, y)
+        }
 
         binding.takePhoto.setOnClickListener { openCamera() }
         binding.pickGallery.setOnClickListener { pickGallery.launch("image/*") }
@@ -960,8 +975,15 @@ class MainActivity : AppCompatActivity() {
         binding.statusDot.visibility = if (statusRow.done) View.VISIBLE else View.GONE
         binding.progress.visibility = if (state.busy) View.VISIBLE else View.GONE
         binding.statusRetry.visibility = if (statusRow.retryVisible) View.VISIBLE else View.GONE
+        binding.alignPhoto.isEnabled =
+            state.image != null && !state.lensActive && !state.editActive &&
+                !state.alignment.active && !state.busy
+        binding.resetAlign.visibility =
+            if (state.alignment.applied && !state.lensActive && !state.editActive &&
+                !state.alignment.active) View.VISIBLE else View.GONE
+        binding.resetAlign.isEnabled = !state.busy
         binding.editFrames.isEnabled =
-            state.blocks.isNotEmpty() && !state.lensActive &&
+            state.blocks.isNotEmpty() && !state.lensActive && !state.alignment.active &&
                 (!state.busy || state.translatingIds.isNotEmpty())
         binding.takePhoto.isEnabled = !state.busy
         binding.pickGallery.isEnabled = !state.busy
@@ -1008,7 +1030,27 @@ class MainActivity : AppCompatActivity() {
         )
         renderAppBar(state)
 
+        val alignment = state.alignment
+        if (alignment.active) {
+            if (!wasAlignActive) {
+                binding.alignView.resetView()
+                wasAlignActive = true
+            }
+            binding.alignView.setContent(viewModel.alignmentBitmap(), alignment.quad)
+        } else {
+            wasAlignActive = false
+        }
+        binding.alignApply.isEnabled = alignment.active && alignment.valid && !alignment.busy
+        binding.alignReset.visibility =
+            if (alignment.active && alignment.applied) View.VISIBLE else View.GONE
+        binding.alignHint.text = when {
+            !alignment.valid -> getString(R.string.align_invalid)
+            alignment.suggesting -> getString(R.string.align_suggesting)
+            alignment.autoSuggested -> getString(R.string.align_auto_hint)
+            else -> getString(R.string.align_hint)
+        }
         editBackCallback.isEnabled = state.editActive
+        alignBackCallback.isEnabled = alignment.active
         syncViewVisibility()
     }
 
@@ -1587,7 +1629,8 @@ class MainActivity : AppCompatActivity() {
         val state = viewModel.state.value
         val lensActive = state?.lensActive == true
         val editActive = state?.editActive == true
-        lensBackCallback.isEnabled = lensActive && !editActive
+        val alignActive = state?.alignment?.active == true
+        lensBackCallback.isEnabled = lensActive && !editActive && !alignActive
 
         // Lens runs on a dark status bar with light icons; Full/edit on white
         // with dark icons (the theme default).
@@ -1598,23 +1641,33 @@ class MainActivity : AppCompatActivity() {
         WindowInsetsControllerCompat(window, binding.root).isAppearanceLightStatusBars = !lensActive
 
         when {
+            alignActive -> {
+                binding.listRoot.visibility = View.GONE
+                binding.lensContainer.visibility = View.GONE
+                binding.editContainer.visibility = View.GONE
+                binding.alignContainer.visibility = View.VISIBLE
+                binding.appBar.visibility = View.GONE
+            }
             editActive -> {
                 // v1.4 edit mode: the fullscreen frame editor owns the window,
                 // so the shared app bar is hidden too.
                 binding.listRoot.visibility = View.GONE
                 binding.lensContainer.visibility = View.GONE
+                binding.alignContainer.visibility = View.GONE
                 binding.editContainer.visibility = View.VISIBLE
                 binding.appBar.visibility = View.GONE
             }
             lensActive -> {
                 binding.listRoot.visibility = View.GONE
                 binding.lensContainer.visibility = View.VISIBLE
+                binding.alignContainer.visibility = View.GONE
                 binding.editContainer.visibility = View.GONE
                 binding.appBar.visibility = View.VISIBLE
             }
             else -> {
                 binding.listRoot.visibility = View.VISIBLE
                 binding.lensContainer.visibility = View.GONE
+                binding.alignContainer.visibility = View.GONE
                 binding.editContainer.visibility = View.GONE
                 binding.appBar.visibility = View.VISIBLE
             }

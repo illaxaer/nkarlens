@@ -11,6 +11,7 @@ import dev.nkarlens.common.CloseableGate
 import dev.nkarlens.ocr.BoundingBox
 import dev.nkarlens.ocr.BlockSegmenter
 import dev.nkarlens.ocr.CropRotator
+import dev.nkarlens.ocr.DetectedLayout
 import dev.nkarlens.ocr.OcrConfig
 import dev.nkarlens.ocr.OcrEngine
 import dev.nkarlens.ocr.OcrLine
@@ -183,6 +184,9 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
     override fun detectBoxes(bitmap: Bitmap, config: OcrConfig): List<BoundingBox> =
         gate.enter { synchronized(lock) { detectBoxesLocked(bitmap, config) } }
 
+    override fun detectLayout(bitmap: Bitmap, config: OcrConfig): DetectedLayout =
+        gate.enter { synchronized(lock) { detectLayoutLocked(bitmap, config) } }
+
     private fun detectBoxesLocked(bitmap: Bitmap, config: OcrConfig): List<BoundingBox> {
         ensureSessions()
         val w = bitmap.width
@@ -192,16 +196,19 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
         return detectBoxesInternal(pixels, w, h, config)
     }
 
-    /**
-     * Shared det-only path: DetPreprocess → ORT det run → DetPostprocess.process →
-     * raw det boxes in the original bitmap's pixel coordinates.
-     */
-    private fun detectBoxesInternal(
-        pixels: IntArray,
-        w: Int,
-        h: Int,
-        config: OcrConfig,
-    ): List<BoundingBox> {
+    private fun detectLayoutLocked(bitmap: Bitmap, config: OcrConfig): DetectedLayout {
+        ensureSessions()
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = IntArray(w * h)
+        if (w > 0 && h > 0) bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        val run = runDet(pixels, w, h, config)
+        return DetPostprocess.processLayout(run.probMap, run.mapWidth, run.mapHeight, w, h)
+    }
+
+    private class DetRun(val probMap: FloatArray, val mapWidth: Int, val mapHeight: Int)
+
+    private fun runDet(pixels: IntArray, w: Int, h: Int, config: OcrConfig): DetRun {
         val detInput = DetPreprocess.preprocess(pixels, w.coerceAtLeast(1), h.coerceAtLeast(1), config.detLongSide)
         val e = env!!
         val detTensor = OnnxTensor.createTensor(
@@ -237,7 +244,21 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
         } finally {
             detTensor.close()
         }
-        return DetPostprocess.process(probMap, detInput.width, detInput.height, w, h)
+        return DetRun(probMap, detInput.width, detInput.height)
+    }
+
+    /**
+     * Shared det-only path: DetPreprocess → ORT det run → DetPostprocess.process →
+     * raw det boxes in the original bitmap's pixel coordinates.
+     */
+    private fun detectBoxesInternal(
+        pixels: IntArray,
+        w: Int,
+        h: Int,
+        config: OcrConfig,
+    ): List<BoundingBox> {
+        val run = runDet(pixels, w, h, config)
+        return DetPostprocess.process(run.probMap, run.mapWidth, run.mapHeight, w, h)
     }
 
     override fun probeConfidence(bitmap: Bitmap, box: BoundingBox, rotationDegrees: Int): Float =

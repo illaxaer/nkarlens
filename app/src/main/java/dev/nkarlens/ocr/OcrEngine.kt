@@ -32,6 +32,14 @@ interface OcrEngine : Closeable {
     fun detectBoxes(bitmap: Bitmap, config: OcrConfig): List<BoundingBox> = emptyList()
 
     /**
+     * Detection pass returning both boxes and text-component geometry for
+     * automatic perspective suggestion. Engines without component data fall
+     * back to boxes only.
+     */
+    fun detectLayout(bitmap: Bitmap, config: OcrConfig): DetectedLayout =
+        DetectedLayout(boxes = detectBoxes(bitmap, config), components = emptyList())
+
+    /**
      * Returns the mean recognition confidence for [box] at [rotationDegrees],
      * on the CtcDecoder scale 0..100 (NOT 0..1).
      */

@@ -12,12 +12,14 @@ import androidx.lifecycle.viewModelScope
 import dev.nkarlens.R
 import dev.nkarlens.common.AppLog
 import dev.nkarlens.common.BlockLogFormatter
+import dev.nkarlens.domain.AlignmentState
 import dev.nkarlens.domain.BlockChange
 import dev.nkarlens.domain.BlockInput
 import dev.nkarlens.domain.BlockStrategy
 import dev.nkarlens.domain.BlockTextFilter
 import dev.nkarlens.domain.ArmenianTextFilter
 import dev.nkarlens.domain.NestedBlockFilter
+import dev.nkarlens.domain.PerspectiveAlignment
 import dev.nkarlens.domain.EditEvent
 import dev.nkarlens.domain.EditPlan
 import dev.nkarlens.domain.FrameEditSession
@@ -39,6 +41,8 @@ import dev.nkarlens.lens.LensTapController
 import dev.nkarlens.lens.TapOutcome
 import dev.nkarlens.lens.shouldTranslateLens
 import dev.nkarlens.ocr.BoundingBox
+import dev.nkarlens.ocr.DetectedLayout
+import dev.nkarlens.ocr.TextComponent
 import dev.nkarlens.ocr.OcrLine
 import dev.nkarlens.ocr.OcrProgress
 import dev.nkarlens.ocr.OcrResult
@@ -47,6 +51,9 @@ import dev.nkarlens.ocr.OcrEngine
 import dev.nkarlens.ocr.paddle.PaddleOcrEngine
 import dev.nkarlens.ocr.rotation.RotationGate
 import dev.nkarlens.ocr.rotation.RotationProber
+import dev.nkarlens.perspective.AutoQuadDetector
+import dev.nkarlens.perspective.PerspectiveWarper
+import dev.nkarlens.perspective.Pt
 import dev.nkarlens.spell.AssetWordOracle
 import dev.nkarlens.spell.NormalizerPreferences
 import dev.nkarlens.spell.SafeNormalizer
@@ -127,7 +134,14 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     @Volatile private var availableTargets: Set<String> = emptySet()
-    private var sourceBitmap: RefCountedLease<Bitmap>? = null
+    private var baseBitmap: RefCountedLease<Bitmap>? = null
+    private var alignedBitmap: RefCountedLease<Bitmap>? = null
+    private var baseRotationAngle = 0
+    private var baseDetBoxes: List<BoundingBox> = emptyList()
+    private var baseComponents: List<TextComponent> = emptyList()
+    private var appliedQuad: List<Pt>? = null
+    private var alignmentRevision = 0L
+    private var alignmentSuggestionJob: Job? = null
 @Volatile
     private var ocrResult: OcrResult? = null
     @Volatile
@@ -215,6 +229,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         blockDirty.clear()
         ocrResult = null
         currentReceiptContext = false
+        alignmentSuggestionJob?.cancel()
+        alignmentSuggestionJob = null
+        appliedQuad = null
+        update { copy(alignment = AlignmentState()) }
         jobs.launchAnalysis {
             update {
                 copy(
@@ -251,18 +269,21 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 // `loaded` (and any intermediate `rotated`) before rethrowing.
                 var bitmapForDisplay = loaded
                 var rotationAngle = 0
-                var gateDetBoxes: List<dev.nkarlens.ocr.BoundingBox>? = null
+                var gateDetBoxes: List<BoundingBox>? = null
+                var gateComponents: List<TextComponent> = emptyList()
                 try {
                 if (ROTATION_GATE_ENABLED) {
                     val engineForGate = ensureOcrEngine()
                     if (engineForGate != null) {
                         val config = OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE)
                         val gateDetStart = SystemClock.elapsedRealtime()
-                        val detBoxes = withContext(Dispatchers.Default) {
-                            engineForGate.detectBoxes(loaded, config)
+                        val layout = withContext(Dispatchers.Default) {
+                            engineForGate.detectLayout(loaded, config)
                         }
+                        val detBoxes = layout.boxes
                         val gateDetMs = SystemClock.elapsedRealtime() - gateDetStart
                         gateDetBoxes = detBoxes
+                        gateComponents = layout.components
                         var probeCount = 0
                         var probeMs = 0L
                         val prober = object : RotationProber {
@@ -306,27 +327,38 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                             if (rotated !== loaded) {
                                 loaded.recycle()
                             }
-                            // Rotated bitmap needs fresh detection; discard the old boxes.
-                            gateDetBoxes = null
+                            // Rotated bitmap needs fresh detection + components for auto alignment;
+                            // reuse these precomputed boxes in recognize() to keep one det pass.
+                            val rotatedLayout = withContext(Dispatchers.Default) {
+                                engineForGate.detectLayout(rotated, config)
+                            }
+                            gateDetBoxes = rotatedLayout.boxes
+                            gateComponents = rotatedLayout.components
                         }
                     }
                 } else {
                     AppLog.i("OcrPerf", "gate=no (disabled)")
                 }
                 } catch (e: CancellationException) {
-                    // F6: recycle loaded (if not already recycled by the rotate path) before rethrow.
+                    if (bitmapForDisplay !== loaded && !bitmapForDisplay.isRecycled) bitmapForDisplay.recycle()
                     if (!loaded.isRecycled) loaded.recycle()
                     throw e
                 } catch (e: Exception) {
+                    if (bitmapForDisplay !== loaded && !bitmapForDisplay.isRecycled) bitmapForDisplay.recycle()
                     if (!loaded.isRecycled) loaded.recycle()
                     throw e
                 }
 
-                val previous = sourceBitmap
+                val previousBase = baseBitmap
+                val previousAligned = alignedBitmap
                 val current = RefCountedLease(bitmapForDisplay) {
                     if (!it.isRecycled) it.recycle()
                 }
-                sourceBitmap = current
+                baseBitmap = current
+                alignedBitmap = null
+                baseRotationAngle = rotationAngle
+                baseDetBoxes = gateDetBoxes ?: emptyList()
+                baseComponents = gateComponents
                 update {
                     copy(
                         image = bitmapForDisplay,
@@ -336,12 +368,46 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         ocrLines = emptyList(),
                         translatingIds = emptySet(),
                         rotationDegrees = rotationAngle,
+                        alignment = AlignmentState(),
                     )
                 }
-                previous?.retire()
+                previousAligned?.retire()
+                previousBase?.retire()
 
-                update { copy(status = StatusText(R.string.status_ocr)) }
-                val bitmapForOcr = current.acquire() ?: return@launchAnalysis
+                recognizeAndTranslate(bitmapForDisplay, rotationAngle, gateDetBoxes)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: OutOfMemoryError) {
+                update {
+                    copy(
+                        busy = false,
+                        error = app.getString(R.string.error_image_too_large),
+                    )
+                }
+                return@launchAnalysis
+            } catch (e: Exception) {
+                val target = _state.value?.language ?: Language.RU
+                update {
+                    copy(
+                        busy = false,
+                        status = StatusText(R.string.error_load),
+                        error = e.message,
+                        translationAvailable = isTranslationAvailable(target),
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun recognizeAndTranslate(
+        bitmapForDisplay: Bitmap,
+        rotationAngle: Int,
+        precomputedBoxes: List<BoundingBox>?,
+    ) {
+        try {
+        update { copy(busy = true, status = StatusText(R.string.status_ocr), error = null) }
+        val current = activeBitmapLease() ?: return
+        val bitmapForOcr = current.acquire() ?: return
                 val result = try {
                     val engine = ensureOcrEngine()
                     if (engine == null) {
@@ -352,10 +418,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                                 error = app.getString(R.string.error_ocr_missing),
                             )
                         }
-                        return@launchAnalysis
+                        return
                     }
                     withContext(Dispatchers.Default) {
-                        val precomputed = gateDetBoxes
+                        val precomputed = precomputedBoxes
                         if (precomputed != null && precomputed.isNotEmpty()) {
                             // angle==0 path: reuse the det boxes from the gate (no double detection).
                             // F8: guard against an empty precomputed list — fall through to fresh
@@ -401,7 +467,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         "photo done ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
                             "blocks=${result.blocks.size}",
                     )
-                    return@launchAnalysis
+                    return
                 }
 
                 // Device round 4 (2026-11-25): per-block evidence for the
@@ -577,6 +643,166 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         }
                     }
                 }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: OutOfMemoryError) {
+            update {
+                copy(
+                    busy = false,
+                    error = app.getString(R.string.error_image_too_large),
+                )
+            }
+        } catch (e: Exception) {
+            val target = _state.value?.language ?: Language.RU
+            update {
+                copy(
+                    busy = false,
+                    status = StatusText(R.string.error_load),
+                    error = e.message,
+                    translationAvailable = isTranslationAvailable(target),
+                )
+            }
+        }
+    }
+
+    private fun activeBitmapLease(): RefCountedLease<Bitmap>? = alignedBitmap ?: baseBitmap
+
+    /** Bitmap shown in the alignment editor: always the unrectified oriented original. */
+    fun alignmentBitmap(): Bitmap? = baseBitmap?.peek()
+
+    fun setAlignmentMode(active: Boolean) {
+        if (!active) {
+            cancelAlignment()
+            return
+        }
+        val current = _state.value ?: return
+        if (current.alignment.active) return
+        if (current.editActive || current.lensActive || current.busy) return
+        val bitmap = baseBitmap?.peek() ?: return
+        alignmentSuggestionJob?.cancel()
+        alignmentSuggestionJob = null
+        val storedQuad = appliedQuad
+        val started = PerspectiveAlignment.start(
+            applied = current.alignment.applied && storedQuad != null && storedQuad.size == 4,
+            appliedQuad = storedQuad,
+            imageW = bitmap.width,
+            imageH = bitmap.height,
+        )
+        alignmentRevision++
+        val rev = alignmentRevision
+        val withSuggestion = started.copy(suggesting = !started.applied)
+        update { copy(alignment = withSuggestion) }
+        if (started.applied) return
+        // Automatic suggestion runs off the main thread from the cached det components.
+        val handle = baseBitmap ?: return
+        val components = baseComponents
+        alignmentSuggestionJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.Default) {
+                try {
+                    val snapshot = handle.acquire() ?: return@withContext null
+                    try {
+                        val grad = if (components.isNotEmpty()) {
+                            PerspectiveWarper.buildGradientMap(snapshot)
+                        } else null
+                        AutoQuadDetector.detect(components, snapshot.width, snapshot.height, grad).quad
+                    } finally {
+                        handle.release()
+                    }
+                } catch (e: Exception) {
+                    null
+                } catch (e: OutOfMemoryError) {
+                    null
+                }
+            }
+            val latest = _state.value ?: return@launch
+            if (alignmentRevision == rev && latest.alignment.active) {
+                val bmp = baseBitmap?.peek()
+                if (bmp != null) {
+                    val updated = PerspectiveAlignment.withSuggestion(
+                        latest.alignment, result, bmp.width, bmp.height,
+                    )
+                    if (updated != latest.alignment) update { copy(alignment = updated) }
+                }
+            }
+        }
+    }
+
+    fun updateAlignmentCorner(index: Int, x: Double, y: Double) {
+        val current = _state.value ?: return
+        val bitmap = baseBitmap?.peek() ?: return
+        if (!current.alignment.active) return
+        alignmentRevision++
+        alignmentSuggestionJob?.cancel()
+        alignmentSuggestionJob = null
+        val updated = PerspectiveAlignment.moveCorner(
+            current.alignment, index, x, y, bitmap.width, bitmap.height,
+        )
+        if (updated != current.alignment) update { copy(alignment = updated) }
+    }
+
+    fun cancelAlignment() {
+        alignmentSuggestionJob?.cancel()
+        alignmentSuggestionJob = null
+        alignmentRevision++
+        update { copy(alignment = _state.value?.alignment?.copy(active = false, suggesting = false, busy = false) ?: AlignmentState()) }
+    }
+
+    fun applyAlignment() {
+        val current = _state.value ?: return
+        val align = current.alignment
+        if (!align.active || !align.valid || align.quad.size != 4) return
+        if (current.busy || align.busy) return
+        alignmentSuggestionJob?.cancel()
+        alignmentSuggestionJob = null
+        alignmentRevision++
+        val handle = baseBitmap ?: return
+        val quad = align.quad
+        update {
+            copy(
+                busy = true,
+                status = StatusText(R.string.status_ocr),
+                error = null,
+                alignment = align.copy(active = false, suggesting = false, busy = true),
+            )
+        }
+        jobs.launchAnalysis {
+            try {
+                val source = handle.acquire() ?: return@launchAnalysis
+                val rectified = try {
+                    withContext(Dispatchers.Default) {
+                        PerspectiveWarper.rectify(source, quad)
+                    }
+                } finally {
+                    handle.release()
+                }
+                val rectLease = RefCountedLease(rectified) { if (!it.isRecycled) it.recycle() }
+                synchronized(blockInputs) { blockInputs.clear() }
+                blockMembership.clear()
+                blockForced.clear()
+                blockFrameRects.clear()
+                blockDirty.clear()
+                val oldAligned = alignedBitmap
+                alignedBitmap = rectLease
+                appliedQuad = quad
+                update {
+                    copy(
+                        image = rectified,
+                        blocks = emptyList(),
+                        ocrLines = emptyList(),
+                        lowConfidence = false,
+                        rotationDegrees = 0,
+                        translatingIds = emptySet(),
+                        translationAvailable = true,
+                        alignment = AlignmentState(
+                            active = false,
+                            applied = true,
+                            quad = quad,
+                            valid = true,
+                        ),
+                    )
+                }
+                oldAligned?.retire()
+                recognizeAndTranslate(rectified, 0, null)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: OutOfMemoryError) {
@@ -584,20 +810,57 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     copy(
                         busy = false,
                         error = app.getString(R.string.error_image_too_large),
+                        alignment = _state.value?.alignment?.copy(busy = false) ?: AlignmentState(),
                     )
                 }
-                return@launchAnalysis
             } catch (e: Exception) {
-                val target = _state.value?.language ?: Language.RU
                 update {
                     copy(
                         busy = false,
                         status = StatusText(R.string.error_load),
                         error = e.message,
-                        translationAvailable = isTranslationAvailable(target),
+                        alignment = _state.value?.alignment?.copy(busy = false) ?: AlignmentState(),
                     )
                 }
             }
+        }
+    }
+
+    fun resetAlignment() {
+        val current = _state.value ?: return
+        if (current.busy) return
+        val base = baseBitmap ?: return
+        val original = base.peek() ?: return
+        val oldAligned = alignedBitmap
+        alignedBitmap = null
+        appliedQuad = null
+        synchronized(blockInputs) { blockInputs.clear() }
+        blockMembership.clear()
+        blockForced.clear()
+        blockFrameRects.clear()
+        blockDirty.clear()
+        alignmentSuggestionJob?.cancel()
+        alignmentSuggestionJob = null
+        alignmentRevision++
+        update {
+            copy(
+                busy = true,
+                status = StatusText(R.string.status_ocr),
+                error = null,
+                image = original,
+                blocks = emptyList(),
+                ocrLines = emptyList(),
+                lowConfidence = false,
+                rotationDegrees = baseRotationAngle,
+                translatingIds = emptySet(),
+                translationAvailable = true,
+                alignment = AlignmentState(active = false, applied = false),
+            )
+        }
+        oldAligned?.retire()
+        val precomputed = baseDetBoxes
+        jobs.launchAnalysis {
+            recognizeAndTranslate(original, baseRotationAngle, precomputed)
         }
     }
 
@@ -704,7 +967,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
         val current = _state.value ?: return
         if (current.blocks.isEmpty()) return
-        val bitmap = sourceBitmap?.peek() ?: return
+        val bitmap = activeBitmapLease()?.peek() ?: return
         // Manual «Точнее» does not set busy; cancel it here too, otherwise the pass keeps
         // publishing partial translations while the user edits frames and the commit copies
         // that half-translated card as unchanged (final review 2026-11-26).
@@ -770,7 +1033,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         val session = _editState.value
         if (!session.active || session.busyFrameId != null) return
         val frame = session.frames.firstOrNull { it.id == frameId } ?: return
-        val handle = sourceBitmap ?: return
+        val handle = activeBitmapLease() ?: return
         val snapshot = handle.peek() ?: return
         val engine = ocrEngine ?: return
         // Review Focus 4: clamp the selector rect to the bitmap, min 1px.
@@ -2025,12 +2288,14 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     override fun onCleared() {
         val ocr = ocrEngine
         val currentTranslator = translator
-        val bitmapLease = sourceBitmap
+        val bitmapLease = baseBitmap
+        val alignedLease = alignedBitmap
         jobs.clear()
         ocrEngine = null
         translator = null
         blockTranslator = null
-        sourceBitmap = null
+        baseBitmap = null
+        alignedBitmap = null
         // viewModelScope is already cancelled by the time onCleared() runs
         // (ViewModelImpl.clear() closes the scope closeable first), so the cleanup
         // must run on a scope that outlives the ViewModel.
@@ -2038,6 +2303,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             jobs.joinAll()
             runCatching { ocr?.close() }
             runCatching { currentTranslator?.close() }
+            alignedLease?.retire()
             bitmapLease?.retire()
         }
         super.onCleared()

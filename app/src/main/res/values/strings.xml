@@ -174,4 +174,14 @@
     <string name="diagnostics_translator">Translation: %1$s</string>
     <string name="diagnostics_ocr_default">Paddle (PP-OCRv5 + Calfa tiny)</string>
     <string name="diagnostics_not_loaded">not loaded yet</string>
+    <string name="align_photo">Align photo</string>
+    <string name="align_title">Align photo</string>
+    <string name="align_hint">Drag the four corners to the text edges. Pinch to zoom, drag empty space to pan.</string>
+    <string name="align_invalid">The selected corners cross or have no area. Adjust them to continue.</string>
+    <string name="align_apply">Apply</string>
+    <string name="align_reset">Reset alignment</string>
+    <string name="align_suggesting">Finding text edges…</string>
+    <string name="align_suggested">Suggested text area — adjust if needed.</string>
+    <string name="align_auto_hint">Auto-detected area — drag corners to adjust. Pinch to zoom.</string>
+    <string name="align_reset_short">Reset</string>
 </resources>
