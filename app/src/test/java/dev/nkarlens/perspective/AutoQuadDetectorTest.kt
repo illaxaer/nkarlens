@@ -5,6 +5,7 @@ import dev.nkarlens.ocr.TextComponent
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.roundToInt
 
 class AutoQuadDetectorTest {
 
@@ -147,6 +148,48 @@ class AutoQuadDetectorTest {
         val res = AutoQuadDetector.detect(comps, w, h, map)
         assertNotNull(res.quad)
         assertTrue(QuadMath.isValidQuad(res.quad!!, w, h))
+    }
+
+
+    @Test fun edgeSnapClampsToImageWhenWorkGridScaleRoundsUp() {
+        val w = 1003
+        val h = 1200
+        val scale = 1000.0 / h
+        val workW = (w * scale).roundToInt() // 836, and 836 / scale > 1003
+        val workH = (h * scale).roundToInt()
+        assertTrue(workW / scale > w)
+        val lum = FloatArray(workW * workH) { idx ->
+            val x = idx % workW
+            val y = idx / workW
+            if (x in 40..834 && y in 60..940) 240f else 30f
+        }
+        val map = GradientMap.fromLuminance(lum, workW, workH, scale)
+        val comps = (0 until 6).map { i ->
+            val wy0 = 150.0 + i * 120.0
+            val pts = FloatArray(4 * 80 * 2)
+            var k = 0
+            for (row in 0..3) for (j in 0 until 80) {
+                val wx = 100.0 + (832.5 - 100.0) * j / 79.0
+                val wy = wy0 + row * 18.0
+                pts[k++] = (wx / scale).toFloat()
+                pts[k++] = (wy / scale).toFloat()
+            }
+            val l = (100.0 / scale).toInt()
+            val r = (832.5 / scale).toInt()
+            val t = (wy0 / scale).toInt()
+            TextComponent(
+                bbox = BoundingBox(l, t, r, ((wy0 + 54.0) / scale).toInt()),
+                points = pts,
+                area = 320,
+                meanProb = 0.95f,
+            )
+        }
+        val res = AutoQuadDetector.detect(comps, w, h, map)
+        val q = res.quad
+        assertNotNull(q)
+        assertTrue("expected snap: ${res.info}", res.info.snapped)
+        assertTrue(QuadMath.isValidQuad(q!!, w, h))
+        assertTrue(q.all { it.x <= w.toDouble() + 1e-6 && it.y <= h.toDouble() + 1e-6 })
     }
 
     @Test fun defaultQuadIsCenteredAndValid() {

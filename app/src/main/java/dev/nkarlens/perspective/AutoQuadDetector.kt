@@ -522,8 +522,15 @@ object AutoQuadDetector {
         if (q != null && gradientMap != null) {
             val snap = EdgeSnapper.snapQuad(q, sel, gradientMap)
             if (snap.changed && !snap.failed) {
-                q = snap.quad
-                snapped = true
+                // Work-grid rounding (workW = round(imageW * scale)) can map a
+                // snapped edge at workW back slightly past imageW when dividing
+                // by scale. Clamp to the real image bounds like the desktop
+                // pipeline does; fall back to q0 if clamping degenerates it.
+                val clamped = QuadMath.clampToImage(snap.quad, imageW, imageH)
+                if (QuadMath.isValidQuad(clamped, imageW, imageH)) {
+                    q = QuadMath.orderQuad(clamped)
+                    snapped = true
+                }
             }
         }
         val info = AutoQuadInfo(

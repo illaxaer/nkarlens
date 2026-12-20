@@ -1041,6 +1041,7 @@ class MainActivity : AppCompatActivity() {
             wasAlignActive = false
         }
         binding.alignApply.isEnabled = alignment.active && alignment.valid && !alignment.busy
+        binding.alignApply.alpha = if (binding.alignApply.isEnabled) 1f else 0.38f
         binding.alignReset.visibility =
             if (alignment.active && alignment.applied) View.VISIBLE else View.GONE
         binding.alignHint.text = when {
