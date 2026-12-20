@@ -437,7 +437,6 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     current.release()
                 }
                 ocrResult = result
-
                 if (result.lines.isEmpty()) {
                     val noTextStatus = if (rotationAngle != 0) {
                         StatusText(

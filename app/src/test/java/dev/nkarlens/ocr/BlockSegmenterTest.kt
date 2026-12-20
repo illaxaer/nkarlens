@@ -227,6 +227,39 @@ class BlockSegmenterTest {
     }
 
     @Test
+    fun sameLeftParagraphsSplitAtExtraRowAdvance() {
+        // Aligned poster: paragraph lines and a bullet list share the same left
+        // edge; only the larger vertical pitch marks a paragraph boundary.
+        val blocks = BlockSegmenter.segment(
+            listOf(
+                line("paragraph 1 line 1", 0, 0, height = 32),
+                line("paragraph 1 line 2", 0, 32, height = 32),
+                line("paragraph 2 line 1", 0, 82, height = 32),
+                line("paragraph 2 line 2", 0, 114, height = 32),
+            )
+        )
+
+        assertEquals(listOf(2, 2), blocks.map { it.lines.size })
+        assertEquals("paragraph 1 line 1\nparagraph 1 line 2", blocks[0].text)
+        assertEquals("paragraph 2 line 1\nparagraph 2 line 2", blocks[1].text)
+    }
+
+    @Test
+    fun uniformSpacingReceiptLinesStayOneParagraph() {
+        val blocks = BlockSegmenter.segment(
+            listOf(
+                line("row 1", 0, 0, height = 32),
+                line("row 2", 0, 43, height = 32),
+                line("row 3", 0, 86, height = 32),
+                line("row 4", 0, 129, height = 32),
+            )
+        )
+
+        assertEquals(1, blocks.size)
+        assertEquals(4, blocks.single().lines.size)
+    }
+
+    @Test
     fun consecutiveParagraphsSplitAtEachIndent() {
         val blocks = BlockSegmenter.segment(
             listOf(

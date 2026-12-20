@@ -214,6 +214,61 @@ class NestedBlockFilterTest {
     }
 
     @Test
+    fun `same-row fragments join a multi-line paragraph even when outside its bbox`() {
+        // Aligned poster: justified first line fragments are wider/higher than the
+        // paragraph union; a small «և» and a trailing word sit outside the bbox.
+        val paragraph = OcrBlock.fromLines(
+            listOf(
+                line("զարգացման", 360, 281, 805, 327),
+                line("հրավիրում է ձեզ բացահայտելու", 3, 300, 811, 352),
+                line("կրթական նորարարությունն", 5, 332, 533, 385),
+                line("սովորելու", 574, 408, 759, 453),
+                line("փորձարկելու, թե ինչպես են", 4, 360, 842, 423),
+                line("դասավանդելու փորձառությունը", 3, 420, 590, 493),
+            )
+        )
+        val prefix = OcrBlock.fromLines(listOf(line("«Վիզուալ Հայաստան»", 0, 261, 371, 323)))
+        val suffix = OcrBlock.fromLines(listOf(line("և", 813, 415, 851, 446)))
+
+        val result = NestedBlockFilter.filter(listOf(paragraph, prefix, suffix))
+
+        assertEquals(1, result.size)
+        assertEquals(
+            listOf(
+                "«Վիզուալ Հայաստան»",
+                "զարգացման",
+                "հրավիրում է ձեզ բացահայտելու",
+                "կրթական նորարարությունն",
+                "փորձարկելու, թե ինչպես են",
+                "սովորելու",
+                "և",
+                "դասավանդելու փորձառությունը",
+            ),
+            result[0].lines.map { it.text },
+        )
+    }
+
+    @Test
+    fun `row fragments of one justified line keep left-to-right order`() {
+        val paragraph = OcrBlock.fromLines(
+            listOf(
+                line("first line", 0, 0, 900, 70),
+                line("second line", 0, 88, 900, 158),
+            )
+        )
+        val middle = OcrBlock.fromLines(listOf(line("middle", 300, 8, 500, 60)))
+        val right = OcrBlock.fromLines(listOf(line("right", 600, 12, 850, 66)))
+
+        val result = NestedBlockFilter.filter(listOf(paragraph, middle, right))
+
+        assertEquals(1, result.size)
+        assertEquals(
+            listOf("first line", "middle", "right", "second line"),
+            result[0].lines.map { it.text },
+        )
+    }
+
+    @Test
     fun `duplicate word inside single block is dropped`() {
         // Тот же дубль «ձևով», но сегментатор уже положил обрезок в один
         // блок с полной строкой — слияния блоков не происходит, дедуп

@@ -37,6 +37,11 @@ object NestedBlockFilter {
     private const val NUMERIC_TOLERANCE_RATIO = 0.05
     private const val MIN_TOLERANCE_PX = 8
     private const val CONTAINED_AREA_RATIO = 0.9
+    private const val FRAGMENT_AREA_RATIO = 0.95
+    private const val FRAGMENT_HEIGHT_RATIO = 1.6f
+    private const val FRAGMENT_OVERLAP_RATIO = 0.6f
+    private const val FRAGMENT_GAP_FACTOR = 1.8f
+    private const val ROW_CENTER_TOLERANCE_FACTOR = 0.28
 
     fun filter(blocks: List<OcrBlock>): List<OcrBlock> {
         var current = blocks.toList()
@@ -76,6 +81,19 @@ object NestedBlockFilter {
                 }
             }
         }
+        // Same-row fragments of a justified line can fall just outside the
+        // paragraph's union bbox (e.g. the first word of an aligned poster
+        // starts higher/wider than the rest of the paragraph). Absorb only
+        // single-line fragments into multi-line blocks so two table columns
+        // are not glued together by this fallback.
+        for (i in blocks.indices) {
+            for (j in blocks.indices) {
+                if (i == j) continue
+                if (isSameRowFragment(blocks[i], blocks[j])) {
+                    return mergeInto(blocks, containedIndex = j, containerIndex = i)
+                }
+            }
+        }
         return null
     }
 
@@ -86,17 +104,93 @@ object NestedBlockFilter {
     ): List<OcrBlock> {
         val container = blocks[containerIndex]
         val contained = blocks[containedIndex]
-        val lines = dedupeLines(container.lines + contained.lines).sortedWith(
-            compareBy({ band(it) }, { it.bbox.left })
-        )
+        val lines = readingOrder(dedupeLines(container.lines + contained.lines))
         val merged = OcrBlock.fromLines(lines, container.type)
         return blocks.filterIndexed { index, _ ->
             index != containedIndex && index != containerIndex
         }.toMutableList().apply { add(minOf(containedIndex, containerIndex), merged) }
     }
 
-    /** Полоса чтения детектора: round(centerY / 40) = (centerY + 20) / 40. */
-    private fun band(line: OcrLine): Int = (line.bbox.centerY + 20) / 40
+    /**
+     * Reading order inside a merged block must follow visual rows, not a fixed
+     * 40 px detector band: on a rectified A4 photo the line pitch is ~32 px, so
+     * two adjacent rows fall into the same band and left-sorting interleaves
+     * fragments from the next row. Fragments of the same row differ in box
+     * height (skew), but their vertical centers stay within [ROW_CENTER_TOLERANCE_FACTOR]
+     * of the median height, so the row center is width-weighted like in
+     * BlockSegmenter.
+     */
+    private fun readingOrder(lines: List<OcrLine>): List<OcrLine> {
+        if (lines.size < 2) return lines
+        val heights = lines.map { it.bbox.height.toDouble() }.sorted()
+        val tolerance = maxOf(1.0, heights[heights.size / 2] * ROW_CENTER_TOLERANCE_FACTOR)
+        val ordered = lines.sortedWith(
+            compareBy({ (it.bbox.top + it.bbox.bottom) / 2.0 }, { it.bbox.left }, { it.bbox.top }),
+        )
+        val rows = ArrayList<MutableList<OcrLine>>()
+        val rowCenters = ArrayList<Double>()
+        for (line in ordered) {
+            val center = (line.bbox.top + line.bbox.bottom) / 2.0
+            val currentRow = rows.size - 1
+            if (currentRow < 0 || center - rowCenters[currentRow] > tolerance) {
+                rows += mutableListOf(line)
+                rowCenters += center
+            } else {
+                val row = rows[currentRow]
+                var weightSum = 0.0
+                var centerSum = 0.0
+                for (member in row) {
+                    val weight = maxOf(1, member.bbox.width).toDouble()
+                    weightSum += weight
+                    centerSum += ((member.bbox.top + member.bbox.bottom) / 2.0) * weight
+                }
+                val weight = maxOf(1, line.bbox.width).toDouble()
+                weightSum += weight
+                centerSum += center * weight
+                row += line
+                rowCenters[currentRow] = centerSum / weightSum
+            }
+        }
+        val result = ArrayList<OcrLine>(lines.size)
+        for (row in rows) {
+            result += linesInRow(row)
+        }
+        return result
+    }
+
+    private fun linesInRow(row: List<OcrLine>): List<OcrLine> =
+        row.sortedWith(compareBy({ it.bbox.left }, { it.bbox.top }))
+
+    /**
+     * Single-line fragment that shares a row with one of the lines of a
+     * multi-line block: the same detector condition as BoxMerger, but allowing
+     * a wider horizontal gap (justified text leaves large spaces) and merging
+     * the block instead of discarding/re-recognizing the fragment.
+     */
+    private fun isSameRowFragment(container: OcrBlock, fragment: OcrBlock): Boolean {
+        if (fragment.lines.size != 1 || container.lines.size < 2) return false
+        val outerArea = area(container.bbox)
+        if (outerArea <= 0L || area(fragment.bbox) * 100L > outerArea * (FRAGMENT_AREA_RATIO * 100).toLong()) {
+            return false
+        }
+        val line = fragment.lines[0]
+        val lineHeight = line.bbox.height.toFloat()
+        if (lineHeight <= 0f) return false
+        for (candidate in container.lines) {
+            val candidateHeight = candidate.bbox.height.toFloat()
+            if (candidateHeight <= 0f) continue
+            val minHeight = minOf(lineHeight, candidateHeight)
+            val maxHeight = maxOf(lineHeight, candidateHeight)
+            if (maxHeight > minHeight * FRAGMENT_HEIGHT_RATIO) continue
+            val verticalOverlap = minOf(line.bbox.bottom, candidate.bbox.bottom) -
+                maxOf(line.bbox.top, candidate.bbox.top)
+            if (verticalOverlap < minHeight * FRAGMENT_OVERLAP_RATIO) continue
+            val horizontalGap = maxOf(0, maxOf(line.bbox.left, candidate.bbox.left) -
+                minOf(line.bbox.right, candidate.bbox.right))
+            if (horizontalGap <= minHeight * FRAGMENT_GAP_FACTOR) return true
+        }
+        return false
+    }
 
     /**
      * Убирает строки, которые детектор выдал дважды: точный дубль или
