@@ -375,4 +375,23 @@ class NkarlensViewModelConcurrencyTest {
         coordinator.cancelAll()
         scope.cancel()
     }
+
+    @Test
+    fun applyAlignmentAnalysisCancelsInFlightTranslation() = runBlocking {
+        val scope = newScope()
+        val coordinator = JobCoordinator(scope)
+        val started = CountDownLatch(1)
+        val translation = coordinator.launchRetranslate {
+            started.countDown()
+            delay(60_000)
+        }
+        assertTrue("translation never started", started.await(5, TimeUnit.SECONDS))
+        val applied = coordinator.launchAnalysis { delay(60_000) }
+        translation.join()
+        assertTrue("Apply analysis must cancel old translation", translation.isCancelled)
+        assertTrue(applied.isActive)
+        coordinator.cancelAll()
+        applied.join()
+        scope.cancel()
+    }
 }
