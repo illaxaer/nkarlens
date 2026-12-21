@@ -975,13 +975,16 @@ class MainActivity : AppCompatActivity() {
         binding.statusDot.visibility = if (statusRow.done) View.VISIBLE else View.GONE
         binding.progress.visibility = if (state.busy) View.VISIBLE else View.GONE
         binding.statusRetry.visibility = if (statusRow.retryVisible) View.VISIBLE else View.GONE
-        binding.alignPhoto.isEnabled =
-            state.image != null && !state.lensActive && !state.editActive &&
-                !state.alignment.active && !state.busy
+        binding.alignPhoto.isEnabled = AlignmentUiRules.canOpenAlign(
+            state.image != null, state.lensActive, state.editActive, state.alignment.active,
+        )
         binding.resetAlign.visibility =
             if (state.alignment.applied && !state.lensActive && !state.editActive &&
                 !state.alignment.active) View.VISIBLE else View.GONE
-        binding.resetAlign.isEnabled = !state.busy
+        binding.resetAlign.isEnabled = AlignmentUiRules.canResetAlignment(
+            state.alignment.applied, state.lensActive, state.editActive,
+            state.alignment.active, state.alignment.busy,
+        )
         binding.editFrames.isEnabled =
             state.blocks.isNotEmpty() && !state.lensActive && !state.alignment.active &&
                 (!state.busy || state.translatingIds.isNotEmpty())
