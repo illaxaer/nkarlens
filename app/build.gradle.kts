@@ -14,8 +14,9 @@ android {
         // versionCode 1 = 1.0.0-alpha01 (spike/v1/v1.2 era); 2 = v1.3 (Paddle OCR);
         // 3 = v1.4 (UI redesign + translation quality);
         // 4 = v1.4.5 (debug menu + version in About)
-        versionCode = 4
-        versionName = "1.4.5"
+        // 5 = v1.4.6 (auto-align before OCR + text-region orientation)
+        versionCode = 5
+        versionName = "1.4.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
