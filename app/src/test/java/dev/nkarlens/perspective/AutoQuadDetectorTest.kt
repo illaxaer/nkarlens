@@ -192,6 +192,18 @@ class AutoQuadDetectorTest {
         assertTrue(q.all { it.x <= w.toDouble() + 1e-6 && it.y <= h.toDouble() + 1e-6 })
     }
 
+    @Test fun dominantClusterComponentsSelectsMassiveParagraphCluster() {
+        val main = listOf(
+            lineComponent(10.0, 10.0, 300.0, 40.0),
+            lineComponent(10.0, 50.0, 300.0, 80.0),
+            lineComponent(10.0, 90.0, 300.0, 120.0),
+        )
+        val noise = lineComponent(900.0, 900.0, 940.0, 930.0)
+        val selected = AutoQuadDetector.dominantClusterComponents(main + noise, 1000, 1000)
+        assertEquals(3, selected.size)
+        assertTrue(selected.all { it.bbox.left == 10 })
+    }
+
     @Test fun defaultQuadIsCenteredAndValid() {
         val q = AutoQuadDetector.defaultQuad(1000, 800)
         assertTrue(QuadMath.isValidQuad(q, 1000, 800))

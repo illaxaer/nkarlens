@@ -500,6 +500,18 @@ object AutoQuadDetector {
         return Pair(q, Math.toDegrees(orient) % 180.0)
     }
 
+    internal fun dominantClusterComponents(
+        components: List<TextComponent>,
+        imageW: Int,
+        imageH: Int,
+    ): List<TextComponent> {
+        if (components.isEmpty() || imageW <= 0 || imageH <= 0) return emptyList()
+        val clusters = clusterComponents(components, imageW, imageH)
+        val merged = mergeParagraphClusters(clusters, imageW, imageH)
+        val doc = chooseDocumentCluster(merged) ?: return components
+        return pruneOutliers(doc.comps)
+    }
+
     fun detect(
         components: List<TextComponent>,
         imageW: Int,
