@@ -46,6 +46,7 @@
     <string name="status_ready">Take a photo of text or choose a photo from the gallery.</string>
     <string name="status_loading">Loading photo…</string>
     <string name="status_models_loading">Models are loading…</string>
+    <string name="status_aligning">Straightening photo…</string>
     <string name="status_ocr">Recognizing text…</string>
     <string name="status_translate">Translating…</string>
     <string name="status_no_text">No text found. Try taking a closer, straighter photo.</string>

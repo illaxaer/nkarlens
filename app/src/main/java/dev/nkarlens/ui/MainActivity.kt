@@ -975,25 +975,35 @@ class MainActivity : AppCompatActivity() {
         binding.statusDot.visibility = if (statusRow.done) View.VISIBLE else View.GONE
         binding.progress.visibility = if (state.busy) View.VISIBLE else View.GONE
         binding.statusRetry.visibility = if (statusRow.retryVisible) View.VISIBLE else View.GONE
-        binding.alignPhoto.isEnabled = AlignmentUiRules.canOpenAlign(
+        val canOpenAlign = AlignmentUiRules.canOpenAlign(
             state.image != null,
             state.alignmentReady,
             state.lensActive,
             state.editActive,
             state.alignment.active,
         )
+        binding.alignPhoto.isEnabled = canOpenAlign
+        binding.alignPhoto.alpha = if (canOpenAlign) 1f else 0.38f
         binding.resetAlign.visibility =
             if (state.alignment.applied && !state.lensActive && !state.editActive &&
                 !state.alignment.active) View.VISIBLE else View.GONE
-        binding.resetAlign.isEnabled = AlignmentUiRules.canResetAlignment(
+        val canReset = AlignmentUiRules.canResetAlignment(
             state.alignment.applied, state.lensActive, state.editActive,
             state.alignment.active, state.alignment.busy,
         )
-        binding.editFrames.isEnabled =
-            state.blocks.isNotEmpty() && !state.lensActive && !state.alignment.active &&
-                (!state.busy || state.translatingIds.isNotEmpty())
-        binding.takePhoto.isEnabled = !state.busy
-        binding.pickGallery.isEnabled = !state.busy
+        binding.resetAlign.isEnabled = canReset
+        binding.resetAlign.alpha = if (canReset) 1f else 0.38f
+        val canEdit = state.blocks.isNotEmpty() && !state.lensActive && !state.alignment.active &&
+            (!state.busy || state.translatingIds.isNotEmpty())
+        binding.editFrames.isEnabled = canEdit
+        binding.editFrames.alpha = if (canEdit) 1f else 0.38f
+        val canChoosePhoto = AlignmentUiRules.canChooseNewPhoto(
+            state.lensActive, state.editActive, state.alignment.active, state.alignment.busy,
+        )
+        binding.takePhoto.isEnabled = canChoosePhoto
+        binding.takePhoto.alpha = if (canChoosePhoto) 1f else 0.38f
+        binding.pickGallery.isEnabled = canChoosePhoto
+        binding.pickGallery.alpha = if (canChoosePhoto) 1f else 0.38f
 
         val empty = state.image == null
         binding.emptyPhotoCard.visibility = if (empty) View.VISIBLE else View.GONE
@@ -1006,8 +1016,11 @@ class MainActivity : AppCompatActivity() {
         val tech = TechLine.format(state.ocrMs, state.translateMs, mainScreenCopy)
         binding.techLine.text = tech
         binding.techLine.visibility = if (tech.isBlank()) View.GONE else View.VISIBLE
-        binding.copyAll.isEnabled = state.blocks.isNotEmpty() && !state.busy
-        binding.shareAll.isEnabled = state.blocks.isNotEmpty() && !state.busy
+        val canShare = state.blocks.isNotEmpty() && !state.busy
+        binding.copyAll.isEnabled = canShare
+        binding.copyAll.alpha = if (canShare) 1f else 0.38f
+        binding.shareAll.isEnabled = canShare
+        binding.shareAll.alpha = if (canShare) 1f else 0.38f
 
         binding.modelMissingCard.visibility =
             if (!state.translationAvailable && !state.modelsLoading) View.VISIBLE else View.GONE

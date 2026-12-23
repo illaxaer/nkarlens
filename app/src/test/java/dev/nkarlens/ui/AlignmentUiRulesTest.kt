@@ -21,6 +21,15 @@ class AlignmentUiRulesTest {
         assertFalse(AlignmentUiRules.canOpenAlign(false, alignmentReady = false, lensActive = false, editActive = false, alignmentActive = false))
     }
 
+
+    @Test fun newPhotoAvailableDuringBackgroundOcrAndTranslation() {
+        assertTrue(AlignmentUiRules.canChooseNewPhoto(false, false, false, alignmentBusy = false))
+        assertFalse(AlignmentUiRules.canChooseNewPhoto(true, false, false, false))
+        assertFalse(AlignmentUiRules.canChooseNewPhoto(false, true, false, false))
+        assertFalse(AlignmentUiRules.canChooseNewPhoto(false, false, true, false))
+        assertFalse(AlignmentUiRules.canChooseNewPhoto(false, false, false, true))
+    }
+
     @Test fun resetAvailableWhileBackgroundWorkRuns() {
         assertTrue(AlignmentUiRules.canResetAlignment(true, false, false, false, alignmentBusy = false))
     }

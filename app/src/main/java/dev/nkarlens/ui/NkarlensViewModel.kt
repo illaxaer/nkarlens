@@ -808,10 +808,18 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
         val current = _state.value ?: return
         if (current.alignment.active) return
-        if (!current.alignmentReady) return
+        if (!current.alignmentReady) {
+            AppLog.i("ALIGN", "open blocked: photo alignment metadata not ready")
+            return
+        }
         if (current.editActive || current.lensActive) return
         if (current.alignment.busy) {
             val bitmap = baseBitmap?.peek() ?: return
+            AppLog.i(
+                "ALIGN",
+                "reopen during apply: cancel pending apply blocks=${current.blocks.size} " +
+                    "translating=${current.translatingIds.size}",
+            )
             val applyJob = alignmentApplyJob
             alignmentApplyJob = null
             applyJob?.cancel()
@@ -828,6 +836,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 )
                 when (resumePlan.action) {
                     AlignmentResumeAction.FINISH_TRANSLATION -> {
+                        AppLog.i(
+                            "ALIGN",
+                            "apply cancel reopen action=FINISH_TRANSLATION blanks=${resumePlan.translationIds.size}",
+                        )
                         update {
                             copy(
                                 busy = true,
@@ -863,6 +875,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         }
                     }
                     AlignmentResumeAction.RESTART_OCR -> {
+                        AppLog.i("ALIGN", "apply cancel reopen action=RESTART_OCR")
                         val rotation = current.rotationDegrees
                         update {
                             copy(
@@ -890,6 +903,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         }
                     }
                     AlignmentResumeAction.NONE -> {
+                        AppLog.i("ALIGN", "apply cancel reopen action=NONE")
                         update {
                             copy(
                                 busy = false,
@@ -924,6 +938,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         alignmentRevision++
         val rev = alignmentRevision
         if (started.applied) {
+            AppLog.i("ALIGN", "open editor applied=true quad=${started.quad}")
             update { copy(alignment = started) }
             return
         }
@@ -935,6 +950,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             update { copy(alignment = withSuggestion) }
             return
         }
+        AppLog.i("ALIGN", "open editor applied=${started.applied} quad=${started.quad}")
         update { copy(alignment = started.copy(suggesting = true)) }
         // Automatic suggestion runs off the main thread from the cached det components.
         val handle = baseBitmap ?: return
@@ -1005,11 +1021,18 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         val quad = align.quad
         val previousStatus = current.status
         applyPreviousStatus = previousStatus
+        val applyStartedAt = SystemClock.elapsedRealtime()
+        AppLog.i(
+            "ALIGN",
+            "apply start quad=$quad blocks=${current.blocks.size} " +
+                "translating=${current.translatingIds.size}",
+        )
         update {
             copy(
                 busy = true,
-                status = StatusText(R.string.status_ocr),
+                status = StatusText(R.string.status_aligning),
                 error = null,
+                translatingIds = emptySet(),
                 alignment = align.copy(active = false, suggesting = false, busy = true),
             )
         }
@@ -1050,9 +1073,15 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 try {
                     val engine = ensureOcrEngine()
                     if (engine != null) {
+                        val detStartedAt = SystemClock.elapsedRealtime()
                         val rectLayout = withContext(Dispatchers.Default) {
                             engine.detectLayout(rectified, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE))
                         }
+                        AppLog.i(
+                            "ALIGN",
+                            "apply detect rectified ${rectified.width}x${rectified.height} " +
+                                "detMs=${SystemClock.elapsedRealtime() - detStartedAt}",
+                        )
                         val orientedRect = orientInput(rectified, rectLayout, engine, "rectified")
                         finalBitmap = orientedRect.bitmap
                         finalRotation = orientedRect.rotationDegrees
@@ -1087,6 +1116,11 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     }
                     oldAligned?.retire()
                     committed = true
+                    AppLog.i(
+                        "ALIGN",
+                        "apply commit ${finalBitmap.width}x${finalBitmap.height} rotation=$finalRotation " +
+                            "ms=${SystemClock.elapsedRealtime() - applyStartedAt}",
+                    )
                     if (alignmentApplyJob === self) {
                         alignmentApplyJob = null
                         applyPreviousStatus = null
@@ -1105,12 +1139,14 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     throw e
                 }
             } catch (e: CancellationException) {
+                AppLog.i("ALIGN", "apply cancelled")
                 if (alignmentApplyJob === self) {
                     alignmentApplyJob = null
                     applyPreviousStatus = null
                 }
                 throw e
             } catch (e: OutOfMemoryError) {
+                AppLog.w("ALIGN", "apply OOM after ${SystemClock.elapsedRealtime() - applyStartedAt}ms")
                 if (alignmentApplyJob === self) {
                     alignmentApplyJob = null
                     applyPreviousStatus = null
@@ -1125,6 +1161,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
             } catch (e: Exception) {
+                AppLog.w("ALIGN", "apply failed after ${SystemClock.elapsedRealtime() - applyStartedAt}ms: $e")
                 if (alignmentApplyJob === self) {
                     alignmentApplyJob = null
                     applyPreviousStatus = null
@@ -1149,6 +1186,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         if (current.alignment.busy) return
         val base = baseBitmap ?: return
         val original = base.peek() ?: return
+        AppLog.i("ALIGN", "reset start original=${original.width}x${original.height}")
         val oldAligned = alignedBitmap
         alignedBitmap = null
         appliedQuad = null
