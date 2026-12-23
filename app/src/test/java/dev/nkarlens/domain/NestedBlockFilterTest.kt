@@ -269,6 +269,45 @@ class NestedBlockFilterTest {
     }
 
     @Test
+    fun `adjacent single-line column cell stays separate from paragraph`() {
+        val paragraph = OcrBlock.fromLines(
+            listOf(
+                line("left paragraph line one", 100, 100, 420, 136),
+                line("left paragraph line two", 100, 146, 430, 182),
+            )
+        )
+        val cell = OcrBlock.fromLines(listOf(line("right cell", 470, 104, 560, 140)))
+
+        val result = NestedBlockFilter.filter(listOf(paragraph, cell))
+
+        assertEquals(2, result.size)
+        assertEquals(setOf("left paragraph line one", "left paragraph line two"),
+            result.first { it.lines.size == 2 }.lines.map { it.text }.toSet())
+        assertEquals(listOf("right cell"), result.first { it.lines.size == 1 }.lines.map { it.text })
+    }
+
+    @Test
+    fun `chain of justified fragments right of paragraph joins both`() {
+        val paragraph = OcrBlock.fromLines(
+            listOf(
+                line("Ծանոթանալ", 109, 686, 342, 748),
+                line("տեխնոլոգիային", 116, 730, 412, 790),
+            )
+        )
+        val first = OcrBlock.fromLines(listOf(line("Բրեյնոգրաֆ", 425, 698, 681, 756)))
+        val second = OcrBlock.fromLines(listOf(line("հայկական", 773, 707, 980, 764)))
+
+        val result = NestedBlockFilter.filter(listOf(paragraph, first, second))
+
+        assertEquals(1, result.size)
+        assertEquals(4, result[0].lines.size)
+        assertEquals(
+            setOf("Ծանոթանալ", "տեխնոլոգիային", "Բրեյնոգրաֆ", "հայկական"),
+            result[0].lines.map { it.text }.toSet(),
+        )
+    }
+
+    @Test
     fun `duplicate word inside single block is dropped`() {
         // Тот же дубль «ձևով», но сегментатор уже положил обрезок в один
         // блок с полной строкой — слияния блоков не происходит, дедуп

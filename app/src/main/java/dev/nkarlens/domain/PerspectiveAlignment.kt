@@ -67,6 +67,24 @@ object PerspectiveAlignment {
         )
     }
 
+    /** Reopens the editor with the quad captured before a pending Apply was cancelled. */
+    fun resumePending(state: AlignmentState, imageW: Int, imageH: Int): AlignmentState? {
+        if (state.quad.size != 4 || !QuadMath.isValidQuad(state.quad, imageW, imageH)) return null
+        return state.copy(
+            active = true,
+            valid = true,
+            suggesting = false,
+            busy = false,
+        )
+    }
+
+    /** Clears in-flight flags after a lost bitmap lease without losing the pending quad. */
+    fun clearBusy(state: AlignmentState): AlignmentState = state.copy(
+        active = false,
+        suggesting = false,
+        busy = false,
+    )
+
     fun withSuggestion(
         state: AlignmentState,
         quad: List<Pt>?,

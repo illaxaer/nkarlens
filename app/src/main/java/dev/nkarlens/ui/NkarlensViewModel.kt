@@ -12,6 +12,8 @@ import androidx.lifecycle.viewModelScope
 import dev.nkarlens.R
 import dev.nkarlens.common.AppLog
 import dev.nkarlens.common.BlockLogFormatter
+import dev.nkarlens.domain.AlignmentResume
+import dev.nkarlens.domain.AlignmentResumeAction
 import dev.nkarlens.domain.AlignmentState
 import dev.nkarlens.domain.BlockChange
 import dev.nkarlens.domain.BlockInput
@@ -88,6 +90,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlin.jvm.Volatile
 import java.util.concurrent.atomic.AtomicReference
 
@@ -147,6 +150,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     private var suggestedQuad: List<Pt>? = null
     private var alignmentRevision = 0L
     private var alignmentSuggestionJob: Job? = null
+    private var alignmentApplyJob: Job? = null
+    private var applyPreviousStatus: StatusText? = null
 @Volatile
     private var ocrResult: OcrResult? = null
     @Volatile
@@ -283,7 +288,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         alignmentSuggestionJob = null
         appliedQuad = null
         suggestedQuad = null
-        update { copy(alignment = AlignmentState()) }
+        update { copy(alignment = AlignmentState(), alignmentReady = false) }
         jobs.launchAnalysis {
             update {
                 copy(
@@ -447,6 +452,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                                         quad = quad,
                                         valid = true,
                                     ),
+                                    alignmentReady = true,
                                 )
                             }
                         } catch (e: Throwable) {
@@ -480,6 +486,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                                 translationAvailable = true,
                                 rotationDegrees = rotationAngle,
                                 alignment = AlignmentState(),
+                                alignmentReady = true,
                             )
                         }
                     }
@@ -519,8 +526,20 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     ) {
         try {
         update { copy(busy = true, status = StatusText(R.string.status_ocr), error = null) }
-        val current = activeBitmapLease() ?: return
-        val bitmapForOcr = current.acquire() ?: return
+        val current = activeBitmapLease()
+        val bitmapForOcr = current?.acquire()
+        if (bitmapForOcr == null) {
+            update {
+                copy(
+                    busy = false,
+                    status = StatusText(R.string.error_load),
+                    error = app.getString(R.string.error_load),
+                    translatingIds = emptySet(),
+                    alignment = PerspectiveAlignment.clearBusy(alignment),
+                )
+            }
+            return
+        }
                 val result = try {
                     val engine = ensureOcrEngine()
                     if (engine == null) {
@@ -789,13 +808,115 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         }
         val current = _state.value ?: return
         if (current.alignment.active) return
-        if (current.editActive || current.lensActive || current.alignment.busy) return
+        if (!current.alignmentReady) return
+        if (current.editActive || current.lensActive) return
+        if (current.alignment.busy) {
+            val bitmap = baseBitmap?.peek() ?: return
+            val applyJob = alignmentApplyJob
+            alignmentApplyJob = null
+            applyJob?.cancel()
+            alignmentSuggestionJob?.cancel()
+            alignmentSuggestionJob = null
+            alignmentRevision++
+            val resumed = PerspectiveAlignment.resumePending(current.alignment, bitmap.width, bitmap.height)
+            val restoredStatus = applyPreviousStatus
+            applyPreviousStatus = null
+            if (resumed != null) {
+                val resumePlan = AlignmentResume.plan(
+                    blocks = current.blocks,
+                    ocrInProgress = restoredStatus?.resId == R.string.status_ocr,
+                )
+                when (resumePlan.action) {
+                    AlignmentResumeAction.FINISH_TRANSLATION -> {
+                        update {
+                            copy(
+                                busy = true,
+                                error = null,
+                                status = StatusText(R.string.status_translate),
+                                translatingIds = resumePlan.translationIds,
+                                alignment = resumed,
+                            )
+                        }
+                        jobs.launchRetranslate {
+                            val progressScope = this
+                            try {
+                                translateIdsSequentially(resumePlan.translationIds, progressScope)
+                                AppLog.i(
+                                    "JOB",
+                                    "align apply cancel resume blanks=${resumePlan.translationIds.size} " +
+                                        "translateMs=$lastTranslateMs",
+                                )
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                val target = _state.value?.language ?: Language.RU
+                                update {
+                                    copy(
+                                        busy = false,
+                                        status = StatusText(R.string.error_translate, listOf(e.message ?: "")),
+                                        error = e.message ?: "translate",
+                                        translationAvailable = isTranslationAvailable(target),
+                                        translatingIds = emptySet(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    AlignmentResumeAction.RESTART_OCR -> {
+                        val rotation = current.rotationDegrees
+                        update {
+                            copy(
+                                busy = true,
+                                error = null,
+                                status = StatusText(R.string.status_ocr),
+                                translatingIds = emptySet(),
+                                alignment = resumed,
+                            )
+                        }
+                        jobs.launchAnalysis {
+                            val image = activeBitmapLease()?.peek()
+                            if (image == null) {
+                                update {
+                                    copy(
+                                        busy = false,
+                                        status = StatusText(R.string.error_load),
+                                        error = app.getString(R.string.error_load),
+                                        alignment = PerspectiveAlignment.clearBusy(alignment),
+                                    )
+                                }
+                                return@launchAnalysis
+                            }
+                            recognizeAndTranslate(image, rotation, null)
+                        }
+                    }
+                    AlignmentResumeAction.NONE -> {
+                        update {
+                            copy(
+                                busy = false,
+                                error = null,
+                                status = restoredStatus,
+                                translatingIds = emptySet(),
+                                alignment = resumed,
+                            )
+                        }
+                    }
+                }
+                return
+            }
+            update {
+                copy(
+                    busy = false,
+                    alignment = PerspectiveAlignment.clearBusy(_state.value?.alignment ?: AlignmentState()),
+                )
+            }
+        }
+        val latest = _state.value ?: return
         val bitmap = baseBitmap?.peek() ?: return
         alignmentSuggestionJob?.cancel()
         alignmentSuggestionJob = null
         val storedQuad = appliedQuad
         val started = PerspectiveAlignment.start(
-            applied = current.alignment.applied && storedQuad != null && storedQuad.size == 4,
+            applied = latest.alignment.applied && storedQuad != null && storedQuad.size == 4,
             appliedQuad = storedQuad,
             imageW = bitmap.width,
             imageH = bitmap.height,
@@ -882,6 +1003,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         suggestedQuad = null
         val handle = baseBitmap ?: return
         val quad = align.quad
+        val previousStatus = current.status
+        applyPreviousStatus = previousStatus
         update {
             copy(
                 busy = true,
@@ -890,9 +1013,27 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 alignment = align.copy(active = false, suggesting = false, busy = true),
             )
         }
-        jobs.launchAnalysis {
+        val job = jobs.launchAnalysis {
+            yield()
+            val self = currentCoroutineContext()[Job]
             try {
-                val source = handle.acquire() ?: return@launchAnalysis
+                val source = handle.acquire()
+                if (source == null) {
+                    if (alignmentApplyJob === self) {
+                        alignmentApplyJob = null
+                        applyPreviousStatus = null
+                        update {
+                            copy(
+                                busy = false,
+                                status = StatusText(R.string.error_load),
+                                error = app.getString(R.string.error_load),
+                                translatingIds = emptySet(),
+                                alignment = PerspectiveAlignment.clearBusy(alignment),
+                            )
+                        }
+                    }
+                    return@launchAnalysis
+                }
                 val rectified = try {
                     withContext(Dispatchers.Default) {
                         PerspectiveWarper.rectify(source, quad)
@@ -946,6 +1087,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     }
                     oldAligned?.retire()
                     committed = true
+                    if (alignmentApplyJob === self) {
+                        alignmentApplyJob = null
+                        applyPreviousStatus = null
+                    }
                     recognizeAndTranslate(finalBitmap, finalRotation, finalBoxes)
                 } catch (e: Throwable) {
                     if (!committed) {
@@ -960,26 +1105,43 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     throw e
                 }
             } catch (e: CancellationException) {
+                if (alignmentApplyJob === self) {
+                    alignmentApplyJob = null
+                    applyPreviousStatus = null
+                }
                 throw e
             } catch (e: OutOfMemoryError) {
-                update {
-                    copy(
-                        busy = false,
-                        error = app.getString(R.string.error_image_too_large),
-                        alignment = _state.value?.alignment?.copy(busy = false) ?: AlignmentState(),
-                    )
+                if (alignmentApplyJob === self) {
+                    alignmentApplyJob = null
+                    applyPreviousStatus = null
+                    update {
+                        copy(
+                            busy = false,
+                            error = app.getString(R.string.error_image_too_large),
+                            alignment = PerspectiveAlignment.clearBusy(
+                                _state.value?.alignment ?: AlignmentState(),
+                            ),
+                        )
+                    }
                 }
             } catch (e: Exception) {
-                update {
-                    copy(
-                        busy = false,
-                        status = StatusText(R.string.error_load),
-                        error = e.message,
-                        alignment = _state.value?.alignment?.copy(busy = false) ?: AlignmentState(),
-                    )
+                if (alignmentApplyJob === self) {
+                    alignmentApplyJob = null
+                    applyPreviousStatus = null
+                    update {
+                        copy(
+                            busy = false,
+                            status = StatusText(R.string.error_load),
+                            error = e.message,
+                            alignment = PerspectiveAlignment.clearBusy(
+                                _state.value?.alignment ?: AlignmentState(),
+                            ),
+                        )
+                    }
                 }
             }
         }
+        alignmentApplyJob = job
     }
 
     fun resetAlignment() {

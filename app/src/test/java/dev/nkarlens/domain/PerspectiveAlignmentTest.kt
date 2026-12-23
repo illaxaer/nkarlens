@@ -49,6 +49,47 @@ class PerspectiveAlignmentTest {
         assertFalse(next.autoSuggested)
     }
 
+    @Test fun resumePendingRestoresQuadAndClearsBusy() {
+        val quad = listOf(Pt(10.0, 20.0), Pt(900.0, 30.0), Pt(880.0, 700.0), Pt(20.0, 690.0))
+        val pending = AlignmentState(
+            active = false, applied = true, quad = quad, valid = true,
+            autoSuggested = true, suggesting = false, manualEdited = true, busy = true,
+        )
+        val resumed = PerspectiveAlignment.resumePending(pending, 1000, 800)
+        assertTrue(resumed != null)
+        resumed!!
+        assertTrue(resumed.active)
+        assertFalse(resumed.busy)
+        assertFalse(resumed.suggesting)
+        assertTrue(resumed.applied)
+        assertTrue(resumed.autoSuggested)
+        assertTrue(resumed.manualEdited)
+        assertEqualsPt(quad[2], resumed.quad[2])
+        assertTrue(resumed.valid)
+    }
+
+    @Test fun resumePendingRejectsInvalidQuad() {
+        val crossing = listOf(Pt(900.0, 900.0), Pt(900.0, 10.0), Pt(10.0, 10.0), Pt(10.0, 900.0))
+        val pending = AlignmentState(quad = crossing, active = false, busy = true)
+        org.junit.Assert.assertNull(PerspectiveAlignment.resumePending(pending, 1000, 800))
+        val wrongSize = AlignmentState(quad = listOf(Pt(0.0, 0.0)), active = false, busy = true)
+        org.junit.Assert.assertNull(PerspectiveAlignment.resumePending(wrongSize, 1000, 800))
+    }
+
+    @Test fun clearBusyKeepsPendingQuadAndAppliedFlags() {
+        val quad = listOf(Pt(10.0, 20.0), Pt(900.0, 30.0), Pt(880.0, 700.0), Pt(20.0, 690.0))
+        val failed = AlignmentState(
+            active = false, applied = false, quad = quad, valid = true,
+            suggesting = true, busy = true,
+        )
+        val cleared = PerspectiveAlignment.clearBusy(failed)
+        assertFalse(cleared.busy)
+        assertFalse(cleared.suggesting)
+        assertFalse(cleared.active)
+        assertFalse(cleared.applied)
+        assertEqualsPt(quad[0], cleared.quad[0])
+    }
+
     private fun assertEqualsPt(a: Pt, b: Pt) {
         org.junit.Assert.assertEquals(a.x, b.x, 1e-6)
         org.junit.Assert.assertEquals(a.y, b.y, 1e-6)

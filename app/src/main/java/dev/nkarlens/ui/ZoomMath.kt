@@ -70,6 +70,19 @@ object ZoomMath {
         )
     }
 
+    /** Keeps the initial grab offset between the corner handle and the finger. */
+    fun dragPoint(
+        handleX: Float,
+        handleY: Float,
+        touchDownX: Float,
+        touchDownY: Float,
+        currentX: Float,
+        currentY: Float,
+    ): Pair<Float, Float> = Pair(
+        handleX + (currentX - touchDownX),
+        handleY + (currentY - touchDownY),
+    )
+
     /** Moves the image by ([dx], [dy]) and keeps it inside its clamping bounds. */
     fun pan(
         state: ZoomState,

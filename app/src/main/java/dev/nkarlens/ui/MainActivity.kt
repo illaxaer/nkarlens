@@ -976,7 +976,11 @@ class MainActivity : AppCompatActivity() {
         binding.progress.visibility = if (state.busy) View.VISIBLE else View.GONE
         binding.statusRetry.visibility = if (statusRow.retryVisible) View.VISIBLE else View.GONE
         binding.alignPhoto.isEnabled = AlignmentUiRules.canOpenAlign(
-            state.image != null, state.lensActive, state.editActive, state.alignment.active,
+            state.image != null,
+            state.alignmentReady,
+            state.lensActive,
+            state.editActive,
+            state.alignment.active,
         )
         binding.resetAlign.visibility =
             if (state.alignment.applied && !state.lensActive && !state.editActive &&

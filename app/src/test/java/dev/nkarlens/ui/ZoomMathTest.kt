@@ -37,6 +37,16 @@ class ZoomMathTest {
         assertEquals(-500f, left.dx, delta) // view 500 − image 1000
     }
 
+    @Test fun cornerDragKeepsInitialGrabOffset() {
+        val moved = ZoomMath.dragPoint(
+            handleX = 100f, handleY = 100f,
+            touchDownX = 112f, touchDownY = 90f,
+            currentX = 132f, currentY = 140f,
+        )
+        assertEquals(120f, moved.first, delta)
+        assertEquals(150f, moved.second, delta)
+    }
+
     @Test fun panAtFitIsIgnored() {
         val fit = ZoomMath.fit(1000, 500, 500, 500)
         val panned = ZoomMath.pan(fit, 100f, 100f, 1000, 500, 500, 500)

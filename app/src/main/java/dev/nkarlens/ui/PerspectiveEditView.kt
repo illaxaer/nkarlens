@@ -44,6 +44,8 @@ class PerspectiveEditView @JvmOverloads constructor(
     private var lastPinchDistance = 0f
     private var lastPinchMidX = 0f
     private var lastPinchMidY = 0f
+    private var dragHandleX = 0f
+    private var dragHandleY = 0f
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
 
     /** Called with new corner coordinates in image space while dragging. */
@@ -170,12 +172,14 @@ class PerspectiveEditView @JvmOverloads constructor(
                 activePointerId = event.getPointerId(0)
                 lastX = event.x
                 lastY = event.y
-                activeCorner = nearestCorner(ptsView(z), event.x, event.y)
+                val handlePoints = ptsView(z)
+                activeCorner = nearestCorner(handlePoints, event.x, event.y)
                 panning = activeCorner < 0
                 if (activeCorner >= 0) {
-                    // Re-anchor on the handle center so the corner does not jump under the finger.
-                    lastX = ptsView(z)[activeCorner].first
-                    lastY = ptsView(z)[activeCorner].second
+                    // Keep the grab offset from the handle so the corner does not
+                    // jump under the finger when the touch starts off-center.
+                    dragHandleX = handlePoints[activeCorner].first
+                    dragHandleY = handlePoints[activeCorner].second
                 }
                 invalidate()
                 parent?.requestDisallowInterceptTouchEvent(true)
@@ -219,7 +223,10 @@ class PerspectiveEditView @JvmOverloads constructor(
                     lastPinchMidY = midY
                     invalidate()
                 } else if (activeCorner >= 0) {
-                    val (ix, iy) = z.unmapPoint(event.x, event.y)
+                    val (vx, vy) = ZoomMath.dragPoint(
+                        dragHandleX, dragHandleY, lastX, lastY, event.x, event.y,
+                    )
+                    val (ix, iy) = z.unmapPoint(vx, vy)
                     val x = ix.coerceIn(0f, (image.width - 1).toFloat()).toDouble()
                     val y = iy.coerceIn(0f, (image.height - 1).toFloat()).toDouble()
                     val updated = corners.toMutableList()

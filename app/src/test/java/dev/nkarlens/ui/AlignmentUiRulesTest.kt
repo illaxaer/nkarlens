@@ -6,14 +6,19 @@ import org.junit.Test
 
 class AlignmentUiRulesTest {
     @Test fun alignAvailableWhileBackgroundWorkIsBusy() {
-        assertTrue(AlignmentUiRules.canOpenAlign(true, lensActive = false, editActive = false, alignmentActive = false))
+        assertTrue(AlignmentUiRules.canOpenAlign(true, alignmentReady = true, lensActive = false, editActive = false, alignmentActive = false))
     }
 
     @Test fun alignRequiresImageAndExcludesLensEditAndOpenEditor() {
-        assertFalse(AlignmentUiRules.canOpenAlign(false, false, false, false))
-        assertFalse(AlignmentUiRules.canOpenAlign(true, true, false, false))
-        assertFalse(AlignmentUiRules.canOpenAlign(true, false, true, false))
-        assertFalse(AlignmentUiRules.canOpenAlign(true, false, false, true))
+        assertFalse(AlignmentUiRules.canOpenAlign(false, true, false, false, false))
+        assertFalse(AlignmentUiRules.canOpenAlign(true, true, true, false, false))
+        assertFalse(AlignmentUiRules.canOpenAlign(true, true, false, true, false))
+        assertFalse(AlignmentUiRules.canOpenAlign(true, true, false, false, true))
+    }
+
+    @Test fun alignUnavailableUntilAlignmentMetadataReady() {
+        assertFalse(AlignmentUiRules.canOpenAlign(true, alignmentReady = false, lensActive = false, editActive = false, alignmentActive = false))
+        assertFalse(AlignmentUiRules.canOpenAlign(false, alignmentReady = false, lensActive = false, editActive = false, alignmentActive = false))
     }
 
     @Test fun resetAvailableWhileBackgroundWorkRuns() {

@@ -2,6 +2,9 @@ package dev.nkarlens.ocr.rotation
 
 import dev.nkarlens.ocr.BoundingBox
 import dev.nkarlens.ocr.TextComponent
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,7 +13,7 @@ class TextOrientationTest {
     private fun comp(l: Int, t: Int, r: Int, b: Int, area: Int = 1000) =
         TextComponent(BoundingBox(l, t, r, b), FloatArray(0), area, 0.95f)
 
-    @Test fun selectsClearRotationForEachCandidate() {
+    @Test fun selectsClearRotationForEachCandidate() = runBlocking {
         for (angle in listOf(0, 90, 180, 270)) {
             val d = TextOrientation.decide(
                 boxes = listOf(BoundingBox(100, 100, 300, 130)),
@@ -25,7 +28,7 @@ class TextOrientationTest {
         }
     }
 
-    @Test fun lowScoreFallsBackToZero() {
+    @Test fun lowScoreFallsBackToZero() = runBlocking {
         val d = TextOrientation.decide(
             listOf(BoundingBox(10, 10, 200, 40)),
             listOf(comp(10, 10, 200, 40)),
@@ -36,7 +39,7 @@ class TextOrientationTest {
         assertEquals(30f, d.score, 0.01f)
     }
 
-    @Test fun ambiguousMarginFallsBackToZero() {
+    @Test fun ambiguousMarginFallsBackToZero() = runBlocking {
         val d = TextOrientation.decide(
             listOf(BoundingBox(10, 10, 200, 40)),
             listOf(comp(10, 10, 200, 40)),
@@ -48,7 +51,7 @@ class TextOrientationTest {
         assertEquals(65f, d.runnerUpScore, 0.01f)
     }
 
-    @Test fun usesDominantClusterAndLayoutBoxes() {
+    @Test fun usesDominantClusterAndLayoutBoxes() = runBlocking {
         val mainComponents = listOf(
             comp(10, 100, 300, 130), comp(10, 140, 300, 170), comp(10, 180, 300, 210),
         )
@@ -71,7 +74,7 @@ class TextOrientationTest {
             captured.toSet(), mainBoxes.toSet())
     }
 
-    @Test fun limitsToFiveBoxesAndReportsProbeCount() {
+    @Test fun limitsToFiveBoxesAndReportsProbeCount() = runBlocking {
         val comps = (0 until 7).map { i -> comp(10, 10 + i * 40, 300, 35 + i * 40) }
         val boxes = comps.map { BoundingBox(it.bbox.left - 2, it.bbox.top - 2, it.bbox.right + 2, it.bbox.bottom + 2) }
         var calls = 0
@@ -84,7 +87,7 @@ class TextOrientationTest {
         assertEquals(20, calls)
     }
 
-    @Test fun fallsBackToBoxesWhenComponentsEmpty() {
+    @Test fun fallsBackToBoxesWhenComponentsEmpty() = runBlocking {
         val box = BoundingBox(10, 10, 300, 50)
         val d = TextOrientation.decide(
             listOf(box), emptyList(), 500, 500,
@@ -95,7 +98,7 @@ class TextOrientationTest {
         assertEquals(0, d.selectedComponents)
     }
 
-    @Test fun emptyInputsReturnZeroWithoutProbes() {
+    @Test fun emptyInputsReturnZeroWithoutProbes() = runBlocking {
         var calls = 0
         val d = TextOrientation.decide(emptyList(), emptyList(), 500, 500, prober = { _, _ -> calls++; 90f })
         assertEquals(0, d.rotationDegrees)
@@ -103,5 +106,22 @@ class TextOrientationTest {
         assertEquals(0, d.probeCount)
         assertEquals(0, calls)
         assertTrue(d.score == 0f)
+    }
+
+    @Test fun cancellationStopsFurtherProbes() = runBlocking {
+        val comps = listOf(comp(10, 10, 300, 40), comp(10, 60, 300, 90))
+        val boxes = comps.map { it.bbox }
+        var calls = 0
+        lateinit var job: Job
+        job = launch {
+            TextOrientation.decide(boxes, comps, 500, 500) { _, _ ->
+                calls++
+                job.cancel()
+                90f
+            }
+        }
+        job.join()
+        assertEquals("cancellation must stop before the next probe", 1, calls)
+        assertTrue(job.isCancelled)
     }
 }

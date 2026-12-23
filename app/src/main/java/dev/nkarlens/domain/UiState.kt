@@ -28,6 +28,8 @@ data class UiState(
     val editActive: Boolean = false,
     // Perspective correction sub-mode inside Full (manual + auto quad).
     val alignment: AlignmentState = AlignmentState(),
+    // True once the current photo's base bitmap and alignment metadata are committed.
+    val alignmentReady: Boolean = false,
     // v1.4: blocks being retranslated after an edit commit («переводится…» cards).
     val translatingIds: Set<Int> = emptySet(),
     // v1.4: the in-flight pass is selective (single-block retry / edit commit),

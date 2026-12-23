@@ -3,6 +3,8 @@ package dev.nkarlens.ocr.rotation
 import dev.nkarlens.ocr.BoundingBox
 import dev.nkarlens.ocr.TextComponent
 import dev.nkarlens.perspective.AutoQuadDetector
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 
 data class OrientationDecision(
     val rotationDegrees: Int,
@@ -18,9 +20,9 @@ object TextOrientation {
     const val TOP_SCORE_BOXES = 3
     const val MIN_SCORE = 45f
     const val MIN_MARGIN = 8f
-    val ROTATIONS = intArrayOf(0, 90, 180, 270)
+    private val ROTATIONS = intArrayOf(0, 90, 180, 270)
 
-    fun decide(
+    suspend fun decide(
         boxes: List<BoundingBox>,
         components: List<TextComponent>,
         imageW: Int,
@@ -58,7 +60,10 @@ object TextOrientation {
         val scores = FloatArray(ROTATIONS.size)
         for (i in ROTATIONS.indices) {
             val rot = ROTATIONS[i]
-            val values = FloatArray(candidates.size) { j -> prober(candidates[j], rot) }
+            val values = FloatArray(candidates.size) { j ->
+                coroutineContext.ensureActive()
+                prober(candidates[j], rot)
+            }
             values.sortDescending()
             val top = minOf(TOP_SCORE_BOXES, values.size)
             var sum = 0f

@@ -6,7 +6,7 @@ import org.junit.Test
 
 class AppVersionTest {
     @Test
-    fun appVersionIsOneFourSix() {
-        assertEquals("1.4.6", BuildConfig.VERSION_NAME)
+    fun appVersionIsOneFourSeven() {
+        assertEquals("1.4.7", BuildConfig.VERSION_NAME)
     }
 }

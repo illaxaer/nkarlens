@@ -89,8 +89,9 @@ object NestedBlockFilter {
         for (i in blocks.indices) {
             for (j in blocks.indices) {
                 if (i == j) continue
-                if (isSameRowFragment(blocks[i], blocks[j])) {
-                    return mergeInto(blocks, containedIndex = j, containerIndex = i)
+                val targets = sameRowMergeTargets(blocks, containerIndex = i, fragmentIndex = j)
+                if (targets != null) {
+                    return mergeInto(blocks, containedIndices = targets, containerIndex = i)
                 }
             }
         }
@@ -101,14 +102,22 @@ object NestedBlockFilter {
         blocks: List<OcrBlock>,
         containedIndex: Int,
         containerIndex: Int
+    ): List<OcrBlock> = mergeInto(blocks, containedIndices = listOf(containedIndex), containerIndex = containerIndex)
+
+    private fun mergeInto(
+        blocks: List<OcrBlock>,
+        containedIndices: List<Int>,
+        containerIndex: Int,
     ): List<OcrBlock> {
         val container = blocks[containerIndex]
-        val contained = blocks[containedIndex]
-        val lines = readingOrder(dedupeLines(container.lines + contained.lines))
-        val merged = OcrBlock.fromLines(lines, container.type)
+        val lines = ArrayList<OcrLine>(container.lines)
+        for (index in containedIndices) lines += blocks[index].lines
+        val merged = OcrBlock.fromLines(readingOrder(dedupeLines(lines)), container.type)
+        val removed = containedIndices.toSet() + containerIndex
+        val insertAt = minOf(containerIndex, containedIndices.min())
         return blocks.filterIndexed { index, _ ->
-            index != containedIndex && index != containerIndex
-        }.toMutableList().apply { add(minOf(containedIndex, containerIndex), merged) }
+            index !in removed
+        }.toMutableList().apply { add(insertAt, merged) }
     }
 
     /**
@@ -167,29 +176,77 @@ object NestedBlockFilter {
      * a wider horizontal gap (justified text leaves large spaces) and merging
      * the block instead of discarding/re-recognizing the fragment.
      */
-    private fun isSameRowFragment(container: OcrBlock, fragment: OcrBlock): Boolean {
-        if (fragment.lines.size != 1 || container.lines.size < 2) return false
+    private fun sameRowMergeTargets(
+        blocks: List<OcrBlock>,
+        containerIndex: Int,
+        fragmentIndex: Int,
+    ): List<Int>? {
+        val container = blocks[containerIndex]
+        val fragment = blocks[fragmentIndex]
+        if (fragment.lines.size != 1 || container.lines.size < 2) return null
         val outerArea = area(container.bbox)
         if (outerArea <= 0L || area(fragment.bbox) * 100L > outerArea * (FRAGMENT_AREA_RATIO * 100).toLong()) {
-            return false
+            return null
         }
         val line = fragment.lines[0]
         val lineHeight = line.bbox.height.toFloat()
-        if (lineHeight <= 0f) return false
+        if (lineHeight <= 0f) return null
+        var sameRow = false
         for (candidate in container.lines) {
-            val candidateHeight = candidate.bbox.height.toFloat()
-            if (candidateHeight <= 0f) continue
-            val minHeight = minOf(lineHeight, candidateHeight)
-            val maxHeight = maxOf(lineHeight, candidateHeight)
-            if (maxHeight > minHeight * FRAGMENT_HEIGHT_RATIO) continue
-            val verticalOverlap = minOf(line.bbox.bottom, candidate.bbox.bottom) -
-                maxOf(line.bbox.top, candidate.bbox.top)
-            if (verticalOverlap < minHeight * FRAGMENT_OVERLAP_RATIO) continue
-            val horizontalGap = maxOf(0, maxOf(line.bbox.left, candidate.bbox.left) -
-                minOf(line.bbox.right, candidate.bbox.right))
-            if (horizontalGap <= minHeight * FRAGMENT_GAP_FACTOR) return true
+            if (!sameRowWithinGap(line.bbox, candidate.bbox)) continue
+            sameRow = true
+            break
         }
-        return false
+        if (!sameRow) return null
+        val overlapsContainer = minOf(line.bbox.right, container.bbox.right) >
+            maxOf(line.bbox.left, container.bbox.left)
+        if (overlapsContainer) return listOf(fragmentIndex)
+        // A lone block to the right/left of a multi-line paragraph is usually a
+        // table cell or a caption column. Allow it only when it continues a
+        // justified row with another single-line fragment on the same side
+        // (e.g. «Բրեյնոգրաֆ» + «հայկական»): the row is fragmented into words.
+        val witness = sameRowChainWitnessIndex(blocks, container, fragmentIndex, line.bbox)
+        if (witness < 0) return null
+        return listOf(fragmentIndex, witness)
+    }
+
+    private fun sameRowWithinGap(a: BoundingBox, b: BoundingBox): Boolean {
+        val aHeight = a.height.toFloat()
+        val bHeight = b.height.toFloat()
+        if (aHeight <= 0f || bHeight <= 0f) return false
+        val minHeight = minOf(aHeight, bHeight)
+        val maxHeight = maxOf(aHeight, bHeight)
+        if (maxHeight > minHeight * FRAGMENT_HEIGHT_RATIO) return false
+        val verticalOverlap = minOf(a.bottom, b.bottom) - maxOf(a.top, b.top)
+        if (verticalOverlap < minHeight * FRAGMENT_OVERLAP_RATIO) return false
+        val horizontalGap = maxOf(0, maxOf(a.left, b.left) - minOf(a.right, b.right))
+        return horizontalGap <= minHeight * FRAGMENT_GAP_FACTOR
+    }
+
+    private fun sameRowChainWitnessIndex(
+        blocks: List<OcrBlock>,
+        container: OcrBlock,
+        fragmentIndex: Int,
+        lineBox: BoundingBox,
+    ): Int {
+        val toRight = lineBox.left >= container.bbox.right
+        val toLeft = lineBox.right <= container.bbox.left
+        if (!toRight && !toLeft) return -1
+        for (k in blocks.indices) {
+            if (k == fragmentIndex) continue
+            val other = blocks[k]
+            if (other === container) continue
+            if (other.lines.size != 1) continue
+            val otherBox = other.lines[0].bbox
+            val onSameSide = if (toRight) {
+                otherBox.left >= lineBox.right
+            } else {
+                otherBox.right <= lineBox.left
+            }
+            if (!onSameSide) continue
+            if (sameRowWithinGap(lineBox, otherBox)) return k
+        }
+        return -1
     }
 
     /**

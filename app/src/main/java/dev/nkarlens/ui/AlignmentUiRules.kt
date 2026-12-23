@@ -3,10 +3,11 @@ package dev.nkarlens.ui
 object AlignmentUiRules {
     fun canOpenAlign(
         hasImage: Boolean,
+        alignmentReady: Boolean,
         lensActive: Boolean,
         editActive: Boolean,
         alignmentActive: Boolean,
-    ): Boolean = hasImage && !lensActive && !editActive && !alignmentActive
+    ): Boolean = hasImage && alignmentReady && !lensActive && !editActive && !alignmentActive
 
     fun canResetAlignment(
         applied: Boolean,
