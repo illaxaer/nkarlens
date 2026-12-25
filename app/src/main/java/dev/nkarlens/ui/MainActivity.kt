@@ -993,8 +993,15 @@ class MainActivity : AppCompatActivity() {
         )
         binding.resetAlign.isEnabled = canReset
         binding.resetAlign.alpha = if (canReset) 1f else 0.38f
-        val canEdit = state.blocks.isNotEmpty() && !state.lensActive && !state.alignment.active &&
-            (!state.busy || state.translatingIds.isNotEmpty())
+        val canEdit = EditUiRules.canOpenFrames(
+            state.image != null,
+            state.alignmentReady,
+            state.lensActive,
+            state.alignment.active,
+            state.alignment.busy,
+            state.busy,
+            state.translatingIds.isNotEmpty(),
+        )
         binding.editFrames.isEnabled = canEdit
         binding.editFrames.alpha = if (canEdit) 1f else 0.38f
         val canChoosePhoto = AlignmentUiRules.canChooseNewPhoto(

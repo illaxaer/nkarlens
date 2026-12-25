@@ -273,4 +273,19 @@ class BlockEditPlannerPersistenceTest {
         assertEquals(BoundingBox(10, 10, 90, 90), block.frameRect)
         assertTrue(block.dirty)
     }
+
+    @Test
+    fun `new forced frame on empty existing creates first block`() {
+        val fresh = OcrLine("հայերեն", 90, BoundingBox(350, 350, 600, 380))
+        val plan = BlockEditPlanner.plan(
+            listOf(EditFrame(-1, BoundingBox(333, 333, 666, 666), forcedLines = listOf(fresh))),
+            listOf(fresh),
+            emptyMap(),
+        )
+        val block = plan.blocks.single()
+        assertEquals(0, block.id)
+        assertEquals(BlockChange.NEW, block.change)
+        assertEquals(listOf(fresh), block.lines)
+        assertTrue(plan.removedIds.isEmpty())
+    }
 }

@@ -500,6 +500,20 @@ class FrameEditSessionTest {
         assertEquals(-2, updated.nextFrameId)
     }
 
+    @Test
+    fun `empty session can add frame and fill it with forced lines`() {
+        val empty = FrameEditSession.start(
+            membership = emptyMap(), lines = emptyList(),
+            imageWidth = w, imageHeight = h, handleRadiusPx = handle,
+        )
+        val added = FrameEditSession.addDefaultFrame(empty)
+        val fresh = listOf(line("հայերեն", 350, 350, 600, 380))
+        val updated = FrameEditSession.replaceLines(added, -1, fresh)
+        assertEquals(fresh, FrameEditSession.memberLines(updated, -1))
+        assertEquals(fresh, updated.lines)
+        assertEquals("հայերեն", FrameEditSession.composedText(updated, -1))
+    }
+
     // 22 — device round 3 (2026-11-25), решение пользователя: рамок внутри
     // рамок не бывает — после жеста вложенные рамки поглощаются.
     @Test

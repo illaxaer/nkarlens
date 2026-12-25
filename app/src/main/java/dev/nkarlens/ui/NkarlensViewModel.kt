@@ -1440,7 +1440,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             return
         }
         val current = _state.value ?: return
-        if (current.blocks.isEmpty()) return
+        if (!current.alignmentReady || current.alignment.busy) return
         val bitmap = activeBitmapLease()?.peek() ?: return
         // Manual «Точнее» does not set busy; cancel it here too, otherwise the pass keeps
         // publishing partial translations while the user edits frames and the commit copies
