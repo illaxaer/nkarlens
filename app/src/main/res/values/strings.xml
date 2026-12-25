@@ -182,7 +182,6 @@
     <string name="align_apply">Apply</string>
     <string name="align_reset">Reset alignment</string>
     <string name="align_suggesting">Finding text edges…</string>
-    <string name="align_suggested">Suggested text area — adjust if needed.</string>
     <string name="align_auto_hint">Auto-detected area — drag corners to adjust. Pinch to zoom.</string>
     <string name="align_reset_short">Reset</string>
 </resources>

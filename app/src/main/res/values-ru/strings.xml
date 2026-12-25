@@ -182,7 +182,6 @@
     <string name="align_apply">Применить</string>
     <string name="align_reset">Сбросить выравнивание</string>
     <string name="align_suggesting">Ищу края текста…</string>
-    <string name="align_suggested">Предложенная область текста — поправьте при необходимости.</string>
     <string name="align_auto_hint">Область найдена автоматически — потяните углы, чтобы поправить. Щипок — масштаб.</string>
     <string name="align_reset_short">Сбросить</string>
 </resources>

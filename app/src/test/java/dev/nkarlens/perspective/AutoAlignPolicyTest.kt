@@ -9,7 +9,12 @@ class AutoAlignPolicyTest {
     private fun info(
         nAll: Int = 10, nClusters: Int = 1, nMerged: Int = 1, nSelected: Int = 10,
         orient: Double? = 0.0, snapped: Boolean = false,
-    ) = AutoQuadInfo(nAll, nClusters, nMerged, nSelected, orient, orient, snapped)
+        coverage: Double = 1.0, nCut: Int = 0, snapScore: Double = 1.0,
+        snapFailed: Boolean = false,
+    ) = AutoQuadInfo(
+        nAll, nClusters, nMerged, nSelected, orient, orient, snapped,
+        coverage = coverage, nCut = nCut, snapScore = snapScore, snapFailed = snapFailed,
+    )
 
     private fun rect(l: Double, t: Double, r: Double, b: Double) =
         listOf(Pt(l, t), Pt(r, t), Pt(r, b), Pt(l, b))
@@ -66,5 +71,39 @@ class AutoAlignPolicyTest {
         val quad = listOf(Pt(0.0, 989.0), Pt(1829.0, 281.0), Pt(2310.0, 3259.0), Pt(1260.0, 3988.0))
         val info = AutoQuadInfo(39, 1, 1, 39, -25.26, -25.26, true)
         assertEquals(AutoAlignReason.APPLY, AutoAlignPolicy.decide(quad, info, 2310, 4096).reason)
+    }
+
+    @Test fun rejectsQuadThatCutsOrDropsText() {
+        val quad = rect(20.0, 20.0, 980.0, 980.0)
+        assertEquals(AutoAlignReason.CUT_TEXT,
+            AutoAlignPolicy.decide(quad, info(nCut = 1), 1000, 1000).reason)
+        assertEquals(AutoAlignReason.LOW_COVERAGE,
+            AutoAlignPolicy.decide(quad, info(coverage = 0.95), 1000, 1000).reason)
+        // A cut is reported even when the snap score is also weak (DSC_0042).
+        assertEquals(AutoAlignReason.CUT_TEXT,
+            AutoAlignPolicy.decide(quad, info(snapped = true, nCut = 1, snapScore = 0.10), 1000, 1000).reason)
+        // Exactly at the threshold gates pass.
+        assertEquals(AutoAlignReason.APPLY,
+            AutoAlignPolicy.decide(quad, info(coverage = 0.98), 1000, 1000).reason)
+    }
+
+    @Test fun rejectsFailedOrWeakEdgeSnap() {
+        val quad = rect(20.0, 20.0, 980.0, 980.0)
+        assertEquals(AutoAlignReason.SNAP_FAILED,
+            AutoAlignPolicy.decide(quad, info(snapped = true, snapFailed = true), 1000, 1000).reason)
+        assertEquals(AutoAlignReason.SNAP_FAILED,
+            AutoAlignPolicy.decide(quad, info(snapped = true, snapFailed = true, snapScore = 0.9), 1000, 1000).reason)
+        assertEquals(AutoAlignReason.LOW_SNAP_SCORE,
+            AutoAlignPolicy.decide(quad, info(snapped = true, snapScore = 0.10), 1000, 1000).reason)
+        assertEquals(AutoAlignReason.APPLY,
+            AutoAlignPolicy.decide(quad, info(snapped = true, snapScore = AutoAlignPolicy.MIN_SNAP_SCORE), 1000, 1000).reason)
+        // Snapping did not happen / failed without a snap: score is ignored.
+        assertEquals(AutoAlignReason.APPLY,
+            AutoAlignPolicy.decide(quad, info(snapped = false, snapScore = 0.0, snapFailed = true), 1000, 1000).reason)
+    }
+
+    @Test fun rejectsNoComponentsEvenWhenOtherFieldsLookValid() {
+        assertEquals(AutoAlignReason.MULTI_CLUSTER,
+            AutoAlignPolicy.decide(rect(20.0, 20.0, 980.0, 980.0), info(nAll = 0, nSelected = 0), 1000, 1000).reason)
     }
 }

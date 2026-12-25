@@ -13,6 +13,7 @@ import dev.nkarlens.ocr.BlockSegmenter
 import dev.nkarlens.ocr.CropRotator
 import dev.nkarlens.ocr.DetectedLayout
 import dev.nkarlens.ocr.OcrConfig
+import dev.nkarlens.ocr.OcrProbe
 import dev.nkarlens.ocr.OcrEngine
 import dev.nkarlens.ocr.OcrLine
 import dev.nkarlens.ocr.OcrProgress
@@ -262,13 +263,17 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
     }
 
     override fun probeConfidence(bitmap: Bitmap, box: BoundingBox, rotationDegrees: Int): Float =
-        gate.enter { synchronized(lock) { probeConfidenceLocked(bitmap, box, rotationDegrees) } }
+        probe(bitmap, box, rotationDegrees).confidence
 
-    private fun probeConfidenceLocked(bitmap: Bitmap, box: BoundingBox, rotationDegrees: Int): Float {
+    override fun probe(bitmap: Bitmap, box: BoundingBox, rotationDegrees: Int): OcrProbe =
+        gate.enter { synchronized(lock) { probeLocked(bitmap, box, rotationDegrees) } }
+
+    private fun probeLocked(bitmap: Bitmap, box: BoundingBox, rotationDegrees: Int): OcrProbe {
         ensureSessions()
+        val empty = OcrProbe(0f, 0)
         val w = bitmap.width
         val h = bitmap.height
-        if (w <= 0 || h <= 0) return 0f
+        if (w <= 0 || h <= 0) return empty
 
         // Clamp box to bitmap bounds.
         val left = box.left.coerceIn(0, w)
@@ -277,11 +282,11 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
         val bottom = box.bottom.coerceIn(0, h)
         val cw = right - left
         val ch = bottom - top
-        if (cw <= 0 || ch <= 0) return 0f
+        if (cw <= 0 || ch <= 0) return empty
 
         val cropPixels = IntArray(cw * ch)
         bitmap.getPixels(cropPixels, 0, cw, left, top, cw, ch)
-        if (cropPixels.isEmpty()) return 0f
+        if (cropPixels.isEmpty()) return empty
 
         // Rotate the crop by rotationDegrees (0/90/180/270 CW).
         val (rotatedPixels, rotatedW, rotatedH) = CropRotator.rotate(cropPixels, cw, ch, rotationDegrees)
@@ -289,7 +294,7 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
         // Preprocess WITHOUT auto-rotate to avoid double-rotation hazard:
         // the probe path rotates the crop explicitly by rotationDegrees, so the
         // built-in tall-crop auto-rotate would over-rotate.
-        val recInput = RecPreprocess.preprocessLine(rotatedPixels, rotatedW, rotatedH, autoRotate = false) ?: return 0f
+        val recInput = RecPreprocess.preprocessLine(rotatedPixels, rotatedW, rotatedH, autoRotate = false) ?: return empty
 
         val e = env!!
         val recTensor = OnnxTensor.createTensor(
@@ -307,12 +312,13 @@ class PaddleOcrEngine(private val context: Context) : OcrEngine {
                     val shape = recOut.info.shape
                     val timesteps = if (shape.size >= 2) shape[1].toInt() else 0
                     val classes = if (shape.size >= 3) shape[2].toInt() else 0
-                    if (timesteps <= 0 || classes <= 0) return 0f
+                    if (timesteps <= 0 || classes <= 0) return empty
                     val logits = FloatArray(timesteps * classes)
                     recBuf.get(logits)
                     val decoded = (decoder!!).decode(logits, timesteps)
-                    if (decoded.text.isEmpty()) return 0f
-                    return decoded.confidence.toFloat()
+                    if (decoded.text.isEmpty()) return empty
+                    val chars = decoded.text.count { !it.isWhitespace() }
+                    return OcrProbe(decoded.confidence.toFloat(), chars)
                 } finally {
                     recOut.close()
                 }

@@ -249,9 +249,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         val decision = withContext(Dispatchers.Default) {
             TextOrientation.decide(layout.boxes, layout.components, source.width, source.height) { box, rotation ->
                 val t0 = SystemClock.elapsedRealtime()
-                val conf = engine.probeConfidence(source, box, rotation)
+                val probe = engine.probe(source, box, rotation)
                 probeMs += SystemClock.elapsedRealtime() - t0
-                conf
+                probe
             }
         }
         val orientMs = SystemClock.elapsedRealtime() - start
@@ -286,6 +286,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         currentReceiptContext = false
         alignmentSuggestionJob?.cancel()
         alignmentSuggestionJob = null
+        alignmentApplyJob?.cancel()
+        alignmentApplyJob = null
+        applyPreviousStatus = null
         appliedQuad = null
         suggestedQuad = null
         update { copy(alignment = AlignmentState(), alignmentReady = false) }
@@ -390,7 +393,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                             "autoAlign apply=${autoDecision.apply} reason=${autoDecision.reason} " +
                                 "quad=${auto.quad != null} nAll=${auto.info.nAll} " +
                                 "nClusters=${auto.info.nClusters} nMerged=${auto.info.nMerged} " +
-                                "nSelected=${auto.info.nSelected} snapped=${auto.info.snapped}",
+                                "nSelected=${auto.info.nSelected} snapped=${auto.info.snapped} " +
+                                "orientedDeg=${auto.info.orientedDeg?.let { "%.2f".format(it) }} " +
+                                "coverage=${"%.4f".format(auto.info.coverage)} nCut=${auto.info.nCut} " +
+                                "snapScore=${"%.3f".format(auto.info.snapScore)} snapFailed=${auto.info.snapFailed}",
                         )
                     }
                 } catch (e: Throwable) {
@@ -494,13 +500,16 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     previousAligned?.retire()
                 }
 
-                recognizeAndTranslate(finalBitmap, finalRotation, finalBoxes)
+                recognizeAndTranslate(finalRotation, finalBoxes)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: OutOfMemoryError) {
                 update {
                     copy(
                         busy = false,
+                        image = null,
+                        alignment = AlignmentState(),
+                        alignmentReady = false,
                         error = app.getString(R.string.error_image_too_large),
                     )
                 }
@@ -510,6 +519,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 update {
                     copy(
                         busy = false,
+                        image = null,
+                        alignment = AlignmentState(),
+                        alignmentReady = false,
                         status = StatusText(R.string.error_load),
                         error = e.message,
                         translationAvailable = isTranslationAvailable(target),
@@ -520,7 +532,6 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     }
 
     private suspend fun recognizeAndTranslate(
-        bitmapForDisplay: Bitmap,
         rotationAngle: Int,
         precomputedBoxes: List<BoundingBox>?,
     ) {
@@ -555,7 +566,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     withContext(Dispatchers.Default) {
                         val precomputed = precomputedBoxes
                         if (precomputed != null && precomputed.isNotEmpty()) {
-                            // angle==0 path: reuse the det boxes from the gate (no double detection).
+                            // Reuse det boxes from the gate/orientation pass (no double detection).
                             // F8: guard against an empty precomputed list — fall through to fresh
                             // detection rather than calling recognize with empty boxes (which would
                             // yield no text from a hypothetical default-interface engine).
@@ -798,6 +809,94 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
 
     private fun activeBitmapLease(): RefCountedLease<Bitmap>? = alignedBitmap ?: baseBitmap
 
+    /** Launches the background translation pass for [ids] (resumed after a cancelled Apply). */
+    private fun launchFinishTranslation(ids: Set<Int>, logLabel: String) {
+        jobs.launchRetranslate {
+            val progressScope = this
+            try {
+                translateIdsSequentially(ids, progressScope)
+                AppLog.i("JOB", "$logLabel blanks=${ids.size} translateMs=$lastTranslateMs")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val target = _state.value?.language ?: Language.RU
+                update {
+                    copy(
+                        busy = false,
+                        status = StatusText(R.string.error_translate, listOf(e.message ?: "")),
+                        error = e.message ?: "translate",
+                        translationAvailable = isTranslationAvailable(target),
+                        translatingIds = emptySet(),
+                    )
+                }
+            }
+        }
+    }
+
+    /** Restores state when an in-flight Apply job is cancelled externally (e.g. model install). */
+    private fun recoverCancelledApply(restoredStatus: StatusText?) {
+        val current = _state.value ?: return
+        val cleared = PerspectiveAlignment.clearBusy(current.alignment)
+        val plan = AlignmentResume.plan(
+            blocks = current.blocks,
+            ocrInProgress = restoredStatus?.resId == R.string.status_ocr,
+        )
+        when (plan.action) {
+            AlignmentResumeAction.FINISH_TRANSLATION -> {
+                AppLog.i("ALIGN", "apply cancelled externally: resume translation blanks=${plan.translationIds.size}")
+                update {
+                    copy(
+                        busy = true,
+                        error = null,
+                        status = StatusText(R.string.status_translate),
+                        translatingIds = plan.translationIds,
+                        alignment = cleared,
+                    )
+                }
+                launchFinishTranslation(plan.translationIds, "align apply cancel resume")
+            }
+            AlignmentResumeAction.RESTART_OCR -> {
+                AppLog.i("ALIGN", "apply cancelled externally: restart OCR")
+                update {
+                    copy(
+                        busy = true,
+                        error = null,
+                        status = StatusText(R.string.status_ocr),
+                        translatingIds = emptySet(),
+                        alignment = cleared,
+                    )
+                }
+                jobs.launchAnalysis {
+                    val image = activeBitmapLease()?.peek()
+                    if (image == null) {
+                        update {
+                            copy(
+                                busy = false,
+                                status = StatusText(R.string.error_load),
+                                error = app.getString(R.string.error_load),
+                                alignment = PerspectiveAlignment.clearBusy(alignment),
+                            )
+                        }
+                        return@launchAnalysis
+                    }
+                    recognizeAndTranslate(current.rotationDegrees, null)
+                }
+            }
+            AlignmentResumeAction.NONE -> {
+                AppLog.i("ALIGN", "apply cancelled externally: restore idle")
+                update {
+                    copy(
+                        busy = false,
+                        error = null,
+                        status = restoredStatus,
+                        translatingIds = emptySet(),
+                        alignment = cleared,
+                    )
+                }
+            }
+        }
+    }
+
     /** Bitmap shown in the alignment editor: always the unrectified oriented original. */
     fun alignmentBitmap(): Bitmap? = baseBitmap?.peek()
 
@@ -849,30 +948,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                                 alignment = resumed,
                             )
                         }
-                        jobs.launchRetranslate {
-                            val progressScope = this
-                            try {
-                                translateIdsSequentially(resumePlan.translationIds, progressScope)
-                                AppLog.i(
-                                    "JOB",
-                                    "align apply cancel resume blanks=${resumePlan.translationIds.size} " +
-                                        "translateMs=$lastTranslateMs",
-                                )
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                val target = _state.value?.language ?: Language.RU
-                                update {
-                                    copy(
-                                        busy = false,
-                                        status = StatusText(R.string.error_translate, listOf(e.message ?: "")),
-                                        error = e.message ?: "translate",
-                                        translationAvailable = isTranslationAvailable(target),
-                                        translatingIds = emptySet(),
-                                    )
-                                }
-                            }
-                        }
+                        launchFinishTranslation(resumePlan.translationIds, "align apply cancel resume")
                     }
                     AlignmentResumeAction.RESTART_OCR -> {
                         AppLog.i("ALIGN", "apply cancel reopen action=RESTART_OCR")
@@ -899,7 +975,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                                 }
                                 return@launchAnalysis
                             }
-                            recognizeAndTranslate(image, rotation, null)
+                            recognizeAndTranslate(rotation, null)
                         }
                     }
                     AlignmentResumeAction.NONE -> {
@@ -1003,10 +1079,12 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun cancelAlignment() {
+        val current = _state.value ?: return
+        if (current.alignment.busy) return
         alignmentSuggestionJob?.cancel()
         alignmentSuggestionJob = null
         alignmentRevision++
-        update { copy(alignment = _state.value?.alignment?.copy(active = false, suggesting = false, busy = false) ?: AlignmentState()) }
+        update { copy(alignment = current.alignment.copy(active = false, suggesting = false, busy = false)) }
     }
 
     fun applyAlignment() {
@@ -1037,9 +1115,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             )
         }
         val job = jobs.launchAnalysis {
-            yield()
             val self = currentCoroutineContext()[Job]
             try {
+                yield()
                 val source = handle.acquire()
                 if (source == null) {
                     if (alignmentApplyJob === self) {
@@ -1125,7 +1203,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         alignmentApplyJob = null
                         applyPreviousStatus = null
                     }
-                    recognizeAndTranslate(finalBitmap, finalRotation, finalBoxes)
+                    recognizeAndTranslate(finalRotation, finalBoxes)
                 } catch (e: Throwable) {
                     if (!committed) {
                         if (newLease != null) {
@@ -1142,7 +1220,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 AppLog.i("ALIGN", "apply cancelled")
                 if (alignmentApplyJob === self) {
                     alignmentApplyJob = null
+                    val restored = applyPreviousStatus
                     applyPreviousStatus = null
+                    recoverCancelledApply(restored)
                 }
                 throw e
             } catch (e: OutOfMemoryError) {
@@ -1179,11 +1259,19 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
             }
         }
         alignmentApplyJob = job
+        val restoredForCompletion = previousStatus
+        job.invokeOnCompletion { cause ->
+            if (cause is CancellationException && alignmentApplyJob === job) {
+                alignmentApplyJob = null
+                applyPreviousStatus = null
+                viewModelScope.launch { recoverCancelledApply(restoredForCompletion) }
+            }
+        }
     }
 
     fun resetAlignment() {
         val current = _state.value ?: return
-        if (current.alignment.busy) return
+        if (current.alignment.busy || !current.alignment.applied) return
         val base = baseBitmap ?: return
         val original = base.peek() ?: return
         AppLog.i("ALIGN", "reset start original=${original.width}x${original.height}")
@@ -1216,7 +1304,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         oldAligned?.retire()
         val precomputed = baseDetBoxes
         jobs.launchAnalysis {
-            recognizeAndTranslate(original, baseRotationAngle, precomputed)
+            recognizeAndTranslate(baseRotationAngle, precomputed)
         }
     }
 

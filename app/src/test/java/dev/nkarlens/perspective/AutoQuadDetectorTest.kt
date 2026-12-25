@@ -69,6 +69,8 @@ class AutoQuadDetectorTest {
         assertTrue(QuadMath.isValidQuad(q!!, 1000, 1000))
         assertTrue(QuadMath.area(q) > 0.35 * 1_000_000)
         assertEquals(6, res.info.nSelected)
+        assertEquals(1.0, res.info.coverage, 1e-6)
+        assertEquals(0, res.info.nCut)
     }
 
     @Test fun prunesTinyDistantOutlierComponent() {
@@ -116,8 +118,15 @@ class AutoQuadDetectorTest {
             )
         }
         val res = AutoQuadDetector.detect(comps, 1000, 1000)
-        assertNotNull(res.quad)
-        assertTrue(QuadMath.isValidQuad(res.quad!!, 1000, 1000))
+        val q = res.quad
+        assertNotNull(q)
+        assertTrue(QuadMath.isValidQuad(q!!, 1000, 1000))
+        val ordered = QuadMath.orderQuad(q)
+        val top = ordered[0].distanceTo(ordered[1])
+        val side = ordered[1].distanceTo(ordered[2])
+        assertTrue("sideways page should be tall: top=$top side=$side", side > top * 1.5)
+        assertEquals(1.0, res.info.coverage, 1e-6)
+        assertEquals(0, res.info.nCut)
     }
 
     @Test fun edgeSnapRefinesQuadToSyntheticPageEdges() {
@@ -146,8 +155,15 @@ class AutoQuadDetectorTest {
             )
         }
         val res = AutoQuadDetector.detect(comps, w, h, map)
-        assertNotNull(res.quad)
-        assertTrue(QuadMath.isValidQuad(res.quad!!, w, h))
+        val q = res.quad
+        assertNotNull(q)
+        assertTrue(QuadMath.isValidQuad(q!!, w, h))
+        assertTrue("expected edge snap to fire: ${res.info}", res.info.snapped)
+        val ordered = QuadMath.orderQuad(q)
+        assertTrue("left edge ${ordered[0].x} should approach page border 60", kotlin.math.abs(ordered[0].x - 60.0) < 12.0)
+        assertTrue("top edge ${ordered[0].y} should approach page border 70", kotlin.math.abs(ordered[0].y - 70.0) < 12.0)
+        assertTrue("right edge ${ordered[1].x} should approach page border 240", kotlin.math.abs(ordered[1].x - 240.0) < 12.0)
+        assertTrue("bottom edge ${ordered[2].y} should approach page border 230", kotlin.math.abs(ordered[2].y - 230.0) < 12.0)
     }
 
 
@@ -209,6 +225,59 @@ class AutoQuadDetectorTest {
         assertTrue(QuadMath.isValidQuad(q, 1000, 800))
         assertEquals(80.0, q[0].x, 1e-6)
         assertEquals(64.0, q[0].y, 1e-6)
+    }
+
+
+    @Test fun sheetNearFrameEdgeNeverReturnsQuadCuttingText() {
+        // DSC_0042-like: tilted sheet whose right side runs close to the frame;
+        // unbounded hull-tangent extrapolation used to place a corner on the
+        // table and cut right-hand lines.
+        val comps = ArrayList<TextComponent>()
+        val lines = listOf(
+            Triple(180.0, 240.0, 420.0), Triple(210.0, 500.0, 380.0),
+            Triple(250.0, 900.0, 420.0), Triple(300.0, 870.0, 430.0),
+            Triple(360.0, 880.0, 440.0), Triple(420.0, 860.0, 450.0),
+            Triple(500.0, 880.0, 400.0), Triple(560.0, 840.0, 430.0),
+            Triple(650.0, 830.0, 450.0), Triple(710.0, 800.0, 420.0),
+            Triple(790.0, 780.0, 410.0), Triple(850.0, 760.0, 400.0),
+        )
+        for ((y, left, right) in lines) {
+            val pts = FloatArray(4 * 60 * 2)
+            var k = 0
+            for (row in 0..3) for (j in 0 until 60) {
+                val f = j / 59.0
+                pts[k++] = (left + (right - left) * f).toFloat()
+                pts[k++] = (y + row * 10.0).toFloat()
+            }
+            comps += TextComponent(
+                bbox = BoundingBox(left.toInt(), y.toInt(), right.toInt(), (y + 30).toInt()),
+                points = pts, area = 240, meanProb = 0.9f,
+            )
+        }
+        val res = AutoQuadDetector.detect(comps, 1000, 1400)
+        val q = res.quad
+        assertNotNull("detector must still offer a suggestion for a tilted sheet", q)
+        assertTrue(QuadMath.isValidQuad(q!!, 1000, 1400))
+        assertTrue("coverage=${res.info.coverage}", res.info.coverage >= 0.98)
+        org.junit.Assert.assertEquals("nCut=${res.info.nCut}", 0, res.info.nCut)
+        val hull = QuadMath.convexHull(comps.flatMap { c ->
+            (0 until c.pointCount).map { p -> Pt(c.points[p * 2].toDouble(), c.points[p * 2 + 1].toDouble()) }
+        })
+        for (corner in q) {
+            var best = Double.MAX_VALUE
+            for (i in hull.indices) {
+                val a = hull[i]
+                val b = hull[(i + 1) % hull.size]
+                val vx = b.x - a.x
+                val vy = b.y - a.y
+                val len2 = vx * vx + vy * vy
+                val t = if (len2 < 1e-12) 0.0 else (((corner.x - a.x) * vx + (corner.y - a.y) * vy) / len2).coerceIn(0.0, 1.0)
+                val dx = corner.x - (a.x + vx * t)
+                val dy = corner.y - (a.y + vy * t)
+                best = minOf(best, kotlin.math.hypot(dx, dy))
+            }
+            assertTrue("corner far from text $best", best <= 1400.0 * 0.35)
+        }
     }
 
     private fun assertEquals(expected: Int, actual: Int) =

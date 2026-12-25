@@ -46,7 +46,6 @@ class PerspectiveEditView @JvmOverloads constructor(
     private var lastPinchMidY = 0f
     private var dragHandleX = 0f
     private var dragHandleY = 0f
-    private var activePointerId = MotionEvent.INVALID_POINTER_ID
 
     /** Called with new corner coordinates in image space while dragging. */
     var onCornerMoved: ((index: Int, x: Double, y: Double) -> Unit)? = null
@@ -169,7 +168,6 @@ class PerspectiveEditView @JvmOverloads constructor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val z = currentZoom(image)
-                activePointerId = event.getPointerId(0)
                 lastX = event.x
                 lastY = event.y
                 val handlePoints = ptsView(z)
@@ -227,8 +225,8 @@ class PerspectiveEditView @JvmOverloads constructor(
                         dragHandleX, dragHandleY, lastX, lastY, event.x, event.y,
                     )
                     val (ix, iy) = z.unmapPoint(vx, vy)
-                    val x = ix.coerceIn(0f, (image.width - 1).toFloat()).toDouble()
-                    val y = iy.coerceIn(0f, (image.height - 1).toFloat()).toDouble()
+                    val x = ix.coerceIn(0f, image.width.toFloat()).toDouble()
+                    val y = iy.coerceIn(0f, image.height.toFloat()).toDouble()
                     val updated = corners.toMutableList()
                     updated[activeCorner] = Pt(x, y)
                     corners = updated
@@ -259,7 +257,6 @@ class PerspectiveEditView @JvmOverloads constructor(
                 activeCorner = -1
                 panning = false
                 lastPinchDistance = 0f
-                activePointerId = MotionEvent.INVALID_POINTER_ID
                 if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
                 invalidate()
                 return true

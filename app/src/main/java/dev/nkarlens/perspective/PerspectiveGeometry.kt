@@ -82,6 +82,23 @@ object QuadMath {
     fun clampToImage(q: List<Pt>, imageW: Int, imageH: Int): List<Pt> =
         q.map { Pt(it.x.coerceIn(0.0, imageW.toDouble()), it.y.coerceIn(0.0, imageH.toDouble())) }
 
+    /** True when [p] lies inside convex [quad] within [tolerance] pixels of its edges. */
+    fun containsPoint(quad: List<Pt>, p: Pt, tolerance: Double = 0.0): Boolean {
+        if (quad.size != 4) return false
+        val sign = if (signedArea(quad) >= 0.0) 1.0 else -1.0
+        for (i in 0 until 4) {
+            val a = quad[i]
+            val b = quad[(i + 1) % 4]
+            val dx = b.x - a.x
+            val dy = b.y - a.y
+            val len = hypot(dx, dy)
+            if (len < 1e-9) continue
+            val cross = sign * (dx * (p.y - a.y) - dy * (p.x - a.x))
+            if (cross < -tolerance * len) return false
+        }
+        return true
+    }
+
     fun intersectLines(n1: Pt, c1: Double, n2: Pt, c2: Double): Pt? {
         val det = n1.x * n2.y - n1.y * n2.x
         if (abs(det) < 1e-7) return null

@@ -5,7 +5,8 @@ import kotlin.math.atan2
 import kotlin.math.sqrt
 
 enum class AutoAlignReason {
-    APPLY, NO_QUAD, INVALID_QUAD, TINY_REGION, MULTI_CLUSTER, LOW_SELECTION, NO_BENEFIT
+    APPLY, NO_QUAD, INVALID_QUAD, TINY_REGION, MULTI_CLUSTER, LOW_SELECTION,
+    SNAP_FAILED, LOW_SNAP_SCORE, CUT_TEXT, LOW_COVERAGE, NO_BENEFIT
 }
 
 data class AutoAlignDecision(val apply: Boolean, val reason: AutoAlignReason)
@@ -16,6 +17,8 @@ object AutoAlignPolicy {
     const val MIN_TILT_DEG = 4.0
     const val MIN_EDGE_DEVIATION_DEG = 2.0
     const val MIN_INSET_FRAC = 0.06
+    const val MIN_COVERAGE = 0.98
+    const val MIN_SNAP_SCORE = 0.15
 
     fun decide(quad: List<Pt>?, info: AutoQuadInfo, imageW: Int, imageH: Int): AutoAlignDecision {
         if (quad == null || quad.size != 4) return AutoAlignDecision(false, AutoAlignReason.NO_QUAD)
@@ -31,6 +34,18 @@ object AutoAlignPolicy {
         val selectedShare = info.nSelected.toDouble() / info.nAll.toDouble()
         if (selectedShare < MIN_SELECTED_SHARE) {
             return AutoAlignDecision(false, AutoAlignReason.LOW_SELECTION)
+        }
+        if (info.snapped && info.snapFailed) {
+            return AutoAlignDecision(false, AutoAlignReason.SNAP_FAILED)
+        }
+        if (info.nCut > 0) {
+            return AutoAlignDecision(false, AutoAlignReason.CUT_TEXT)
+        }
+        if (info.coverage < MIN_COVERAGE) {
+            return AutoAlignDecision(false, AutoAlignReason.LOW_COVERAGE)
+        }
+        if (info.snapped && info.snapScore < MIN_SNAP_SCORE) {
+            return AutoAlignDecision(false, AutoAlignReason.LOW_SNAP_SCORE)
         }
 
         val tilt = info.robustOrientDeg?.let { normalizedTiltAbs(it) } ?: 0.0

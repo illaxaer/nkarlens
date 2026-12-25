@@ -61,7 +61,8 @@ class GradientMap private constructor(
             sorted.sort()
             val p90 = sorted[(0.9 * (sorted.size - 1)).toInt().coerceIn(0, sorted.size - 1)].toDouble()
             val gscale = p90 + 1e-6
-            val thr = max(p90, 0.15 * gscale)
+            // p90 is already the strong-edge threshold (0.15*gscale was always lower).
+            val thr = p90
             var strongCount = 0
             for (v in mag) if (v >= thr) strongCount++
             val step = if (strongCount > 120000) max(1, strongCount / 120000) else 1
@@ -341,7 +342,7 @@ object EdgeSnapper {
                             if (valScore > best.score + minGain) {
                                 best = Best(
                                     score = valScore,
-                                    raw = sc.score,
+                                    raw = eff,
                                     line = GradientMap.Line(nx, ny, cCand),
                                     ang = da,
                                     shift = cCand - support,

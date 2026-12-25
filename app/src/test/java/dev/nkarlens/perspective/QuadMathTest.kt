@@ -86,4 +86,17 @@ class QuadMathTest {
         assertEquals(800, small.width)
         assertEquals(1200, small.height)
     }
+
+    @Test fun containsPointHandlesEdgesAndOutside() {
+        val q = rect(10.0, 10.0, 50.0, 50.0)
+        assertTrue(QuadMath.containsPoint(q, Pt(30.0, 30.0)))
+        assertTrue(QuadMath.containsPoint(q, Pt(10.0, 10.0)))
+        assertTrue(QuadMath.containsPoint(q, Pt(10.0, 30.0), tolerance = 2.0))
+        assertTrue(QuadMath.containsPoint(q, Pt(8.5, 30.0), tolerance = 2.0))
+        org.junit.Assert.assertFalse(QuadMath.containsPoint(q, Pt(8.5, 30.0), tolerance = 1.0))
+        org.junit.Assert.assertFalse(QuadMath.containsPoint(q, Pt(60.0, 30.0)))
+        val clockwise = q.reversed()
+        assertTrue(QuadMath.containsPoint(clockwise, Pt(30.0, 30.0)))
+        org.junit.Assert.assertFalse(QuadMath.containsPoint(clockwise, Pt(0.0, 0.0)))
+    }
 }

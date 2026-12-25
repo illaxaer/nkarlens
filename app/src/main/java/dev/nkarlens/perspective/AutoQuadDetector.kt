@@ -18,6 +18,14 @@ data class AutoQuadInfo(
     val robustOrientDeg: Double? = null,
     val orientedDeg: Double? = null,
     val snapped: Boolean = false,
+    /** Share of selected component sample points inside the final quad. */
+    val coverage: Double = 1.0,
+    /** Number of selected components with at least one point outside the quad. */
+    val nCut: Int = 0,
+    /** Average edge-snap line score when snapping was attempted. */
+    val snapScore: Double = 1.0,
+    /** True when edge snapping could not produce a usable quad. */
+    val snapFailed: Boolean = false,
 )
 
 data class AutoQuadResult(
@@ -368,6 +376,8 @@ object AutoQuadDetector {
         return c
     }
 
+    private const val MAX_CORNER_DIST_FRAC = 0.25
+
     private fun quadFromAngles(
         theta: DoubleArray,
         hull: List<Pt>,
@@ -397,6 +407,24 @@ object AutoQuadDetector {
             penSum += r * r
         }
         val pen = penSum * wD * hD * 30.0
+        // M-1: cap how far a corner may extrapolate away from the text hull.
+        // Hull-tangent intersections have no data support beyond the text, so a
+        // corner far out on the background/table is a sign of a bad side fit.
+        val maxCornerGap = MAX_CORNER_DIST_FRAC * diag
+        for (p in corners) {
+            var best = Double.MAX_VALUE
+            for (i in hull.indices) {
+                val a = hull[i]
+                val b = hull[(i + 1) % hull.size]
+                val vx = b.x - a.x; val vy = b.y - a.y
+                val len2 = vx * vx + vy * vy
+                val t = if (len2 < 1e-12) 0.0 else ((p.x - a.x) * vx + (p.y - a.y) * vy) / len2
+                val tc = t.coerceIn(0.0, 1.0)
+                val d = hypot(p.x - (a.x + vx * tc), p.y - (a.y + vy * tc))
+                if (d < best) best = d
+            }
+            if (best > maxCornerGap) return AngleQuad(null, 1e18)
+        }
         return AngleQuad(corners, area + pen)
     }
 
@@ -492,6 +520,9 @@ object AutoQuadDetector {
         if (q.any { it.x < -0.25 * wD || it.x > 1.25 * wD || it.y < -0.25 * hD || it.y > 1.25 * hD }) {
             return Pair(null, null)
         }
+        // M-2: clamping an out-of-frame corner can cut a little text. Keep the
+        // clamped quad as a suggestion but report the cut in AutoQuadInfo so
+        // AutoAlignPolicy refuses to apply it silently.
         q = q.map { Pt(it.x.coerceIn(0.0, wD), it.y.coerceIn(0.0, hD)) }
         if (!QuadMath.isConvex(q) || QuadMath.area(q) < QuadMath.MIN_AREA_FRAC * wD * hD) {
             return Pair(null, null)
@@ -510,6 +541,27 @@ object AutoQuadDetector {
         val merged = mergeParagraphClusters(clusters, imageW, imageH)
         val doc = chooseDocumentCluster(merged) ?: return components
         return pruneOutliers(doc.comps)
+    }
+
+    internal data class TextCoverage(val coverage: Double, val nCut: Int)
+
+    internal fun textCoverage(quad: List<Pt>, comps: List<TextComponent>, tolerance: Double = 1.0): TextCoverage {
+        var total = 0
+        var inside = 0
+        var cut = 0
+        for (c in comps) {
+            val n = c.pointCount
+            if (n <= 0) continue
+            var compCut = false
+            for (i in 0 until n) {
+                val p = Pt(c.points[i * 2].toDouble(), c.points[i * 2 + 1].toDouble())
+                total++
+                if (QuadMath.containsPoint(quad, p, tolerance)) inside++ else compCut = true
+            }
+            if (compCut) cut++
+        }
+        val cov = if (total == 0) 1.0 else inside.toDouble() / total.toDouble()
+        return TextCoverage(cov, cut)
     }
 
     fun detect(
@@ -531,13 +583,18 @@ object AutoQuadDetector {
         )
         var q = q0
         var snapped = false
+        var snapScore = 1.0
+        var snapFailed = false
         if (q != null && gradientMap != null) {
             val snap = EdgeSnapper.snapQuad(q, sel, gradientMap)
+            snapScore = snap.score
+            snapFailed = snap.failed
             if (snap.changed && !snap.failed) {
                 // Work-grid rounding (workW = round(imageW * scale)) can map a
                 // snapped edge at workW back slightly past imageW when dividing
                 // by scale. Clamp to the real image bounds like the desktop
-                // pipeline does; fall back to q0 if clamping degenerates it.
+                // pipeline does; any resulting text cut is reported in
+                // AutoQuadInfo and gates the automatic apply below.
                 val clamped = QuadMath.clampToImage(snap.quad, imageW, imageH)
                 if (QuadMath.isValidQuad(clamped, imageW, imageH)) {
                     q = QuadMath.orderQuad(clamped)
@@ -545,6 +602,7 @@ object AutoQuadDetector {
                 }
             }
         }
+        val coverage = if (q != null) textCoverage(q, sel) else TextCoverage(0.0, sel.size)
         val info = AutoQuadInfo(
             nAll = components.size,
             nClusters = clusters.size,
@@ -553,6 +611,10 @@ object AutoQuadDetector {
             robustOrientDeg = ori?.let { Math.toDegrees(it) % 180.0 },
             orientedDeg = orientDeg,
             snapped = snapped,
+            coverage = coverage.coverage,
+            nCut = coverage.nCut,
+            snapScore = snapScore,
+            snapFailed = snapFailed,
         )
         return AutoQuadResult(q, info)
     }
