@@ -657,6 +657,36 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 // per-block «переводится…» — frames are visible while the
                 // translation runs, each card flips on its own result.
                 val pending = synchronized(blockInputs) { blockInputs.toList() }
+                if (pending.isEmpty()) {
+                    val noTextStatus = if (rotationAngle != 0) {
+                        StatusText(
+                            R.string.status_no_text,
+                            parts = listOf(
+                                StatusText(R.string.rotation_format, listOf(rotationAngle)),
+                            ),
+                        )
+                    } else {
+                        StatusText(R.string.status_no_text)
+                    }
+                    update {
+                        copy(
+                            busy = false,
+                            blocks = emptyList(),
+                            status = noTextStatus,
+                            lowConfidence = false,
+                            ocrEngine = result.engineName,
+                            ocrMs = result.elapsedMs,
+                            ocrLines = result.lines,
+                            translatingIds = emptySet(),
+                        )
+                    }
+                    AppLog.i(
+                        "JOB",
+                        "photo done ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
+                            "blocks=0 (all filtered)",
+                    )
+                    return
+                }
                 update {
                     copy(
                         blocks = pending.map {
