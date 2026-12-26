@@ -249,9 +249,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
         val decision = withContext(Dispatchers.Default) {
             TextOrientation.decide(layout.boxes, layout.components, source.width, source.height) { box, rotation ->
                 val t0 = SystemClock.elapsedRealtime()
-                val probe = engine.probe(source, box, rotation)
+                val confidence = engine.probeConfidence(source, box, rotation)
                 probeMs += SystemClock.elapsedRealtime() - t0
-                probe
+                confidence
             }
         }
         val orientMs = SystemClock.elapsedRealtime() - start

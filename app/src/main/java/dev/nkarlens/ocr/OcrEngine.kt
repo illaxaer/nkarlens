@@ -8,9 +8,6 @@ import java.io.Closeable
  * [dev.nkarlens.ocr.paddle.PaddleOcrEngine] is the current implementation, and a
  * different recognizer can be swapped in without touching the UI or translation code.
  */
-/** Result of a rotation probe: CTC confidence 0..100 and decoded character count. */
-data class OcrProbe(val confidence: Float, val charCount: Int)
-
 interface OcrEngine : Closeable {
     val name: String
 
@@ -47,12 +44,4 @@ interface OcrEngine : Closeable {
      * on the CtcDecoder scale 0..100 (NOT 0..1).
      */
     fun probeConfidence(bitmap: Bitmap, box: BoundingBox, rotationDegrees: Int): Float = 0f
-
-    /**
-     * Like [probeConfidence], but also returns how many characters were decoded
-     * so orientation scoring can ignore 1-2 letter garbage and weight long lines.
-     * Engines that only implement [probeConfidence] report charCount=0 (unknown).
-     */
-    fun probe(bitmap: Bitmap, box: BoundingBox, rotationDegrees: Int): OcrProbe =
-        OcrProbe(probeConfidence(bitmap, box, rotationDegrees), 0)
 }
