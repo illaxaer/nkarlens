@@ -9,8 +9,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
+import dev.nkarlens.BuildConfig
 import dev.nkarlens.R
 import dev.nkarlens.common.AppLog
+import dev.nkarlens.common.OcrDebugConfig
+import dev.nkarlens.common.OcrProfileDump
+import org.json.JSONObject
 import dev.nkarlens.common.BlockLogFormatter
 import dev.nkarlens.domain.AlignmentResume
 import dev.nkarlens.domain.AlignmentResumeAction
@@ -93,6 +97,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlin.jvm.Volatile
 import java.util.concurrent.atomic.AtomicReference
+import org.json.JSONArray
 
 /** One-shot events from the Lens tap path that the activity renders as UI. */
 sealed interface LensEvent {
@@ -303,9 +308,12 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 )
             }
             try {
+                val debug = BuildConfig.DEBUG
+                val preOcrStart = if (debug) SystemClock.elapsedRealtime() else 0L
                 val loaded = withContext(Dispatchers.IO) {
                     BitmapLoader(app.contentResolver).load(uri)
                 }
+                val loadMs = if (debug) SystemClock.elapsedRealtime() - preOcrStart else 0L
 
                 // DF1: publish the thumbnail immediately so the user sees
                 // "the photo opened" while the rotation gate runs in the
@@ -329,18 +337,31 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 var gateDetBoxes: List<BoundingBox>? = null
                 var gateComponents: List<TextComponent> = emptyList()
                 var gateEngine: OcrEngine? = null
+                var gateDetMs = 0L
+                var gateOrientMs = 0L
+                var gradientMs = 0L
+                var quadDetectMs = 0L
+                var policyMs = 0L
+                var rectifyMs = 0L
+                var rectDetMs = 0L
+                var rectOrientMs = 0L
+                var autoReason = ""
                 try {
                     if (ROTATION_GATE_ENABLED) {
                         val engineForGate = ensureOcrEngine()
                         if (engineForGate != null) {
                             gateEngine = engineForGate
-                            val config = OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE)
+                            val config = OcrConfig(detLongSide = OcrDebugConfig.photoDetLongSide)
                             val gateStart = SystemClock.elapsedRealtime()
                             val initialLayout = withContext(Dispatchers.Default) {
                                 engineForGate.detectLayout(loaded, config)
                             }
                             val detMs = SystemClock.elapsedRealtime() - gateStart
+                            gateDetMs = detMs
+                            val orientStart = if (debug) SystemClock.elapsedRealtime() else 0L
                             val oriented = orientInput(loaded, initialLayout, engineForGate, "original")
+                            val orientMs = if (debug) SystemClock.elapsedRealtime() - orientStart else 0L
+                            gateOrientMs = orientMs
                             if (oriented.bitmap !== loaded) {
                                 bitmapForDisplay = oriented.bitmap
                                 rotationAngle = oriented.rotationDegrees
@@ -356,11 +377,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                                 gateDetBoxes = oriented.boxes
                                 gateComponents = oriented.components
                             }
-                            AppLog.i(
-                                "OcrPerf",
-                                "gate=yes angle=$rotationAngle detMs=$detMs " +
-                                    "gateMs=${SystemClock.elapsedRealtime() - gateStart}",
-                            )
+                            val gateLog = "gate=yes angle=$rotationAngle detMs=$detMs " +
+                                "gateMs=${SystemClock.elapsedRealtime() - gateStart}" +
+                                if (debug) " orientMs=$orientMs" else ""
+                            AppLog.i("OcrPerf", gateLog)
                         }
                     } else {
                         AppLog.i("OcrPerf", "gate=no (disabled)")
@@ -371,6 +391,9 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     throw e
                 }
 
+                val gateRotation = rotationAngle
+                val gateWidth = bitmapForDisplay.width
+                val gateHeight = bitmapForDisplay.height
                 // Auto-align detection runs before OCR/translation. A confident
                 // quad is applied before OCR; otherwise the suggestion is cached
                 // for the Align editor while original OCR/translation proceeds.
@@ -378,26 +401,48 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 var autoDecision = AutoAlignDecision(false, AutoAlignReason.NO_QUAD)
                 try {
                     if (gateComponents.isNotEmpty()) {
+                        val autoStart = if (debug) SystemClock.elapsedRealtime() else 0L
                         val auto = withContext(Dispatchers.Default) {
-                            val grad = PerspectiveWarper.buildGradientMap(bitmapForDisplay)
-                            AutoQuadDetector.detect(
-                                gateComponents, bitmapForDisplay.width, bitmapForDisplay.height, grad,
-                            )
+                            if (debug) {
+                                val gradStart = SystemClock.elapsedRealtime()
+                                val grad = PerspectiveWarper.buildGradientMap(bitmapForDisplay)
+                                val detectStart = SystemClock.elapsedRealtime()
+                                gradientMs = detectStart - gradStart
+                                val found = AutoQuadDetector.detect(
+                                    gateComponents, bitmapForDisplay.width, bitmapForDisplay.height, grad,
+                                )
+                                quadDetectMs = SystemClock.elapsedRealtime() - detectStart
+                                found
+                            } else {
+                                val grad = PerspectiveWarper.buildGradientMap(bitmapForDisplay)
+                                AutoQuadDetector.detect(
+                                    gateComponents, bitmapForDisplay.width, bitmapForDisplay.height, grad,
+                                )
+                            }
                         }
                         detectedQuad = auto.quad
+                        val policyStart = if (debug) SystemClock.elapsedRealtime() else 0L
                         autoDecision = AutoAlignPolicy.decide(
                             auto.quad, auto.info, bitmapForDisplay.width, bitmapForDisplay.height,
                         )
-                        AppLog.i(
-                            "JOB",
-                            "autoAlign apply=${autoDecision.apply} reason=${autoDecision.reason} " +
-                                "quad=${auto.quad != null} nAll=${auto.info.nAll} " +
-                                "nClusters=${auto.info.nClusters} nMerged=${auto.info.nMerged} " +
-                                "nSelected=${auto.info.nSelected} snapped=${auto.info.snapped} " +
-                                "orientedDeg=${auto.info.orientedDeg?.let { "%.2f".format(it) }} " +
-                                "coverage=${"%.4f".format(auto.info.coverage)} nCut=${auto.info.nCut} " +
-                                "snapScore=${"%.3f".format(auto.info.snapScore)} snapFailed=${auto.info.snapFailed}",
-                        )
+                        if (debug) {
+                            policyMs = SystemClock.elapsedRealtime() - policyStart
+                            autoReason = autoDecision.reason.name
+                        }
+                        val autoLog = "autoAlign apply=${autoDecision.apply} reason=${autoDecision.reason} " +
+                            "quad=${auto.quad != null} nAll=${auto.info.nAll} " +
+                            "nClusters=${auto.info.nClusters} nMerged=${auto.info.nMerged} " +
+                            "nSelected=${auto.info.nSelected} snapped=${auto.info.snapped} " +
+                            "orientedDeg=${auto.info.orientedDeg?.let { "%.2f".format(it) }} " +
+                            "coverage=${"%.4f".format(auto.info.coverage)} nCut=${auto.info.nCut} " +
+                            "snapScore=${"%.3f".format(auto.info.snapScore)} snapFailed=${auto.info.snapFailed}" +
+                            if (debug) {
+                                " gradientMs=$gradientMs detectMs=$quadDetectMs policyMs=$policyMs " +
+                                    "autoMs=${SystemClock.elapsedRealtime() - autoStart}"
+                            } else {
+                                ""
+                            }
+                        AppLog.i("JOB", autoLog)
                     }
                 } catch (e: Throwable) {
                     if (!bitmapForDisplay.isRecycled) bitmapForDisplay.recycle()
@@ -426,13 +471,22 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         var orientedOutput: Bitmap? = null
                         var newLease: RefCountedLease<Bitmap>? = null
                         try {
+                            val rectifyStart = if (debug) SystemClock.elapsedRealtime() else 0L
                             rectifiedRaw = withContext(Dispatchers.Default) {
                                 PerspectiveWarper.rectify(bitmapForDisplay, quad)
                             }
+                            if (debug) rectifyMs = SystemClock.elapsedRealtime() - rectifyStart
+                            val rectDetStart = if (debug) SystemClock.elapsedRealtime() else 0L
                             val rectLayout = withContext(Dispatchers.Default) {
-                                gateEngine.detectLayout(rectifiedRaw, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE))
+                                gateEngine.detectLayout(
+                                    rectifiedRaw,
+                                    OcrConfig(detLongSide = OcrDebugConfig.photoDetLongSide),
+                                )
                             }
+                            if (debug) rectDetMs = SystemClock.elapsedRealtime() - rectDetStart
+                            val rectOrientStart = if (debug) SystemClock.elapsedRealtime() else 0L
                             val orientedRect = orientInput(rectifiedRaw, rectLayout, gateEngine, "rectified")
+                            if (debug) rectOrientMs = SystemClock.elapsedRealtime() - rectOrientStart
                             orientedOutput = orientedRect.bitmap
                             finalBitmap = orientedOutput
                             finalRotation = orientedRect.rotationDegrees
@@ -500,6 +554,46 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     previousAligned?.retire()
                 }
 
+                if (debug) {
+                    val preOcrMs = SystemClock.elapsedRealtime() - preOcrStart
+                    AppLog.i(
+                        "OcrPerf",
+                        "photo stages loadMs=$loadMs gateDetMs=$gateDetMs gateOrientMs=$gateOrientMs " +
+                            "gradientMs=$gradientMs quadDetectMs=$quadDetectMs policyMs=$policyMs " +
+                            "rectifyMs=$rectifyMs rectDetMs=$rectDetMs rectOrientMs=$rectOrientMs " +
+                            "preOcrMs=$preOcrMs autoApply=${autoDecision.apply} autoReason=$autoReason " +
+                            "angle=$finalRotation size=${finalBitmap.width}x${finalBitmap.height}",
+                    )
+                    val quadJson = JSONArray()
+                    detectedQuad?.forEach { pt ->
+                        quadJson.put(JSONArray().put(pt.x).put(pt.y))
+                    }
+                    OcrProfileDump.event(
+                        app,
+                        "last-photo.json",
+                        JSONObject()
+                            .put("loadMs", loadMs)
+                            .put("gateDetMs", gateDetMs)
+                            .put("gateOrientMs", gateOrientMs)
+                            .put("gradientMs", gradientMs)
+                            .put("quadDetectMs", quadDetectMs)
+                            .put("policyMs", policyMs)
+                            .put("rectifyMs", rectifyMs)
+                            .put("rectDetMs", rectDetMs)
+                            .put("rectOrientMs", rectOrientMs)
+                            .put("preOcrMs", preOcrMs)
+                            .put("autoApply", autoDecision.apply)
+                            .put("autoReason", autoReason)
+                            .put("rotationDegrees", finalRotation)
+                            .put("width", finalBitmap.width)
+                            .put("height", finalBitmap.height)
+                            .put("precomputedBoxes", finalBoxes?.size ?: 0)
+                            .put("gateRotation", gateRotation)
+                            .put("gateWidth", gateWidth)
+                            .put("gateHeight", gateHeight)
+                            .put("autoQuad", quadJson),
+                    )
+                }
                 recognizeAndTranslate(finalRotation, finalBoxes)
             } catch (e: CancellationException) {
                 throw e
@@ -570,10 +664,10 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                             // F8: guard against an empty precomputed list — fall through to fresh
                             // detection rather than calling recognize with empty boxes (which would
                             // yield no text from a hypothetical default-interface engine).
-                            engine.recognize(bitmapForOcr, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE), precomputed)
+                            engine.recognize(bitmapForOcr, OcrConfig(detLongSide = OcrDebugConfig.photoDetLongSide), precomputed)
                         } else {
                             // Rotated bitmap, gate disabled, or empty precomputed: fresh detection.
-                            engine.recognize(bitmapForOcr, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE))
+                            engine.recognize(bitmapForOcr, OcrConfig(detLongSide = OcrDebugConfig.photoDetLongSide))
                         }
                     }
                 } finally {
@@ -716,6 +810,21 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     "photo recognized ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
                         "blocks=${pending.size} — translating",
                 )
+                if (BuildConfig.DEBUG && OcrDebugConfig.skipTranslate) {
+                    update {
+                        copy(
+                            busy = false,
+                            status = StatusText(R.string.status_ready),
+                            translatingIds = emptySet(),
+                        )
+                    }
+                    AppLog.i(
+                        "JOB",
+                        "photo done ocr=${result.engineName} ocrMs=${result.elapsedMs} " +
+                            "translateMs=0 target=- blocks=${pending.size} skipped=1",
+                    )
+                    return
+                }
                 // The staggered loop lives in the retranslate slot, NOT in
                 // this analysis job: a language switch cancels it through
                 // jobs.launchRetranslate and replaces the pass wholesale
@@ -1165,6 +1274,8 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     }
                     return@launchAnalysis
                 }
+                val applyDebug = BuildConfig.DEBUG
+                val rectifyStartedAt = if (applyDebug) SystemClock.elapsedRealtime() else 0L
                 val rectified = try {
                     withContext(Dispatchers.Default) {
                         PerspectiveWarper.rectify(source, quad)
@@ -1172,6 +1283,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 } finally {
                     handle.release()
                 }
+                val rectifyMs = if (applyDebug) SystemClock.elapsedRealtime() - rectifyStartedAt else 0L
                 val oldAligned = alignedBitmap
                 var finalBitmap = rectified
                 var finalRotation = 0
@@ -1183,7 +1295,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     if (engine != null) {
                         val detStartedAt = SystemClock.elapsedRealtime()
                         val rectLayout = withContext(Dispatchers.Default) {
-                            engine.detectLayout(rectified, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE))
+                            engine.detectLayout(rectified, OcrConfig(detLongSide = OcrDebugConfig.photoDetLongSide))
                         }
                         AppLog.i(
                             "ALIGN",
@@ -1227,6 +1339,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     AppLog.i(
                         "ALIGN",
                         "apply commit ${finalBitmap.width}x${finalBitmap.height} rotation=$finalRotation " +
+                            (if (applyDebug) "rectifyMs=$rectifyMs " else "") +
                             "ms=${SystemClock.elapsedRealtime() - applyStartedAt}",
                     )
                     if (alignmentApplyJob === self) {
@@ -1539,7 +1652,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                         // side as the main photo (2000, not the default 960) —
                         // big crops no longer lose words to downsampling; small
                         // crops are untouched (DetPreprocess only downscales).
-                        engine.recognize(crop, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE))
+                        engine.recognize(crop, OcrConfig(detLongSide = OcrDebugConfig.photoDetLongSide))
                     }
                     val offsetLines = result.lines.map { line ->
                         line.copy(
@@ -2095,7 +2208,15 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                 // Task 8: no live NMT — recognition-only. Build overlay items from the OCR
                 // result with untranslated text (translatedText falls back to originalText
                 // when translation is blank). The user taps to translate on demand.
+                val stateStartedAt = if (BuildConfig.DEBUG) SystemClock.elapsedRealtime() else 0L
                 val built = buildLensOverlayState(result)
+                if (BuildConfig.DEBUG) {
+                    AppLog.i(
+                        "OcrPerf",
+                        "lens state kind=live ms=${SystemClock.elapsedRealtime() - stateStartedAt} " +
+                            "items=${built.items.size} blocks=${result.blocks.size}",
+                    )
+                }
                 lensStateWriter.update(token) { built }
 
                 // Compute carry size for logging (items with non-blank translation).
@@ -2168,7 +2289,7 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     return@launchLens
                 }
                 val result = withContext(Dispatchers.Default) {
-                    engine.recognize(bitmap, OcrConfig(detLongSide = PHOTO_DET_LONG_SIDE))
+                    engine.recognize(bitmap, OcrConfig(detLongSide = OcrDebugConfig.captureDetLongSide))
                 }
 
                 val rotationHint = LensStateBuilder.isSideways(
@@ -2181,7 +2302,15 @@ class NkarlensViewModel(application: Application) : AndroidViewModel(application
                     return@launchLens
                 }
 
+                val stateStartedAt = if (BuildConfig.DEBUG) SystemClock.elapsedRealtime() else 0L
                 val built = buildLensOverlayState(result)
+                if (BuildConfig.DEBUG) {
+                    AppLog.i(
+                        "OcrPerf",
+                        "lens state kind=capture ms=${SystemClock.elapsedRealtime() - stateStartedAt} " +
+                            "items=${built.items.size} blocks=${result.blocks.size}",
+                    )
+                }
                 if (built.items.isEmpty()) {
                     lensStateWriter.update(token) { built.captureEmpty(rotationHint) }
                     AppLog.i(

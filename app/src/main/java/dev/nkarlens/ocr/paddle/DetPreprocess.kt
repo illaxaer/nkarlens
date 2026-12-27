@@ -19,6 +19,12 @@ object DetPreprocess {
     // desktop reference uses.
     private const val BLACK = 0xFF000000.toInt()
 
+    // ImageNet mean/std in BGR order; each LUT holds the exact Float result
+    // of `(v / 255f - mean) / std` for every byte value.
+    private val LUT_B = FloatArray(256) { (it / 255f - 0.406f) / 0.225f }
+    private val LUT_G = FloatArray(256) { (it / 255f - 0.456f) / 0.224f }
+    private val LUT_R = FloatArray(256) { (it / 255f - 0.485f) / 0.229f }
+
     fun preprocess(pixels: IntArray, width: Int, height: Int, targetLongSide: Int): TensorInput {
         var w = width
         var h = height
@@ -70,18 +76,16 @@ object DetPreprocess {
         }
 
         // BGR CHW at det-input size: ImageNet constants in BGR order.
-        // Channel 0 reads the packed blue byte, 2 the red one.
+        // Channel 0 reads the packed blue byte, 2 the red one. Lookup tables
+        // precompute the exact same per-byte float expression; the per-pixel
+        // loop then only does three table reads (bit-identical output).
         val data = FloatArray(3 * w * h)
-        val means = floatArrayOf(0.406f, 0.456f, 0.485f)
-        val stds = floatArrayOf(0.225f, 0.224f, 0.229f)
-        for (i in 0 until w * h) {
+        val wh = w * h
+        for (i in 0 until wh) {
             val p = packed[i]
-            val b = p and 0xFF
-            val g = (p shr 8) and 0xFF
-            val r = (p shr 16) and 0xFF
-            data[i] = (b / 255f - means[0]) / stds[0]
-            data[w * h + i] = (g / 255f - means[1]) / stds[1]
-            data[2 * w * h + i] = (r / 255f - means[2]) / stds[2]
+            data[i] = LUT_B[p and 0xFF]
+            data[wh + i] = LUT_G[(p shr 8) and 0xFF]
+            data[2 * wh + i] = LUT_R[(p shr 16) and 0xFF]
         }
         return TensorInput(data, w, h)
     }
@@ -123,18 +127,15 @@ object DetPreprocess {
     }
 
     private fun mixArgb(i00: Int, i01: Int, i10: Int, i11: Int, wx0: Double, wx1: Double, wy0: Double, wy1: Double): Int {
-        fun channel(shift: Int): Int {
-            val c00 = (i00 shr shift) and 0xFF
-            val c01 = (i01 shr shift) and 0xFF
-            val c10 = (i10 shr shift) and 0xFF
-            val c11 = (i11 shr shift) and 0xFF
-            val v = wy0 * (wx0 * c00 + wx1 * c01) + wy1 * (wx0 * c10 + wx1 * c11)
-            return v.roundToInt().coerceIn(0, 255)
-        }
-        return (0xFF000000.toInt()
-            or (channel(16) shl 16)
-            or (channel(8) shl 8)
-            or channel(0))
+        // Inline the three identical channel expressions (same operation order
+        // and rounding as the per-channel bilinear reference).
+        val r = (wy0 * (wx0 * ((i00 shr 16) and 0xFF) + wx1 * ((i01 shr 16) and 0xFF)) +
+            wy1 * (wx0 * ((i10 shr 16) and 0xFF) + wx1 * ((i11 shr 16) and 0xFF))).roundToInt().coerceIn(0, 255)
+        val g = (wy0 * (wx0 * ((i00 shr 8) and 0xFF) + wx1 * ((i01 shr 8) and 0xFF)) +
+            wy1 * (wx0 * ((i10 shr 8) and 0xFF) + wx1 * ((i11 shr 8) and 0xFF))).roundToInt().coerceIn(0, 255)
+        val b = (wy0 * (wx0 * (i00 and 0xFF) + wx1 * (i01 and 0xFF)) +
+            wy1 * (wx0 * (i10 and 0xFF) + wx1 * (i11 and 0xFF))).roundToInt().coerceIn(0, 255)
+        return (0xFF000000.toInt() or (r shl 16) or (g shl 8) or b)
     }
 
     fun bilinearResizeChannel(src: IntArray, srcW: Int, srcH: Int, dstW: Int, dstH: Int): IntArray {

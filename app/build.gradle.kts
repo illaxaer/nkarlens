@@ -15,8 +15,9 @@ android {
         // 3 = v1.4 (UI redesign + translation quality);
         // 4 = v1.4.5 (debug menu + version in About)
         // 5 = v1.4.6 (perspective alignment, auto-align before OCR, text-region orientation)
-        versionCode = 5
-        versionName = "1.4.6"
+        // 6 = v1.4.7 (ORT/OCR profiling optimizations: intra=4, LUT preprocessing, direct tensor buffers)
+        versionCode = 6
+        versionName = "1.4.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

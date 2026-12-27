@@ -2,10 +2,12 @@ package dev.nkarlens.ui
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
@@ -40,6 +42,7 @@ import dev.nkarlens.BuildConfig
 import dev.nkarlens.R
 import dev.nkarlens.common.AppLog
 import dev.nkarlens.common.LogFileStore
+import dev.nkarlens.common.OcrDebugConfig
 import dev.nkarlens.databinding.ActivityMainBinding
 import dev.nkarlens.domain.ArmenianTextFilter
 import dev.nkarlens.domain.FrameEditSession
@@ -85,6 +88,22 @@ class MainActivity : AppCompatActivity() {
     private lateinit var uiLanguageStore: UiLanguageStore
     private lateinit var ttsController: TtsController
     private var speakingBlockId: Int? = null
+    private var debugReceiverRegistered = false
+    private val debugAnalyzeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (!BuildConfig.DEBUG) return
+            val path = intent?.getStringExtra("path")?.takeIf { it.isNotBlank() } ?: return
+            val file = File(path)
+            if (!file.isFile) {
+                AppLog.w("JOB", "debug broadcast photo not found: $path")
+                return
+            }
+            val uri = Uri.fromFile(file)
+            lastImageUri = uri
+            AppLog.i("JOB", "DEBUG-ONLY broadcast photo: $path")
+            viewModel.analyze(uri)
+        }
+    }
     private lateinit var editBackCallback: OnBackPressedCallback
     private lateinit var alignBackCallback: OnBackPressedCallback
     private lateinit var lensBackCallback: OnBackPressedCallback
@@ -193,6 +212,15 @@ class MainActivity : AppCompatActivity() {
             "start version=${BuildConfig.VERSION_NAME} model=${Build.MODEL} " +
                 "android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT}",
         )
+        if (BuildConfig.DEBUG) {
+            ContextCompat.registerReceiver(
+                this,
+                debugAnalyzeReceiver,
+                IntentFilter(DEBUG_ANALYZE_ACTION),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+            debugReceiverRegistered = true
+        }
 
         val normalizerPreferences = NormalizerPreferences(
             getSharedPreferences(NormalizerPreferences.FILE, MODE_PRIVATE),
@@ -406,6 +434,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         viewModel.state.observe(this) { render(it) }
+        applyDebugOcrConfig()
         applyDebugLensConfig()
         if (!maybeInjectDebugLensLive()) {
             maybeInjectDebugPhotoImage()
@@ -439,6 +468,59 @@ class MainActivity : AppCompatActivity() {
                 PivotBenchmark.run(root, text)
             }
         }
+    }
+
+    private fun applyDebugOcrConfig() {
+        if (!BuildConfig.DEBUG) return
+        OcrDebugConfig.skipTranslate = intent.getBooleanExtra(DEBUG_OCR_SKIP_TRANSLATE, false)
+        if (intent.hasExtra(DEBUG_OCR_THREADS)) {
+            OcrDebugConfig.intraOpThreads = intent.getIntExtra(DEBUG_OCR_THREADS, 2).coerceIn(1, 8)
+        }
+        if (intent.hasExtra(DEBUG_OCR_INTER_THREADS)) {
+            OcrDebugConfig.interOpThreads = intent.getIntExtra(DEBUG_OCR_INTER_THREADS, 1).coerceIn(1, 8)
+        }
+        if (intent.hasExtra(DEBUG_OCR_DET_INTRA)) {
+            OcrDebugConfig.detIntraOpThreads = intent.getIntExtra(DEBUG_OCR_DET_INTRA, 2).coerceIn(1, 8)
+        }
+        if (intent.hasExtra(DEBUG_OCR_REC_INTRA)) {
+            OcrDebugConfig.recIntraOpThreads = intent.getIntExtra(DEBUG_OCR_REC_INTRA, 2).coerceIn(1, 8)
+        }
+        if (intent.hasExtra(DEBUG_OCR_DET_INTER)) {
+            OcrDebugConfig.detInterOpThreads = intent.getIntExtra(DEBUG_OCR_DET_INTER, 1).coerceIn(1, 8)
+        }
+        if (intent.hasExtra(DEBUG_OCR_REC_INTER)) {
+            OcrDebugConfig.recInterOpThreads = intent.getIntExtra(DEBUG_OCR_REC_INTER, 1).coerceIn(1, 8)
+        }
+        if (intent.hasExtra(DEBUG_OCR_ARENA)) {
+            OcrDebugConfig.cpuMemArena = intent.getBooleanExtra(DEBUG_OCR_ARENA, true)
+        }
+        if (intent.hasExtra(DEBUG_OCR_MEM_PATTERN)) {
+            OcrDebugConfig.memoryPattern = intent.getBooleanExtra(DEBUG_OCR_MEM_PATTERN, true)
+        }
+        intent.getStringExtra(DEBUG_OCR_OPT_LEVEL)?.let { OcrDebugConfig.optimizationLevel = it }
+        intent.getStringExtra(DEBUG_OCR_EXEC_MODE)?.let { OcrDebugConfig.executionMode = it }
+        intent.getStringExtra(DEBUG_OCR_EP)?.let { OcrDebugConfig.executionProvider = it }
+        intent.getStringExtra(DEBUG_OCR_NNAPI_FLAGS)?.let { OcrDebugConfig.nnapiFlags = it }
+        if (intent.hasExtra(DEBUG_OCR_VERBOSE)) {
+            OcrDebugConfig.ortVerbose = intent.getBooleanExtra(DEBUG_OCR_VERBOSE, false)
+        }
+        intent.getIntExtra(DEBUG_PHOTO_DET_LONG_SIDE, 0).takeIf { it > 0 }?.let {
+            OcrDebugConfig.photoDetLongSide = it
+        }
+        intent.getIntExtra(DEBUG_CAPTURE_DET_LONG_SIDE, 0).takeIf { it > 0 }?.let {
+            OcrDebugConfig.captureDetLongSide = it
+        }
+        AppLog.i(
+            "OcrPerf",
+            "debug config intra=${OcrDebugConfig.intraOpThreads} inter=${OcrDebugConfig.interOpThreads} " +
+                "detIntra=${OcrDebugConfig.detIntraOpThreads} recIntra=${OcrDebugConfig.recIntraOpThreads} " +
+                "detInter=${OcrDebugConfig.detInterOpThreads} recInter=${OcrDebugConfig.recInterOpThreads} " +
+                "arena=${OcrDebugConfig.cpuMemArena} memPattern=${OcrDebugConfig.memoryPattern} " +
+                "opt=${OcrDebugConfig.optimizationLevel} exec=${OcrDebugConfig.executionMode} " +
+                "ep=${OcrDebugConfig.executionProvider} nnapiFlags=${OcrDebugConfig.nnapiFlags} " +
+                "ortVerbose=${OcrDebugConfig.ortVerbose} " +
+                "photoDet=${OcrDebugConfig.photoDetLongSide} captureDet=${OcrDebugConfig.captureDetLongSide}",
+        )
     }
 
     /**
@@ -1297,6 +1379,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (debugReceiverRegistered) {
+            runCatching { unregisterReceiver(debugAnalyzeReceiver) }
+            debugReceiverRegistered = false
+        }
         if (::ttsController.isInitialized) ttsController.release()
         if (::binding.isInitialized) releaseFrozenFrame()
         stopCamera()
@@ -1793,5 +1879,22 @@ class MainActivity : AppCompatActivity() {
         const val DEBUG_PIVOT_TEXT = "dev.nkarlens.DEBUG_PIVOT_TEXT"
         const val DEBUG_PIVOT_FILE = "dev.nkarlens.DEBUG_PIVOT_FILE"
         const val DEBUG_PIVOT_LIMIT = "dev.nkarlens.DEBUG_PIVOT_LIMIT"
+        const val DEBUG_ANALYZE_ACTION = "dev.nkarlens.DEBUG_ANALYZE"
+        const val DEBUG_OCR_SKIP_TRANSLATE = "dev.nkarlens.DEBUG_OCR_SKIP_TRANSLATE"
+        const val DEBUG_OCR_THREADS = "dev.nkarlens.DEBUG_OCR_THREADS"
+        const val DEBUG_OCR_INTER_THREADS = "dev.nkarlens.DEBUG_OCR_INTER_THREADS"
+        const val DEBUG_OCR_DET_INTRA = "dev.nkarlens.DEBUG_OCR_DET_INTRA"
+        const val DEBUG_OCR_REC_INTRA = "dev.nkarlens.DEBUG_OCR_REC_INTRA"
+        const val DEBUG_OCR_DET_INTER = "dev.nkarlens.DEBUG_OCR_DET_INTER"
+        const val DEBUG_OCR_REC_INTER = "dev.nkarlens.DEBUG_OCR_REC_INTER"
+        const val DEBUG_OCR_ARENA = "dev.nkarlens.DEBUG_OCR_ARENA"
+        const val DEBUG_OCR_MEM_PATTERN = "dev.nkarlens.DEBUG_OCR_MEM_PATTERN"
+        const val DEBUG_OCR_OPT_LEVEL = "dev.nkarlens.DEBUG_OCR_OPT_LEVEL"
+        const val DEBUG_OCR_EXEC_MODE = "dev.nkarlens.DEBUG_OCR_EXEC_MODE"
+        const val DEBUG_OCR_EP = "dev.nkarlens.DEBUG_OCR_EP"
+        const val DEBUG_OCR_NNAPI_FLAGS = "dev.nkarlens.DEBUG_OCR_NNAPI_FLAGS"
+        const val DEBUG_OCR_VERBOSE = "dev.nkarlens.DEBUG_OCR_VERBOSE"
+        const val DEBUG_PHOTO_DET_LONG_SIDE = "dev.nkarlens.DEBUG_PHOTO_DET_LONG_SIDE"
+        const val DEBUG_CAPTURE_DET_LONG_SIDE = "dev.nkarlens.DEBUG_CAPTURE_DET_LONG_SIDE"
     }
 }
